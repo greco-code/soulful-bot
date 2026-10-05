@@ -21,6 +21,15 @@
 - Simplicity does not excuse missing organisation isolation, permissions, capacity transactions, or required delivery recovery. Handle concrete failure modes without speculative defensive machinery.
 - Before finishing, inspect the diff and remove unnecessary code introduced during this step.
 
+## Code readability and spacing
+
+- Use one blank line between functions, class methods, and separate declarations or logical blocks. Keep related statements together; avoid dense walls of code.
+- Add a blank line before a `return` statement when other statements precede it in the same block. A return-only block does not need an extra blank line.
+- Separate validation, data preparation, database/API operations, and the final result with blank lines when they are distinct phases of a function.
+- Write multi-statement functions, conditionals, loops, and `try`/`catch`/`finally` blocks over multiple lines. Do not compress them onto one line to save space.
+- Use a single blank line for separation; avoid consecutive blank lines and empty padding immediately inside braces.
+- Apply these rules to new and modified code. Keep unrelated files out of formatting-only changes unless explicitly requested.
+
 ## Production boundaries
 
 - Develop v2 on `codex/v2`. `main` currently triggers the existing DigitalOcean deployment; never push or merge v2 into that path as part of routine development.
