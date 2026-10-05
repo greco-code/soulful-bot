@@ -1,23 +1,23 @@
+import { organisations } from '../src/services/organisations';
 import { Bot, Transformer } from 'grammy';
 import { network } from './setup';
 import { setupBotCommands } from '../src/commands/handlers';
-import { AdminService, EventService, PlayerService } from '../src/services';
+import { EventService } from '../src/services';
+import { attendance } from '../src/services/attendance';
 import { updateAttendeeList } from '../src/utils/updateList';
 import { MessageText } from '../src/const';
-import { botInfo, event, message, user } from './fixtures';
+import { botInfo, event, message, user, destination } from './fixtures';
 
 jest.mock('../src/services', () => ({
-  AdminService: { checkAdminStatus: jest.fn() },
-  EventService: { getEventByMessageId: jest.fn() },
-  PlayerService: { addPlayerToEvent: jest.fn(), removePlayerFromEvent: jest.fn() },
+  EventService: { getEventByMessageId: jest.fn(), updateEventDescription: jest.fn() },
 }));
 jest.mock('../src/utils/updateList', () => ({ updateAttendeeList: jest.fn() }));
 
 beforeEach(() => {
-  jest.mocked(AdminService.checkAdminStatus).mockResolvedValue(true);
+  jest.mocked(organisations.canManage).mockResolvedValue(true);
+  jest.mocked(organisations.resolve).mockResolvedValue(destination);
   jest.mocked(EventService.getEventByMessageId).mockResolvedValue(event);
-  jest.mocked(PlayerService.addPlayerToEvent).mockResolvedValue(true);
-  jest.mocked(PlayerService.removePlayerFromEvent).mockResolvedValue(true);
+  jest.mocked(attendance.change).mockReset().mockResolvedValue({ status: 'changed', before: 0, after: 1, replayed: false });
 });
 let updateId = 0;
 async function command(text: string, replyToEvent = true) {
@@ -35,21 +35,21 @@ async function command(text: string, replyToEvent = true) {
 }
 
 it.each(['/addPlayer Test Guest', '/removePlayer Test Guest'])('blocks non-admin %s through the command router', async text => {
-  jest.mocked(AdminService.checkAdminStatus).mockResolvedValue(false);
+  jest.mocked(organisations.canManage).mockResolvedValue(false);
   const telegram = await command(text);
   expect(EventService.getEventByMessageId).not.toHaveBeenCalled();
-  expect(PlayerService.addPlayerToEvent).not.toHaveBeenCalled();
-  expect(PlayerService.removePlayerFromEvent).not.toHaveBeenCalled();
+  expect(attendance.change).not.toHaveBeenCalled();
+  expect(attendance.change).not.toHaveBeenCalled();
   expect(telegram).toHaveBeenCalledWith(expect.anything(), 'sendMessage',
     expect.objectContaining({ text: MessageText.NoAccess, message_thread_id: 5 }), undefined);
 });
 
 it.each([
-  ['/addPlayer Test Guest', 'addPlayerToEvent'],
-  ['/removePlayer Test Guest', 'removePlayerFromEvent'],
+  ['/addPlayer Test Guest', 'manual_add'],
+  ['/removePlayer Test Guest', 'manual_remove'],
 ] as const)('validates and routes %s for an admin', async (text, method) => {
   const telegram = await command(text);
-  expect(PlayerService[method]).toHaveBeenCalledWith(7, 'Test Guest');
+  expect(attendance.change).toHaveBeenCalledWith(expect.objectContaining({ eventId: 7, organisationId: 1, action: { kind: method, name: 'Test Guest' }, source: { chatId: -100123, topicId: 5, messageId: 10 } }));
   expect(updateAttendeeList).toHaveBeenCalledWith(expect.anything(), 7, -100123, 10);
   expect(telegram).toHaveBeenCalledWith(expect.anything(), 'deleteMessage',
     expect.objectContaining({ chat_id: -100123, message_id: 11 }), undefined);
@@ -57,20 +57,75 @@ it.each([
 
 it('requires replying to an event before adding a player', async () => {
   const telegram = await command('/addPlayer Test Guest', false);
-  expect(PlayerService.addPlayerToEvent).not.toHaveBeenCalled();
+  expect(attendance.change).not.toHaveBeenCalled();
   expect(telegram).toHaveBeenCalledWith(expect.anything(), 'sendMessage',
     expect.objectContaining({ text: MessageText.ReplyToEventMessage }), undefined);
 });
 
 it('rejects an empty player name', async () => {
   await command('/addPlayer');
-  expect(PlayerService.addPlayerToEvent).not.toHaveBeenCalled();
+  expect(attendance.change).not.toHaveBeenCalled();
 });
 
 it('reports an absent event without changing attendance', async () => {
   jest.mocked(EventService.getEventByMessageId).mockResolvedValue(null);
   const telegram = await command('/addPlayer Test Guest');
-  expect(PlayerService.addPlayerToEvent).not.toHaveBeenCalled();
+  expect(attendance.change).not.toHaveBeenCalled();
   expect(telegram).toHaveBeenCalledWith(expect.anything(), 'sendMessage',
     expect.objectContaining({ text: MessageText.EventNotFound }), undefined);
+});
+
+it('blocks event creation by a non-admin before sending an event post', async () => {
+  jest.mocked(organisations.canManage).mockResolvedValue(false);
+  const telegram = await command('/event Game 12', false);
+  expect(telegram).toHaveBeenCalledWith(expect.anything(), 'sendMessage',
+    expect.objectContaining({ text: MessageText.NoAccess }), undefined);
+  expect(telegram).not.toHaveBeenCalledWith(expect.anything(), 'editMessageReplyMarkup', expect.anything(), undefined);
+});
+
+it('rejects commands in an unbound topic without falling back to another organisation', async () => {
+  jest.mocked(organisations.resolve).mockResolvedValue(null);
+  const telegram = await command('/addPlayer Test Guest');
+  expect(EventService.getEventByMessageId).not.toHaveBeenCalled();
+  expect(telegram).toHaveBeenCalledWith(expect.anything(), 'sendMessage',
+    expect.objectContaining({ text: MessageText.NoAccess }), undefined);
+});
+
+it('rejects a partially numeric admin ID without changing roles', async () => {
+  await command('/addAdmin 123junk');
+  expect(organisations.setAdmin).not.toHaveBeenCalled();
+});
+
+it('reports a full event for manual additions instead of claiming the player was added', async () => {
+  jest.mocked(attendance.change).mockResolvedValue({ status: 'full', before: 12, after: 12, replayed: false });
+  const telegram = await command('/addPlayer Extra Guest');
+  expect(updateAttendeeList).not.toHaveBeenCalled();
+  expect(telegram).toHaveBeenCalledWith(expect.anything(), 'sendMessage', expect.objectContaining({ text: MessageText.EventFull }), undefined);
+});
+
+it('reports a failed manual transaction without refreshing or confirming success', async () => {
+  jest.mocked(attendance.change).mockRejectedValue(new Error('Write failed'));
+  const telegram = await command('/addPlayer Extra Guest');
+  expect(updateAttendeeList).not.toHaveBeenCalled();
+  expect(telegram).toHaveBeenCalledWith(expect.anything(), 'sendMessage', expect.objectContaining({ text: MessageText.Error }), undefined);
+});
+
+it('routes capacity changes through the authorised transactional service', async () => {
+  await command('/updateMax 14');
+  expect(attendance.setCapacity).toHaveBeenCalledWith(expect.objectContaining({ organisationId: 1, eventId: 7,
+    source: { chatId: -100123, topicId: 5, messageId: 10 } }), 14);
+});
+
+it('lets an admin retrieve the event ID needed for private history commands', async () => {
+  const telegram = await command('/event_id');
+  expect(EventService.getEventByMessageId).toHaveBeenCalledWith(10, { organisationId: 1, chatId: -100123, topicId: 5 });
+  expect(telegram).toHaveBeenCalledWith(expect.anything(), 'sendMessage', expect.objectContaining({ text: 'ID события: 7' }), undefined);
+});
+
+
+it('escapes updated descriptions without interpreting admin input as HTML', async () => {
+  jest.mocked(EventService.updateEventDescription).mockResolvedValue(true);
+  const telegram = await command('/updateDescription <Hall> & friends');
+  expect(EventService.updateEventDescription).toHaveBeenCalledWith(7, '<Hall> & friends', 1);
+  expect(telegram).toHaveBeenCalledWith(expect.anything(), 'editMessageText', expect.objectContaining({ text: '&lt;Hall&gt; &amp; friends', parse_mode: 'HTML' }), undefined);
 });

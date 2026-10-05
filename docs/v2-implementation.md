@@ -6,14 +6,19 @@ Requirements: [v2-plan.md](v2-plan.md). This file tracks execution, not a second
 
 Implement one numbered step per run. At the start, state its scope and checks. Complete the step, inspect the diff for unnecessary complexity, record verification here, and stop. Keep later steps brief; refine the active step using the repo facts before coding. Fix a failed prerequisite before advancing.
 
-Use one focused change or PR per step where practical. Do not auto-commit or push. External credentials can block live checks without blocking unrelated local work; clearly distinguish implemented from verified live.
+Use one focused commit per completed, verified step. Do not automatically push or deploy. External credentials can block live checks without blocking unrelated local work; clearly distinguish implemented from verified live.
 
 ## Current state
 
 - Development branch: `codex/v2`.
 - Setup complete: project instructions and implementation checklist created; Karpathy Guidelines installed globally in Codex.
 - Step 1 complete: 40 regression tests in five suites; application code and production deployment unchanged.
-- Next: step 2, development runtime and validated configuration.
+- Step 2 complete: Node 24 runtime, explicit development settings, startup validation, and verified TLS configuration; 79 tests in seven suites.
+- Step 3 complete: explicit transactional migrations and disposable PostgreSQL 17 integration tests; backup/restore verified with synthetic data.
+- Step 4 complete: organisation roles, chat/topic configuration commands, scoped event access, and cross-organisation integration coverage.
+- Step 5 complete: transactional attendance, replay protection, capacity enforcement, retained history, and private cancellation queries.
+- Step 6 complete: saved venues/defaults, reviewed settings changes, structured event snapshots, and scoped draft confirmation.
+- Next: step 7, publication and deleted-post recovery.
 - Live database location, backups, credentials, and chat mappings have not been verified.
 
 ## Steps
@@ -31,23 +36,23 @@ Scope: establish repeatable local verification before changing the core.
 
 Done when: repeatable local tests and build results are recorded, with no production credentials or network side effects. No v2 schema, AI SDK, or Neon migration in this step.
 
-### 2. Development runtime and validated configuration — pending
+### 2. Development runtime and validated configuration — complete
 
 Upgrade to Node 24 LTS; configure separate development credentials, TLS-capable database connections, and reproducible local execution. Keep existing production deployment intact. Verify missing/invalid configuration fails clearly and tests never use live settings.
 
-### 3. Versioned migrations and PostgreSQL integration tests — pending
+### 3. Versioned migrations and PostgreSQL integration tests — complete
 
 Introduce explicit migration execution and an isolated local PostgreSQL test database. Verify migration replay, schema constraints, and backup/restore tooling against disposable data. Prepare Neon connection instructions; do not migrate production.
 
-### 4. Organisations, roles, and destination/topic bindings — pending
+### 4. Organisations, roles, and destination/topic bindings — complete
 
 Implement scoped permissions and configurable destination purposes through commands/buttons. Verify two organisations cannot read or mutate each other's records, and two topics in one group route independently.
 
-### 5. Transactional attendance and history — pending
+### 5. Transactional attendance and history — complete
 
 Refactor the existing attendance flows into shared application services, enforce capacity atomically, and retain change history. Verify concurrent final-place signups, guests, manual additions, and cancellation queries.
 
-### 6. Venues, templates, and structured event drafts — pending
+### 6. Venues, templates, and structured event drafts — complete
 
 Implement saved venue/default settings, event snapshots, date/time handling, safe rendering, and preview/confirmation through commands/buttons. Verify precedence and missing details; never seed the illustrative roster as registrations. No deadline automation.
 
@@ -81,20 +86,25 @@ Deadline automation, delayed publication, recurring events, scheduled reminders,
 
 ## Verification log
 
+- 2026-10-05: corrected the workflow to commit each completed, verified step. Steps 2–6 accumulated as uncommitted changes under the previous instruction and are being saved together as one verified v2 checkpoint; their original step boundaries are not reconstructed artificially. Subsequent steps receive individual commits. No push or deployment is authorised by this workflow change.
+
 - 2026-10-05: workflow setup only. Confirmed `codex/v2` exists; reviewed the installed skill (one Markdown file); added repo instructions and this checklist. No application code, dependencies, production services, or databases changed.
 - 2026-10-05: reconciled the canonical roadmap and Codex plan snapshot, checked the checklist against the agreed scope, and added the source-of-truth rule to AGENTS.md. Step 1 remains pending.
 
 - 2026-10-05: step 1 complete. Baseline and final `yarn build` passed on local Node 24.19.0. `yarn test` passed 40 tests across five suites; `yarn test:types` passed. Jest/ts-jest are dev-only dependencies; no existing dependency versions changed. Tests mock the database connection, file logger, and Telegram boundary; loading pg/dotenv or attempting Telegram network calls fails the suite. No production source changes or testability refactors were needed. Docker's Node 18 runtime was not tested; runtime alignment belongs to step 2.
+- 2026-10-05: step 2 complete locally. `yarn test` passed 79 tests across seven suites; `yarn test:types`, `yarn build`, and `git diff --check` passed. Added pure configuration validation, explicit `.env.dev` launchers, development bot/database identity checks, and certificate verification for remote PostgreSQL connections. Node 24 is declared in `.nvmrc`, package engines, and Dockerfile; no dependency versions changed. Compose configuration validated using placeholder settings, and the compiled development launcher rejected missing development identity settings even with inherited production mode. Secret environment files are excluded from Docker builds. Production Compose and deployment workflow remain unchanged; no live services were contacted. Docker image build/run remains unverified because the daemon is unavailable; live Neon and Telegram checks require separate development credentials. Changes remain uncommitted under the repository's no-auto-commit rule.
+- 2026-10-05: step 3 complete. `yarn test` passed 80 unit tests across seven suites; `yarn test:integration` passed 10 tests against a disposable PostgreSQL 17 Docker container. `yarn test:types`, `yarn build`, and `git diff --check` passed. Verified fresh installation/replay, legacy data/ID/sequence preservation, existing constraints, concurrent runners, transactional failure rollback, edited/missing history rejection, pending migration detection, read-only startup validation, and the compiled development CLI without Telegram credentials. Native custom-format backup/restore preserved events, attendees/guests, admins, migration history, all three sequences, and tested foreign-key/unique constraints. Bot startup now checks migrations without schema writes. Development Compose uses a new PostgreSQL 17 volume; the old PostgreSQL 13 volume is retained. Added explicit host/Docker migration commands and Neon development setup/backup instructions. Docker image build and a network-disabled packaging smoke check passed, closing step 2's image-build gap; Compose validated with placeholders, and no disposable test containers remained. No new dependencies, live credentials, Neon resources, production databases, production Compose, or deployment workflow changes. Steps 2/3 remain uncommitted under the repository's no-auto-commit rule. Actual live migration/rollback remains step 11.
+
+- 2026-10-05: step 4 complete locally. `yarn test` passed 102 unit tests across eight suites; `yarn test:integration` passed 14 tests in disposable PostgreSQL 17. Type checks, build, and diff checks passed. Migration 002 adds organisations, app-admin/org-admin roles, exact chat/topic destination bindings, and scoped event/message identity; migration 001 is unchanged. Legacy records and admin IDs remain intact without invented mappings or automatic role inheritance. Added private organisation/admin setup commands and current-chat/topic binding commands with Telegram permission checks and explicit privacy designation. Multiple destinations/purposes are supported; binding takeover and foreign destination IDs are rejected. Concurrent role changes preserve the last org-admin. Existing event commands require scoped admin access; replies/callbacks verify organisation/chat/topic/source identity, and scoped event writes propagate failures. Verified two-organisation isolation, topic routing, colliding message IDs, forged sources, cross-organisation writes, and role protection in real PostgreSQL; Telegram permissions and handlers use mocks. Removed the v2 startup's global 30-day deletion to retain history, and ordinary chat messages do not trigger destination lookups. Documented setup commands and groups/topics/private-chat support. No live Telegram/Neon resources or production deployment changes; manual development-chat verification remains pending. No new dependencies or commits. Transactional attendance/history remains step 5, and deleted-post recovery remains step 7.
+
+- 2026-10-05: step 5 complete locally. `yarn test` passed 105 unit tests across nine suites; `yarn test:integration` passed 29 real PostgreSQL tests across two suites. Type checks, build, and diff checks passed. Migration 003 adds registered-user/manual-name uniqueness, guest-host integrity, positive capacity checks for new/updated rows, replay records, and retained attendance history. Replaced separate check/write attendance helpers with one event-locked transaction that rechecks organisation, source, and admin rights. Guests/manual players count toward capacity; capacity reductions share the event lock. Manual host removal also removes guests, while ambiguous names cause no deletion. Telegram bot/update keys make replay safe across restarts and backup restoration. Every changed participant has an actor/timestamp/snapshot history entry committed with attendance; no-op results do not create change history. Added private `/attendance_history` and `/cancellations` queries with cursor pagination, current Telegram visibility checks, and `/event_id` for admins. Verified final-place and duplicate-user races, guest replay, host-cancellation/guest-add races, manual capacity/removal, capacity reduction races, failed-history rollback, private/scoped history, and database constraints. Backup/restore now compares organisation and audit/replay tables; a dirty legacy migration fails without changing source records. Replaced mock-only attendance SQL assertions with real database outcome tests. Removed obsolete attendance mutation helpers and the unused destructive event-cleanup helper. No new dependencies, live Telegram/Neon calls, production changes, or commits. Telegram roster refresh ordering and persisted delivery recovery remain in steps 7/8; manual live checks still require development credentials.
+
+- 2026-10-05: step 6 complete locally. `yarn test` passed 122 unit tests across 11 suites; `yarn test:integration` passed 37 PostgreSQL tests across three suites; type checks, build, and diff checks passed. Migration 004 adds saved venue records, organisation defaults/revisions, persisted actor-bound confirmation drafts, and event snapshots without changing migrations 001–003. Added `/event_settings`, `/event_defaults`, `/venue_save`, and `/event_preview` in configured admin destinations. Settings/venue/payment changes require an explicit preview confirmation; event values resolve explicit input > venue > organisation. Previews include exact registration/announcement topics, full text, payment details, and Toronto dates/times. Unknown or ambiguous venues, missing details, invalid/past dates, DST gaps/repeated times, foreign destinations, expired/stale drafts, revoked roles, and confirmation replay are rejected. Concurrent confirmations create exactly one event; failed persistence rolls back confirmation. Saved snapshots survive later defaults/venue changes. Backup/restore now preserves populated venue/configuration/draft records and confirms a pending draft after restoration. Added plain-text templates with bounded placeholders and escaped legacy event/description/attendee HTML. No sample roster is seeded. Commands use explicit JSON/date input; natural-language interpretation remains step 9. Confirmed structured events remain unpublished until step 7 connects publication; legacy `/event` remains available until that transition. No new dependencies, AI/Telegram/Neon calls, live changes, or commits. Manual development-chat checks remain pending.
 
 ## Known existing defects to address in later steps
 
 These are source-review findings, not accepted behaviour or claims established by database integration tests. Add failing regression cases when implementing each fix.
 
-- Steps 4/7: `/event` is registered without admin authentication; event lookups use message ID without chat identity, and callbacks do not verify ownership of their source message.
-- Step 5: capacity checks and inserts are separate operations, with no uniqueness constraint protecting concurrent registrations; manual additions bypass capacity checks.
-- Steps 4/5/7: several database helpers swallow write errors, allowing services to report success after a failed write. Review failure propagation while refactoring each affected flow.
-- Step 5: manual removal by name does not remove a registered player's guests, unlike removal by Telegram ID.
-- Step 6: event creation accepts non-positive or partially numeric capacity values, and rendered names/descriptions are not consistently escaped for Telegram HTML.
-- Steps 7/8: the registration message is sent before persistence, so failures can leave an orphan post; delivery failures are logged without recovery.
+- Steps 7/8: the registration message is sent before persistence, so failures can leave an orphan post; delivery failures are logged without recovery. Concurrent roster refreshes can arrive out of order; the transactional database remains authoritative.
 
-The baseline mocks SQL results and cannot establish database concurrency, constraint, or transaction correctness. Real PostgreSQL integration tests remain in step 3 and the corresponding feature steps.
+Real PostgreSQL coverage now verifies migrations, organisation isolation, attendance concurrency, history, and current constraints. Venue/draft behaviour is covered in step 6. Publication/notification behaviour still requires integration coverage in its corresponding feature steps.

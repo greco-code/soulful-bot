@@ -1,9 +1,17 @@
-import { Context, InlineKeyboard } from 'grammy';
+import { escapeHtml } from '../utils/escapeHtml';
+import { InlineKeyboard } from 'grammy';
+import { BotContext } from '../types';
+import { eventScope } from '../middleware/organisation';
 import { logger } from '../utils';
 import { EventService } from '../services';
 import { ButtonText, MessageText, Action } from '../const';
 
-export const eventCommand = async (ctx: Context) => {
+export const eventCommand = async (ctx: BotContext) => {
+  const scope = eventScope(ctx);
+  if (!scope || !ctx.destination?.purposes.includes('registrations')) {
+    await ctx.reply(MessageText.NoAccess, { message_thread_id: ctx.message?.message_thread_id });
+    return;
+  }
   logger.info('Received event creation command');
 
   const args = ctx.message?.text?.split(' ').slice(1);
@@ -16,10 +24,11 @@ export const eventCommand = async (ctx: Context) => {
     return;
   }
 
-  const maxAttendees = parseInt(args[args.length - 1]);
+  const capacityText = args[args.length - 1];
+  const maxAttendees = Number(capacityText);
   const eventDescription = args.slice(0, -1).join(' ').replace(/"/g, '');
 
-  if (isNaN(maxAttendees)) {
+  if (!/^\d+$/.test(capacityText) || !Number.isInteger(maxAttendees) || maxAttendees < 1 || maxAttendees > 2147483647) {
     logger.warn('Invalid number of attendees provided');
     await ctx.reply(MessageText.InvalidNumber, {
       message_thread_id: ctx.message?.message_thread_id
@@ -37,7 +46,7 @@ export const eventCommand = async (ctx: Context) => {
 
     const messageThreadId = ctx.message?.message_thread_id;
 
-    const message = await ctx.reply(`${eventDescription}`, {
+    const message = await ctx.reply(escapeHtml(eventDescription), {
       reply_markup: keyboard,
       parse_mode: 'HTML',
       message_thread_id: messageThreadId,
@@ -45,7 +54,7 @@ export const eventCommand = async (ctx: Context) => {
 
     logger.info(`Event message sent with ID: ${message.message_id}`);
 
-    const event = await EventService.createEvent(eventDescription, maxAttendees, message.message_id);
+    const event = await EventService.createEvent(eventDescription, maxAttendees, message.message_id, scope);
 
     if (event) {
       // Update keyboard with actual event ID

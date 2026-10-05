@@ -1,0 +1,57 @@
+import { draftCommand, draftCallback } from '../src/commands/drafts';
+import { eventDrafts } from '../src/services/eventDrafts';
+import { DraftInputError } from '../src/services/eventDraftValues';
+import { context, callback, message } from './fixtures';
+
+function adminContext(text: string) {
+  const result = context({ update_id: 1, message: { ...message, text } });
+  if (!result.ctx.destination) throw new Error('Missing fixture');
+  result.ctx.destination = { ...result.ctx.destination, purposes: ['admin'] };
+  return result;
+}
+it('passes trusted actor/org/topic and explicit JSON to the service and shows a plain-text confirmation', async () => {
+  const { ctx, telegram } = adminContext('/event_preview@SoulfulBot {"venue":"Test","date":"2099-10-04"}');
+  const replies = jest.spyOn(ctx, 'reply');
+  jest.mocked(eventDrafts.prepare).mockResolvedValue({ id: '123', text: '<Unsafe> & payment' });
+  await draftCommand(ctx);
+  expect(eventDrafts.prepare).toHaveBeenCalledWith({ organisationId: 1, actorId: 123, chatId: -100123, topicId: 5 }, 'event', { venue: 'Test', date: '2099-10-04' });
+  expect(telegram).toHaveBeenCalledWith(expect.anything(), 'sendMessage', expect.objectContaining({ text: '<Unsafe> & payment', message_thread_id: 5, reply_markup: { inline_keyboard: [[{ text: 'Проверено — сохранить', callback_data: 'draft:123' }]] } }), undefined);
+  expect(replies.mock.calls[0][1]).not.toHaveProperty('parse_mode');
+});
+it('rejects unbound/non-admin destinations and malformed JSON without retrieving settings', async () => {
+  const { ctx } = context({ update_id: 1, message: { ...message, text: '/event_preview {}' } });
+  await draftCommand(ctx);
+  expect(eventDrafts.prepare).not.toHaveBeenCalled();
+  const admin = adminContext('/event_defaults {bad}');
+  await draftCommand(admin.ctx);
+  expect(eventDrafts.prepare).not.toHaveBeenCalled();
+});
+it('confirms only through the service using the callback actor and exact source topic', async () => {
+  const { ctx, telegram } = callback('draft:123');
+  if (!ctx.destination) throw new Error('Missing fixture');
+  ctx.destination = { ...ctx.destination, purposes: ['admin'] };
+  jest.mocked(eventDrafts.confirm).mockResolvedValue({ eventId: 42 });
+  await draftCallback(ctx);
+  expect(eventDrafts.confirm).toHaveBeenCalledWith({ organisationId: 1, actorId: 123, chatId: -100123, topicId: 5 }, '123');
+  expect(telegram).toHaveBeenCalledWith(expect.anything(), 'sendMessage', expect.objectContaining({ text: expect.stringContaining('42'), message_thread_id: 5 }), undefined);
+  expect(telegram).not.toHaveBeenCalledWith(expect.anything(), 'editMessageText', expect.anything(), expect.anything());
+});
+it('shows actionable validation failures but hides database details', async () => {
+  const { ctx, telegram } = adminContext('/event_preview {}');
+  jest.mocked(eventDrafts.prepare).mockRejectedValueOnce(new DraftInputError('Укажите дату.'));
+  await draftCommand(ctx);
+  expect(telegram).toHaveBeenCalledWith(expect.anything(), 'sendMessage', expect.objectContaining({ text: 'Укажите дату.' }), undefined);
+  jest.mocked(eventDrafts.prepare).mockRejectedValueOnce(new Error('connection string secret'));
+  await draftCommand(ctx);
+  expect(JSON.stringify(telegram.mock.calls)).not.toContain('connection string secret');
+});
+it('sends a multi-message preview with a confirmation button only after all text', async () => {
+  const { ctx, telegram } = adminContext('/event_defaults {}');
+  const replies = jest.spyOn(ctx, 'reply');
+  jest.mocked(eventDrafts.prepare).mockResolvedValue({ id: '123', text: 'A'.repeat(7000) });
+  await draftCommand(ctx);
+  const sends = replies.mock.calls;
+  expect(sends).toHaveLength(3);
+  expect(sends[0][1]).toMatchObject({ reply_markup: undefined });
+  expect(sends[2][1]).toHaveProperty('reply_markup');
+});

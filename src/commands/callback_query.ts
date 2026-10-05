@@ -1,140 +1,42 @@
-import { Context } from 'grammy';
-import { logger } from '../utils';
-import { EventService, PlayerService } from '../services';
+import { BotContext } from '../types';
+import { eventScope } from '../middleware/organisation';
+import { attendance } from '../services/attendance';
+import { AttendanceAction } from '../services/attendanceService';
 import { Action, MessageText } from '../const';
-import { updateAttendeeList } from '../utils';
+import { updateAttendeeList, logger } from '../utils';
+import { attendanceMessage } from './attendance';
 
-export const handleCallbackQuery = async (ctx: Context) => {
-    logger.info('Received callback query');
-
-    try {
-        const callbackData = ctx.callbackQuery?.data;
-        const userId = ctx.from?.id;
-
-        if (!callbackData) {
-            logger.warn('Callback query data is missing');
-            await ctx.answerCallbackQuery({ text: MessageText.InvalidAction });
-            return;
-        }
-
-        if (!userId) {
-            logger.warn('User ID is missing in the callback query');
-            await ctx.answerCallbackQuery({ text: MessageText.UserNotFound });
-            return;
-        }
-
-        const [action, eventId] = callbackData.split(':');
-        logger.info(`Processing action "${action}" for event ID ${eventId} by user ${userId}`);
-
-        const event = await EventService.getEventById(eventId);
-        if (!event) {
-            logger.warn(`Event ID ${eventId} not found`);
-            await ctx.answerCallbackQuery({ text: MessageText.EventNotFound });
-            
-            // Remove buttons from message since event no longer exists
-            const messageId = ctx.callbackQuery?.message?.message_id;
-            const chatId = ctx.chatId;
-            if (messageId && chatId) {
-                try {
-                    await ctx.api.editMessageReplyMarkup(chatId, messageId, {
-                        reply_markup: undefined
-                    });
-                    logger.info(`Removed buttons from deleted event message ${messageId}`);
-                } catch (error) {
-                    logger.error('Error removing buttons from deleted event:', error);
-                }
-            }
-            return;
-        }
-
-        const isRegistered = await PlayerService.checkPlayerRegistration(eventId, userId);
-
-        if (action === Action.Register) {
-            if (isRegistered) {
-                logger.info(`User ${userId} is already registered for event ID ${eventId}`);
-                await ctx.answerCallbackQuery({ text: MessageText.AlreadyRegistered });
-                return;
-            }
-
-            const canRegister = await PlayerService.canRegisterForEvent(event);
-            if (!canRegister) {
-                logger.info(`Event ID ${eventId} is full. User ${userId} cannot register`);
-                await ctx.answerCallbackQuery({ text: MessageText.EventFull });
-                return;
-            }
-
-            const playerName = `${ctx.from.first_name} ${ctx.from.last_name || ''}`.trim();
-            const success = await PlayerService.addFullPlayerToEvent(eventId, userId, playerName);
-
-            if (!success) {
-                await ctx.answerCallbackQuery({ text: MessageText.Error });
-                return;
-            }
-
-            await ctx.answerCallbackQuery({ text: MessageText.RSVPConfirmed });
-
-        } else if (action === Action.Unregister) {
-            if (!isRegistered) {
-                logger.info(`User ${userId} is not registered for event ID ${eventId}`);
-                await ctx.answerCallbackQuery({ text: MessageText.NotRegistered });
-                return;
-            }
-
-            const success = await PlayerService.removePlayerFromEventById(eventId, userId);
-
-            if (!success) {
-                await ctx.answerCallbackQuery({ text: MessageText.Error });
-                return;
-            }
-
-            await ctx.answerCallbackQuery({ text: MessageText.RSVCanceled });
-
-        } else if (action === Action.AddGuest) {
-            if (!isRegistered) {
-                logger.info(`User ${userId} is not registered for event ID ${eventId}, cannot add guest`);
-                await ctx.answerCallbackQuery({ text: MessageText.NotRegisteredForGuest });
-                return;
-            }
-
-            const canRegister = await PlayerService.canRegisterForEvent(event);
-            if (!canRegister) {
-                logger.info(`Event ID ${eventId} is full. User ${userId} cannot add guest`);
-                await ctx.answerCallbackQuery({ text: MessageText.EventFull });
-                return;
-            }
-
-            const playerName = `${ctx.from.first_name} ${ctx.from.last_name || ''}`.trim();
-            const success = await PlayerService.addGuestToEvent(eventId, userId, playerName);
-
-            if (!success) {
-                await ctx.answerCallbackQuery({ text: MessageText.Error });
-                return;
-            }
-
-            await ctx.answerCallbackQuery({ text: MessageText.GuestAdded });
-
-        } else if (action === Action.RemoveGuest) {
-            if (!isRegistered) {
-                logger.info(`User ${userId} is not registered for event ID ${eventId}`);
-                await ctx.answerCallbackQuery({ text: MessageText.NotRegistered });
-                return;
-            }
-
-            const success = await PlayerService.removeGuestFromEvent(eventId, userId);
-
-            if (!success) {
-                await ctx.answerCallbackQuery({ text: MessageText.NoGuestToRemove });
-                return;
-            }
-
-            await ctx.answerCallbackQuery({ text: MessageText.GuestRemoved });
-        }
-
-        await updateAttendeeList(ctx, parseInt(eventId), ctx.chatId, ctx.callbackQuery?.message?.message_id);
-        logger.info(`Updated attendee list for event ID ${eventId}`);
-
-    } catch (error) {
-        logger.error('Error handling callback query:', error);
-        await ctx.answerCallbackQuery({ text: MessageText.Error }).catch(() => {});
+export const handleCallbackQuery = async (ctx: BotContext) => {
+  try {
+    const data = ctx.callbackQuery?.data;
+    const actorId = ctx.from?.id;
+    if (!data) { await ctx.answerCallbackQuery({ text: MessageText.InvalidAction }); return; }
+    if (!actorId) { await ctx.answerCallbackQuery({ text: MessageText.UserNotFound }); return; }
+    const [kind, id, extra] = data.split(':');
+    const scope = eventScope(ctx);
+    const messageId = ctx.callbackQuery?.message?.message_id;
+    const eventId = Number(id);
+    if (!scope || !messageId || !ctx.destination?.purposes.includes('registrations') || extra !== undefined ||
+        !/^\d+$/.test(id || '') || !Number.isSafeInteger(eventId) || eventId < 1) {
+      await ctx.answerCallbackQuery({ text: MessageText.InvalidAction });
+      return;
     }
+    const name = `${ctx.from.first_name} ${ctx.from.last_name || ''}`.trim();
+    let action: AttendanceAction;
+    switch (kind) {
+      case Action.Register: action = { kind: 'register', name }; break;
+      case Action.Unregister: action = { kind: 'unregister' }; break;
+      case Action.AddGuest: action = { kind: 'add_guest', name }; break;
+      case Action.RemoveGuest: action = { kind: 'remove_guest' }; break;
+      default: await ctx.answerCallbackQuery({ text: MessageText.InvalidAction }); return;
+    }
+    const result = await attendance.change({ organisationId: scope.organisationId, eventId, actorId,
+      requestKey: `telegram:${ctx.me.id}:${ctx.update.update_id}`, source: { chatId: scope.chatId, topicId: scope.topicId, messageId }, action });
+    await ctx.answerCallbackQuery({ text: attendanceMessage(result, action.kind) })
+      .catch(error => logger.warn('Attendance processed; callback answer could not be delivered', error));
+    if (result.status === 'changed') await updateAttendeeList(ctx, eventId, scope.chatId, messageId);
+  } catch (error) {
+    logger.error('Attendance callback failed', error);
+    await ctx.answerCallbackQuery({ text: MessageText.Error }).catch(() => {});
+  }
 };

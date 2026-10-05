@@ -1,0 +1,143 @@
+import type { Pool, PoolClient } from 'pg';
+
+export const purposes = ['registrations', 'announcements', 'admin', 'notifications'] as const;
+export type Purpose = typeof purposes[number];
+export interface Destination {
+  id: number;
+  organisation_id: number;
+  chat_id: string;
+  topic_id: number;
+  name: string;
+  purposes: Purpose[];
+  is_private: boolean;
+}
+export interface EventScope { organisationId: number; chatId: number; topicId: number }
+
+export function positiveId(value: string): number {
+  const id = Number(value);
+  if (!/^\d+$/.test(value) || !Number.isSafeInteger(id) || id < 1) throw new Error('Некорректный ID');
+  return id;
+}
+function nameValue(value: string): string {
+  const name = value.trim();
+  if (!name || name.length > 100) throw new Error('Название должно содержать от 1 до 100 символов');
+  return name;
+}
+
+export class OrganisationService {
+  constructor(private readonly pool: Pool) {}
+
+  async bootstrapAppAdmin(userId: number): Promise<void> {
+    positiveId(String(userId));
+    await this.pool.query('INSERT INTO app_admins (user_id) VALUES ($1) ON CONFLICT DO NOTHING', [userId]);
+  }
+
+  async canManage(userId: number, organisationId: number): Promise<boolean> {
+    const result = await this.pool.query(`SELECT 1 FROM organisations WHERE id = $2 AND (
+      EXISTS (SELECT 1 FROM app_admins WHERE user_id = $1) OR
+      EXISTS (SELECT 1 FROM organisation_admins WHERE organisation_id = $2 AND user_id = $1))`,
+    [userId, organisationId]);
+    return result.rowCount === 1;
+  }
+
+  private async transaction<T>(action: (client: PoolClient) => Promise<T>): Promise<T> {
+    const client = await this.pool.connect();
+    try {
+      await client.query('BEGIN');
+      const result = await action(client);
+      await client.query('COMMIT');
+      return result;
+    } catch (error) {
+      await client.query('ROLLBACK');
+      throw error;
+    } finally { client.release(); }
+  }
+
+  private async requireManager(client: PoolClient, actor: number, org: number): Promise<void> {
+    // All organisation mutations share this lock, including admin removal.
+    const exists = await client.query('SELECT id FROM organisations WHERE id = $1 FOR UPDATE', [org]);
+    const app = await client.query('SELECT user_id FROM app_admins WHERE user_id = $1 FOR SHARE', [actor]);
+    const member = await client.query('SELECT 1 FROM organisation_admins WHERE organisation_id = $1 AND user_id = $2', [org, actor]);
+    if (!exists.rowCount || (!app.rowCount && !member.rowCount)) throw new Error('Нет доступа');
+  }
+
+  async create(actor: number, name: string, initialAdmin: number): Promise<number> {
+    name = nameValue(name);
+    positiveId(String(initialAdmin));
+    return this.transaction(async client => {
+      const admin = await client.query('SELECT user_id FROM app_admins WHERE user_id = $1 FOR SHARE', [actor]);
+      if (!admin.rowCount) throw new Error('Нет доступа');
+      const { rows } = await client.query<{ id: number }>('INSERT INTO organisations (name) VALUES ($1) RETURNING id', [name]);
+      await client.query('INSERT INTO organisation_admins (organisation_id, user_id) VALUES ($1, $2)', [rows[0].id, initialAdmin]);
+      return rows[0].id;
+    });
+  }
+
+  async list(actor: number): Promise<{ id: number; name: string }[]> {
+    const { rows } = await this.pool.query(`SELECT id, name FROM organisations WHERE
+      EXISTS (SELECT 1 FROM app_admins WHERE user_id = $1) OR
+      EXISTS (SELECT 1 FROM organisation_admins WHERE organisation_id = organisations.id AND user_id = $1)
+      ORDER BY id`, [actor]);
+    return rows;
+  }
+
+  async setAdmin(actor: number, org: number, user: number, enabled: boolean): Promise<void> {
+    positiveId(String(user));
+    await this.transaction(async client => {
+      await this.requireManager(client, actor, org);
+      if (enabled) {
+        await client.query('INSERT INTO organisation_admins (organisation_id, user_id) VALUES ($1, $2) ON CONFLICT DO NOTHING', [org, user]);
+      } else {
+        const count = await client.query('SELECT count(*)::INTEGER AS count FROM organisation_admins WHERE organisation_id = $1', [org]);
+        const target = await client.query('SELECT 1 FROM organisation_admins WHERE organisation_id = $1 AND user_id = $2', [org, user]);
+        if (target.rowCount && count.rows[0].count <= 1) throw new Error('Нельзя удалить последнего администратора организации');
+        await client.query('DELETE FROM organisation_admins WHERE organisation_id = $1 AND user_id = $2', [org, user]);
+      }
+    });
+  }
+
+  async admins(actor: number, org: number): Promise<string[]> {
+    return this.transaction(async client => {
+      await this.requireManager(client, actor, org);
+      return (await client.query<{ user_id: string }>('SELECT user_id FROM organisation_admins WHERE organisation_id = $1 ORDER BY user_id', [org])).rows.map(row => row.user_id);
+    });
+  }
+
+  async bind(actor: number, org: number, chatId: number, topicId: number, name: string,
+    selected: Purpose[], isPrivate: boolean): Promise<void> {
+    name = nameValue(name);
+    if (!Number.isSafeInteger(chatId) || chatId === 0 || !Number.isInteger(topicId) || topicId < 0 ||
+        !selected.length || selected.some(value => !purposes.includes(value))) throw new Error('Некорректное назначение чата');
+    if (selected.includes('notifications') && !isPrivate) throw new Error('Уведомления требуют приватного назначения');
+    await this.transaction(async client => {
+      await this.requireManager(client, actor, org);
+      // Never transfer another organisation's binding through an upsert.
+      const result = await client.query(`INSERT INTO destinations (organisation_id, chat_id, topic_id, name, purposes, is_private)
+        VALUES ($1, $2, $3, $4, $5, $6) ON CONFLICT (chat_id, topic_id) DO UPDATE
+        SET name = EXCLUDED.name, purposes = EXCLUDED.purposes, is_private = EXCLUDED.is_private
+        WHERE destinations.organisation_id = EXCLUDED.organisation_id RETURNING id`,
+      [org, chatId, topicId, name, [...new Set(selected)], isPrivate]);
+      if (!result.rowCount) throw new Error('Чат или тема уже назначены другой организации');
+    });
+  }
+
+  async destinations(actor: number, org: number): Promise<Destination[]> {
+    return this.transaction(async client => {
+      await this.requireManager(client, actor, org);
+      return (await client.query<Destination>('SELECT * FROM destinations WHERE organisation_id = $1 ORDER BY id', [org])).rows;
+    });
+  }
+
+  async unbind(actor: number, org: number, destinationId: number): Promise<void> {
+    await this.transaction(async client => {
+      await this.requireManager(client, actor, org);
+      const result = await client.query('DELETE FROM destinations WHERE organisation_id = $1 AND id = $2 RETURNING id', [org, destinationId]);
+      if (!result.rowCount) throw new Error('Назначение не найдено');
+    });
+  }
+
+  async resolve(chatId: number, topicId: number): Promise<Destination | null> {
+    const { rows } = await this.pool.query<Destination>('SELECT * FROM destinations WHERE chat_id = $1 AND topic_id = $2', [chatId, topicId]);
+    return rows[0] || null;
+  }
+}

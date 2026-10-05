@@ -42,6 +42,11 @@ dev-logs:
 dev-status:
 	@docker ps --filter "name=soulful.*dev"
 
+# Explicit development migrations; no Telegram token is required.
+dev-migrate:
+	docker compose -f docker-compose.dev.yml --env-file .env.dev up -d --wait postgres
+	docker compose -f docker-compose.dev.yml --env-file .env.dev run --build --rm --no-deps app node build/db/migrate.js
+
 # ============================================================================
 # Database Commands
 # ============================================================================
@@ -57,7 +62,8 @@ dev-db-shell:
 # Reset development database
 dev-db-reset:
 	@make dev-down
-	docker volume rm soulful-bot_my_pgdata_dev 2>/dev/null || true
+	docker volume rm soulful-bot_my_pgdata_dev_v2 2>/dev/null || true
+	@make dev-migrate
 	@make dev
 
 # ============================================================================
@@ -102,6 +108,7 @@ help:
 	@echo "  make dev-down   - Stop development containers"
 	@echo "  make dev-logs   - Show development logs"
 	@echo "  make dev-status - Show development container status"
+	@echo "  make dev-migrate - Apply development database migrations"
 	@echo ""
 	@echo "Database:"
 	@echo "  make db-shell      - Connect to production database shell"
@@ -115,4 +122,4 @@ help:
 	@echo ""
 	@echo "  make help       - Show this help message"
 
-.PHONY: up down build logs status dev dev-down dev-logs dev-status db-shell dev-db-shell dev-db-reset clean dev-clean force-clean help
+.PHONY: up down build logs status dev dev-down dev-logs dev-status dev-migrate db-shell dev-db-shell dev-db-reset clean dev-clean force-clean help

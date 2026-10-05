@@ -1,3 +1,5 @@
+import { escapeHtml } from '../../utils/escapeHtml';
+import { eventScope } from '../../middleware/organisation';
 import { logger } from '../../utils';
 import { EventService } from '../../services';
 import { MessageText } from '../../const';
@@ -22,7 +24,9 @@ export const updateDescriptionCommand = async (ctx: BotContext) => {
         return;
     }
 
-    const event = await EventService.getEventByMessageId(messageId);
+    const scope = eventScope(ctx);
+    if (!scope) return;
+    const event = await EventService.getEventByMessageId(messageId, scope);
     if (!event) {
         await ctx.reply(MessageText.EventNotFound, {
             message_thread_id: ctx.message?.message_thread_id
@@ -36,7 +40,7 @@ export const updateDescriptionCommand = async (ctx: BotContext) => {
         return;
     }
 
-    const success = await EventService.updateEventDescription(event.id, newDescription);
+    const success = await EventService.updateEventDescription(event.id, newDescription, scope.organisationId);
 
     if (success) {
         // Get current message text to preserve attendee list if it exists
@@ -59,7 +63,7 @@ export const updateDescriptionCommand = async (ctx: BotContext) => {
         await ctx.api.editMessageText(
             ctx.chat?.id || 0,
             messageId,
-            updatedMessageText,
+            escapeHtml(updatedMessageText),
             {
                 reply_markup: replyMarkup,
                 parse_mode: 'HTML'

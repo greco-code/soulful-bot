@@ -1,3 +1,4 @@
+import { eventScope } from '../../middleware/organisation';
 import { logger } from '../../utils';
 import { EventService } from '../../services';
 import { MessageText } from '../../const';
@@ -10,7 +11,9 @@ export const notifyAllCommand = async (ctx: BotContext) => {
     const messageText = ctx.notificationText!;
     const messageId = ctx.eventMessageId!;
 
-    const event = await EventService.getEventByMessageId(messageId);
+    const scope = eventScope(ctx);
+    if (!scope) return;
+    const event = await EventService.getEventByMessageId(messageId, scope);
     if (!event) {
         await ctx.reply(MessageText.EventNotFound, {
             message_thread_id: ctx.message?.message_thread_id
@@ -25,7 +28,7 @@ export const notifyAllCommand = async (ctx: BotContext) => {
     }
 
     // Get all attendees with user_id
-    const attendeesResult = await getEventAttendeesWithUserId(event.id);
+    const attendeesResult = await getEventAttendeesWithUserId(event.id, scope.organisationId);
     if (!attendeesResult || !attendeesResult.rows || attendeesResult.rows.length === 0) {
         await ctx.reply('Нет зарегистрированных участников с аккаунтами Telegram для этого события.', {
             message_thread_id: ctx.message?.message_thread_id

@@ -1,113 +1,78 @@
 import { handleCallbackQuery } from '../src/commands/callback_query';
-import { EventService, PlayerService } from '../src/services';
+import { attendance } from '../src/services/attendance';
+import { AttendanceStatus } from '../src/services/attendanceService';
 import { updateAttendeeList } from '../src/utils/updateList';
 import { MessageText } from '../src/const';
-import { callback, event } from './fixtures';
+import { callback } from './fixtures';
 
-jest.mock('../src/services', () => ({
-  EventService: { getEventById: jest.fn() },
-  PlayerService: {
-    checkPlayerRegistration: jest.fn(), canRegisterForEvent: jest.fn(),
-    addFullPlayerToEvent: jest.fn(), removePlayerFromEventById: jest.fn(),
-    addGuestToEvent: jest.fn(), removeGuestFromEvent: jest.fn(),
-  },
-}));
 jest.mock('../src/utils/updateList', () => ({ updateAttendeeList: jest.fn() }));
-const players = jest.mocked(PlayerService);
-
 beforeEach(() => {
-  jest.mocked(EventService.getEventById).mockResolvedValue(event);
-  players.checkPlayerRegistration.mockResolvedValue(false);
-  players.canRegisterForEvent.mockResolvedValue(true);
-  players.addFullPlayerToEvent.mockResolvedValue(true);
-  players.removePlayerFromEventById.mockResolvedValue(true);
-  players.addGuestToEvent.mockResolvedValue(true);
-  players.removeGuestFromEvent.mockResolvedValue(true);
-});
-
-it('registers the Telegram user, confirms and refreshes the event post', async () => {
-  const { ctx, telegram, network } = callback('add:7');
-  await handleCallbackQuery(ctx);
-  expect(players.addFullPlayerToEvent).toHaveBeenCalledWith('7', 123, 'Test Player');
-  expect(telegram).toHaveBeenCalledWith(expect.anything(), 'answerCallbackQuery',
-    expect.objectContaining({ text: MessageText.RSVPConfirmed }), undefined);
-  expect(updateAttendeeList).toHaveBeenCalledWith(ctx, 7, -100123, 10);
-  expect(network).not.toHaveBeenCalled();
+  jest.mocked(attendance.change).mockReset().mockResolvedValue({ status: 'changed', before: 0, after: 1, replayed: false });
 });
 
 it.each([
-  [true, true, MessageText.AlreadyRegistered],
-  [false, false, MessageText.EventFull],
-])('rejects registration when registered=%s and capacity=%s', async (registered, capacity, text) => {
-  players.checkPlayerRegistration.mockResolvedValue(registered);
-  players.canRegisterForEvent.mockResolvedValue(capacity);
-  const { ctx, telegram } = callback('add:7');
-  await handleCallbackQuery(ctx);
-  expect(players.addFullPlayerToEvent).not.toHaveBeenCalled();
-  expect(updateAttendeeList).not.toHaveBeenCalled();
-  expect(telegram).toHaveBeenCalledWith(expect.anything(), 'answerCallbackQuery',
-    expect.objectContaining({ text }), undefined);
-});
-
-it.each([
-  ['remove:7', 'removePlayerFromEventById', MessageText.RSVCanceled],
-  ['addGuest:7', 'addGuestToEvent', MessageText.GuestAdded],
-  ['removeGuest:7', 'removeGuestFromEvent', MessageText.GuestRemoved],
-] as const)('handles %s for a registered player', async (data, method, text) => {
-  players.checkPlayerRegistration.mockResolvedValue(true);
+  ['add:7', 'register', MessageText.RSVPConfirmed],
+  ['remove:7', 'unregister', MessageText.RSVCanceled],
+  ['addGuest:7', 'add_guest', MessageText.GuestAdded],
+  ['removeGuest:7', 'remove_guest', MessageText.GuestRemoved],
+])('routes %s with trusted actor, organisation, update key, and message source', async (data, kind, text) => {
   const { ctx, telegram } = callback(data);
   await handleCallbackQuery(ctx);
-  expect(players[method]).toHaveBeenCalled();
+  expect(attendance.change).toHaveBeenCalledWith(expect.objectContaining({
+    eventId: 7, actorId: 123, organisationId: 1, requestKey: 'telegram:999:1',
+    source: { chatId: -100123, topicId: 5, messageId: 10 }, action: expect.objectContaining({ kind }),
+  }));
+  expect(telegram).toHaveBeenCalledWith(expect.anything(), 'answerCallbackQuery', expect.objectContaining({ text }), undefined);
   expect(updateAttendeeList).toHaveBeenCalledWith(ctx, 7, -100123, 10);
-  expect(telegram).toHaveBeenCalledWith(expect.anything(), 'answerCallbackQuery',
-    expect.objectContaining({ text }), undefined);
 });
 
-it.each(['remove:7', 'addGuest:7', 'removeGuest:7'])('requires registration for %s', async data => {
-  const { ctx } = callback(data);
-  await handleCallbackQuery(ctx);
-  expect(players.removePlayerFromEventById).not.toHaveBeenCalled();
-  expect(players.addGuestToEvent).not.toHaveBeenCalled();
-  expect(players.removeGuestFromEvent).not.toHaveBeenCalled();
-  expect(updateAttendeeList).not.toHaveBeenCalled();
-});
-
-it('does not add a guest to a full event', async () => {
-  players.checkPlayerRegistration.mockResolvedValue(true);
-  players.canRegisterForEvent.mockResolvedValue(false);
-  await handleCallbackQuery(callback('addGuest:7').ctx);
-  expect(players.addGuestToEvent).not.toHaveBeenCalled();
-});
-
-it('reports when there is no guest to remove', async () => {
-  players.checkPlayerRegistration.mockResolvedValue(true);
-  players.removeGuestFromEvent.mockResolvedValue(false);
-  const { ctx, telegram } = callback('removeGuest:7');
+it.each<[string, AttendanceStatus, string]>([
+  ['add:7', 'already_registered', MessageText.AlreadyRegistered],
+  ['add:7', 'full', MessageText.EventFull],
+  ['addGuest:7', 'full', MessageText.EventFull],
+  ['addGuest:7', 'not_registered', MessageText.NotRegisteredForGuest],
+  ['remove:7', 'not_registered', MessageText.NotRegistered],
+  ['removeGuest:7', 'no_guest', MessageText.NoGuestToRemove],
+])('reports %s outcome %s without publishing a successful roster update', async (data, status, text) => {
+  jest.mocked(attendance.change).mockResolvedValue({ status, before: 1, after: 1, replayed: false });
+  const { ctx, telegram } = callback(data);
   await handleCallbackQuery(ctx);
   expect(updateAttendeeList).not.toHaveBeenCalled();
-  expect(telegram).toHaveBeenCalledWith(expect.anything(), 'answerCallbackQuery',
-    expect.objectContaining({ text: MessageText.NoGuestToRemove }), undefined);
+  expect(telegram).toHaveBeenCalledWith(expect.anything(), 'answerCallbackQuery', expect.objectContaining({ text }), undefined);
 });
 
-it('does not confirm a failed registration', async () => {
-  players.addFullPlayerToEvent.mockResolvedValue(false);
+it('does not confirm a failed database transaction', async () => {
+  jest.mocked(attendance.change).mockRejectedValue(new Error('Database unavailable'));
   const { ctx, telegram } = callback('add:7');
   await handleCallbackQuery(ctx);
   expect(updateAttendeeList).not.toHaveBeenCalled();
-  expect(telegram).toHaveBeenCalledWith(expect.anything(), 'answerCallbackQuery',
-    expect.objectContaining({ text: MessageText.Error }), undefined);
+  expect(telegram).toHaveBeenCalledWith(expect.anything(), 'answerCallbackQuery', expect.objectContaining({ text: MessageText.Error }), undefined);
 });
 
-it('removes obsolete buttons when the event no longer exists', async () => {
-  jest.mocked(EventService.getEventById).mockResolvedValue(null);
-  const { ctx, telegram } = callback('add:7');
+it('refreshes the current roster after replay without introducing another mutation path', async () => {
+  jest.mocked(attendance.change).mockResolvedValue({ status: 'changed', before: 0, after: 1, replayed: true });
+  await handleCallbackQuery(callback('add:7').ctx);
+  expect(attendance.change).toHaveBeenCalledTimes(1);
+  expect(updateAttendeeList).toHaveBeenCalledTimes(1);
+});
+
+it('still refreshes committed attendance if the Telegram callback acknowledgement fails', async () => {
+  const { ctx } = callback('add:7');
+  jest.spyOn(ctx, 'answerCallbackQuery').mockRejectedValue(new Error('Callback expired'));
   await handleCallbackQuery(ctx);
-  expect(players.checkPlayerRegistration).not.toHaveBeenCalled();
-  expect(telegram).toHaveBeenCalledWith(expect.anything(), 'editMessageReplyMarkup',
-    expect.objectContaining({ chat_id: -100123, message_id: 10, reply_markup: undefined }), undefined);
+  expect(attendance.change).toHaveBeenCalledTimes(1);
+  expect(updateAttendeeList).toHaveBeenCalledTimes(1);
 });
 
-it('rejects missing callback data before reading an event', async () => {
-  await handleCallbackQuery(callback('').ctx);
-  expect(EventService.getEventById).not.toHaveBeenCalled();
+it('rejects callbacks in an unbound topic', async () => {
+  const { ctx } = callback('add:7');
+  ctx.destination = undefined;
+  await handleCallbackQuery(ctx);
+  expect(attendance.change).not.toHaveBeenCalled();
+});
+
+it.each(['', 'add:7:extra', 'add:7junk', 'add:0', 'add:9007199254740992', 'unknown:7'])
+('rejects malformed/unsupported callback %s', async data => {
+  await handleCallbackQuery(callback(data).ctx);
+  expect(attendance.change).not.toHaveBeenCalled();
 });

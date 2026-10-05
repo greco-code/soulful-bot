@@ -1,31 +1,30 @@
 services:
   postgres:
-    image: postgres:13-alpine
+    image: postgres:17-alpine
     container_name: soulful-postgres-dev
     environment:
       POSTGRES_USER: ${PGUSER}
       POSTGRES_PASSWORD: ${PGPASSWORD}
       POSTGRES_DB: ${PGDATABASE}
     volumes:
-      - my_pgdata_dev:/var/lib/postgresql/data
+      - my_pgdata_dev_v2:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $$POSTGRES_USER -d $$POSTGRES_DB"]
+      interval: 2s
+      timeout: 5s
+      retries: 30
     ports:
-      - "5432:5432"
+      - "127.0.0.1:5432:5432"
     networks:
       - soulful-network
 
   app:
     build: .
     container_name: soulful-bot-dev
+    env_file:
+      - .env.dev
     environment:
       NODE_ENV: development
-      BOT_TOKEN: ${BOT_TOKEN}
-      ADMIN_ID: ${ADMIN_ID}
-      PGUSER: ${PGUSER}
-      PGPASSWORD: ${PGPASSWORD}
-      PGDATABASE: ${PGDATABASE}
-      PGHOST: postgres
-      PGPORT: ${PGPORT}
-      DATABASE_URL: postgres://${PGUSER}:${PGPASSWORD}@postgres:${PGPORT}/${PGDATABASE}
     depends_on:
       - postgres
     ports:
@@ -36,11 +35,11 @@ services:
       - ./src:/app/src
       - ./package.json:/app/package.json
       - ./tsconfig.json:/app/tsconfig.json
-    command: npx ts-node-dev --respawn --transpile-only src/index.ts
+    command: npx ts-node-dev --respawn --transpile-only src/dev.ts
 
 networks:
   soulful-network:
     driver: bridge
 
 volumes:
-  my_pgdata_dev:
+  my_pgdata_dev_v2:

@@ -5,11 +5,13 @@
   "scripts": {
     "build": "tsc",
     "start": "node build/index.js",
-    "startDev": "dotenv -e .env.dev -- node build/index.js",
-    "dev": "dotenv -e .env.dev -- ts-node-dev --respawn --transpile-only src/index.ts",
+    "startDev": "node --env-file=.env.dev build/dev.js",
+    "dev": "node --env-file=.env.dev node_modules/ts-node-dev/lib/bin.js --respawn --transpile-only src/dev.ts",
     "cleanAll": "rm -rf node_modules yarn.lock build",
     "test": "jest --runInBand",
-    "test:types": "tsc -p tsconfig.test.json"
+    "test:types": "tsc -p tsconfig.test.json",
+    "db:migrate": "yarn build && node --env-file=.env.dev build/db/migrate.js",
+    "test:integration": "yarn build && node scripts/test-integration.cjs"
   },
   "keywords": [],
   "author": "George Vesper",
@@ -31,5 +33,8 @@
     "jest": "30.2.0",
     "ts-jest": "29.4.5",
     "typescript": "5.5.4"
+  },
+  "engines": {
+    "node": ">=24 <25"
   }
 }

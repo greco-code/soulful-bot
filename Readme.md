@@ -13,11 +13,215 @@ Soulful-Bot is a Telegram bot designed for managing events, specifically tailore
 ## Requirements
 
 - Docker and Docker Compose
-- Node.js (v18 or later)
+- Node.js 24 LTS for v2 (`nvm use` reads `.nvmrc`)
 - PostgreSQL (via Docker)
 - Telegram Bot Token from [BotFather](https://t.me/botfather)
 
-## Getting Started
+## V2 development setup
+
+Work on `codex/v2`; the current `main` deployment stays live. Start with:
+
+```bash
+nvm use
+yarn install --frozen-lockfile
+cp .env.dev.example .env.dev
+```
+
+Edit the ignored `.env.dev`: use a separate BotFather development bot token,
+set `DEV_BOT_ID` to that token's numeric prefix, and set your Telegram user ID
+as `ADMIN_ID`. Never reuse the live club bot token.
+
+For local Docker development, keep both `PGHOST` and `DEV_DATABASE_HOST` as
+`postgres`, run `make dev-migrate`, then `make dev`. Development now uses
+PostgreSQL 17 in a new `my_pgdata_dev_v2` volume. The old PostgreSQL 13 volume is
+left untouched; never mount it into PostgreSQL 17. Copy any needed old development
+data through a logical dump/restore into a separate empty database.
+
+For a Neon **development branch**, replace the PG fields with its `DATABASE_URL`
+and set `DEV_DATABASE_HOST` to the exact hostname in that URL. Then run `yarn dev`
+locally, or `yarn build` followed by `yarn startDev`. For host execution against a
+local database, set both hosts to `localhost`.
+
+Development launchers force development mode and reject mismatched bot IDs or
+database hosts. These checks catch configuration mix-ups; independently verify
+that the expected IDs/hosts actually belong to development resources. Neon branch
+hosts distinguish environments; these checks cannot distinguish two databases on
+one shared host. No real credentials are needed for unit tests.
+
+Environment files are loaded explicitly by launch commands; application imports
+never load `.env`. Production uses injected variables with `NODE_ENV=production`.
+`DATABASE_URL` takes precedence over legacy PG fields. Malformed configuration
+fails before bot/database startup without printing credential values.
+
+Remote databases use TLS with certificate verification, including URLs with
+`sslmode=require`. Local/Docker connections default to no TLS. `PGSSLMODE` accepts
+`require`, `verify-full`, or `disable`; remote connections cannot use `disable`.
+URL options are limited to `sslmode` and `channel_binding`; pg 8.12 does not enforce
+channel binding, so this step's TLS validation does not claim channel-binding
+support. Custom certificate file options are unsupported. See
+[node-postgres SSL configuration](https://node-postgres.com/features/ssl).
+
+Docker builds exclude `.env` and `.env.*` secrets and install the frozen lockfile.
+Do not deploy this branch or run the legacy production commands below as part of
+development. The Node 24 image build and migration packaging have been verified
+locally; live Neon connections still require development credentials.
+
+## Database migrations and integration tests
+
+The bot checks migration history at startup and refuses missing, pending, or
+edited migrations. It never creates or alters tables during startup. Apply schema
+changes explicitly before starting v2:
+
+```bash
+# Host execution with development database settings in .env.dev
+yarn db:migrate
+# Or PostgreSQL and app tooling in Docker
+make dev-migrate
+# Disposable PostgreSQL 17 tests; no .env.dev, bot token, or Neon account needed
+yarn test:integration
+```
+
+Migration commands require only database settings and `DEV_DATABASE_HOST`, not
+Telegram credentials. `db:migrate` rejects production mode and enforces development
+host checks. It does not authorise production migration; that remains a release
+task. Unit tests (`yarn test`) remain separate from the Docker integration suite.
+The integration harness creates a uniquely named container with synthetic
+credentials, a random loopback port, and temporary storage, then removes it after
+success or failure. It does not use existing databases or Docker volumes.
+
+Add SQL files to `migrations` using unique, increasing `NNN_description.sql`
+versions. Never edit or rename applied files. Each run verifies SHA-256 checksums,
+serialises concurrent runners, and applies the entire pending batch in one
+transaction. Use transactional SQL without explicit `BEGIN`/`COMMIT` or operations
+such as `CREATE INDEX CONCURRENTLY`. There is no automatic down migration; use a
+reviewed corrective migration. The baseline adopts the legacy tables and preserves
+IDs/data, including adding the old optional guest column; v2 constraints arrive
+with their corresponding feature steps.
+
+For Neon later: create a PostgreSQL 17 **development branch** with synthetic data,
+copy its direct (unpooled) connection string into `DATABASE_URL`, and set
+`DEV_DATABASE_HOST` to that URL's hostname. Keep `sslmode=require`; our connection
+configuration verifies certificates. Run `yarn db:migrate` before the development
+bot. No Neon branch has been created or contacted by this setup. See
+[Neon's connection guidance](https://github.com/neondatabase/website/blob/main/content/docs/get-started/connect-neon.md).
+
+## Organisation and chat/topic setup
+
+After applying migration `002`, startup grants the configured `ADMIN_ID` the
+**app-admin** role. It can create organisations and appoint their initial admins.
+**Org-admins** manage only their organisation; the old global `admins` table is
+preserved for later verified migration and grants no v2 permissions. No production
+organisation or chat mapping is created automatically.
+
+Use these commands in a **private conversation with the bot**:
+
+| Command | Purpose |
+| --- | --- |
+| `/org_create ADMIN_USER_ID Club name` | App-admin creates a club with its first org-admin |
+| `/orgs` | List organisations you can manage |
+| `/org_admins ORG_ID` | List that organisation's admin IDs |
+| `/org_admin_add ORG_ID USER_ID` | Add an org-admin |
+| `/org_admin_remove ORG_ID USER_ID` | Remove an org-admin; the last one is protected |
+| `/destinations ORG_ID` | List that organisation's destinations |
+| `/destination_remove ORG_ID DESTINATION_ID` | Remove an unused binding |
+
+Bind a destination by sending a command **inside the intended chat/topic**:
+
+```text
+/destination_bind 1 public registrations Players
+/destination_bind 1 public announcements Club announcements
+/destination_bind 1 private admin,notifications Admin room
+```
+
+The number is your organisation ID. Names are arbitrary; purposes are a comma-separated
+subset of `registrations`, `announcements`, `admin`, and `notifications`. A destination
+can have multiple purposes, and an organisation can have any number of destinations.
+Repeating the command updates the same organisation's binding. Bindings cannot be
+claimed by another organisation or removed while referenced by events.
+
+Bindings use the current chat and topic, not a user-supplied destination chat ID.
+This command supports groups, topics, and private conversations with the bot.
+For groups, the binder must be both an authorised organisation manager and
+a Telegram chat admin. The bot must be a chat admin with delete permissions;
+topics also require manage-topic permissions. An existing public username prevents
+a group being labelled private. Telegram broadcast channels are not configured by
+this command because anonymous channel posts do not identify the human binder.
+`private` explicitly declares the intended audience; a topic in a group does not
+provide privacy from other members. Use an explicitly private destination for
+notifications. Actual delivery/notification controls arrive in later steps.
+
+Routing matches the exact chat/topic without fallback to a whole-group binding.
+`/event` now requires an organisation admin and a `registrations` destination.
+Existing `/addAdmin` and `/removeAdmin` aliases manage only the organisation bound
+to their current chat/topic. Event replies and callbacks verify organisation,
+chat, topic, and (for callbacks) source message before accessing attendance.
+Legacy events without verified mappings remain inaccessible in v2, preserving IDs
+and records for step 11. V2 no longer runs the legacy automatic 30-day deletion.
+Live Telegram verification still requires the dedicated development bot and
+approved test chats.
+
+## Attendance and history
+
+Migration `003` introduces transactional attendance and retained history. All signup,
+guest, manual add/remove, and capacity changes lock the event before checking current
+state. Everyone counts toward capacity. Manual additions cannot bypass it, and a
+capacity reduction cannot put the limit below current attendance. Removing a registered
+host by name also removes their guests. Ambiguous names are rejected without deleting
+anyone; the affected participant can use their own cancellation button.
+
+Each attendance change and its actor, timestamp, participant snapshot, and counts are
+saved in one transaction. Telegram bot/update IDs prevent a delivered-again update from
+adding another guest or repeating a cancellation, including after a process restart.
+Normal repeated clicks have different update IDs and remain separate requests.
+Database failures roll back both attendance and history. Removed attendees remain in
+history; historical cancellations already deleted by v1 cannot be reconstructed.
+
+Admins can reply to an event with `/event_id`, then use these commands in an explicitly
+private destination bound with the `admin` purpose:
+
+```text
+/attendance_history EVENT_ID
+/cancellations EVENT_ID
+```
+
+History includes manual removals and guests. Results use Toronto time and show up to
+20 records; a continuation command supplies the next cursor. Access and destination
+privacy are checked before reading history, including a current Telegram visibility
+check. It cannot be requested in the public registration topic.
+
+Migration `003` refuses duplicate Telegram registrations, duplicate manual names,
+orphan guests, or invalid attendee identities rather than silently deleting or merging
+legacy records. A failure rolls back the migration and leaves the source data intact.
+Any such records must be reviewed on a database copy during the migration rehearsal.
+Existing non-positive legacy capacities are retained by the not-yet-validated check;
+new/updated capacities must be positive, and legacy events still require verified mappings.
+Registration-post refreshes remain best effort; ordered delivery/recovery belongs to
+steps 7/8. The database is authoritative if a Telegram refresh fails or arrives out of order.
+
+## Backup/restore rehearsal
+
+The integration suite exercises PostgreSQL's native custom-format dump/restore
+with synthetic events, attendees/guests, admins, migration history, foreign keys,
+and sequences. For a manual **local development** rehearsal, use the same tools:
+
+```bash
+mkdir -p backups
+# Replace placeholders with the local development database owner and names.
+docker exec soulful-postgres-dev pg_dump -U DEV_USER -d SOURCE_DEV_DB --format=custom --no-acl > backups/dev.dump
+docker exec soulful-postgres-dev createdb -U DEV_USER EMPTY_RESTORE_DB
+docker exec -i soulful-postgres-dev pg_restore -U DEV_USER -d EMPTY_RESTORE_DB --no-owner --no-acl --exit-on-error --single-transaction < backups/dev.dump
+```
+
+Restore into a new empty database, not the source. Verify the source/destination
+records, constraints, next generated IDs, and migration history before treating a
+backup as usable. Use PostgreSQL 17 client tools for this PostgreSQL 17 setup.
+Backups are ignored by Git and Docker builds; store real backups securely outside
+the repository. This verifies local tooling, not a production backup or a live
+cutover rehearsal. Native options are documented in
+[pg_dump](https://www.postgresql.org/docs/17/app-pgdump.html) and
+[pg_restore](https://www.postgresql.org/docs/17/app-pgrestore.html).
+
+## Legacy deployment reference
 
 ### 1. Clone the repository
 
@@ -273,3 +477,59 @@ This project is licensed under the ISC License.
 ## Author
 
 George Vesper
+
+## Event drafts (v2, step 6)
+
+Use a bound destination with the `admin` purpose as an app-admin/org-admin. These
+commands do not need AI. Settings and venue changes are previewed and saved only
+by the initiating admin's confirmation button in the same chat/topic.
+
+1. `/event_settings` lists the organisation defaults and saved venues.
+2. `/event_defaults JSON` patches the organisation defaults. Review the full
+   resulting settings, including payment instructions, before confirming.
+3. `/venue_save JSON` creates or replaces a venue by its exact name. Include the
+   full venue record; `defaults` overrides organisation defaults. Empty `parking`
+   and `contact` strings explicitly mean no instructions/contact; missing fields
+   are rejected. `aliases` may be empty.
+4. `/event_preview JSON` selects a saved venue by name, alias, or address and
+   prepares a dated preview. It shows the event and announcement text plus exact
+   registration/announcement chats and topics. Confirmation saves an unpublished
+   event with a snapshot. Publication/recreation is implemented in step 7; the
+   legacy `/event` command retains its existing flow until that step.
+
+Synthetic setup examples (replace all details with approved settings):
+
+```text
+/event_defaults {"startTime":"17:00","endTime":"22:00","price":20,"currency":"CAD","payment":"REPLACE with approved payment instructions","min":12,"max":20,"template":"Игровой вечер: {{venue}}, {{date}}"}
+/venue_save {"name":"Test Hall","aliases":["hall"],"address":"1 Test Street","parking":"REPLACE with approved parking instructions","contact":"","defaults":{"price":25}}
+/event_preview {"venue":"hall","date":"2026-12-20"}
+```
+
+Only run the next command after confirming the preceding configuration preview.
+Commands can be sent with JSON over multiple lines. Dates are exact `YYYY-MM-DD`,
+local times are `HH:mm`, and timezone is `America/Toronto` (supported years
+2000–2100). Invalid dates, past starts, and missing/repeated DST hours are rejected
+with a request for a different explicit time. For overnight events, supply
+`"endDate":"2026-12-21"`; the end must be after the start. Relative English/Russian
+requests such as “next Sunday” belong to the later AI step.
+
+Event input accepts `settings` with explicit overrides. Precedence is event input,
+then venue defaults, then organisation defaults. Hours, price/currency, payment,
+and minimum/maximum attendance must resolve before a preview can be created.
+`template` is an optional plain-text introduction supporting `{{venue}}` and
+`{{date}}`; the standard date/location/payment/attendance details always follow.
+Templates cannot run code or access other fields. Attendees are rendered separately
+and are never copied from a template or example roster.
+
+If more than one registration destination exists, specify `registrationId` from
+`/destinations ORG_ID`. `announcementIds` optionally selects a subset of bound
+announcement destinations (`[]` means none); omission selects all current ones.
+Exactly one registration destination is selected. These choices are frozen in the
+preview, including topics. Unknown, foreign, and incorrectly purposed IDs are rejected.
+
+Confirmations expire after one hour, are bound to the initiating actor and
+organisation, and cannot be replayed. Settings changes invalidate outstanding
+previews; changed selected destinations also require a new event preview. Current
+permissions are rechecked inside the confirmation transaction. Subsequent venue or
+default changes do not rewrite saved events. No messages are published by these
+new commands yet, and no deadlines, scheduled jobs, AI, or production data are used.

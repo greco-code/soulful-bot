@@ -1,11 +1,12 @@
+import type { EventScope } from './organisationService';
 import { logger } from '../utils';
-import { createEvent, getEventById, getEventByMessageId, updateEvent, updateEventDescription, updateEventMaxAttendees } from '../db';
+import { createEvent, getEventById, getEventByMessageId, updateEvent, updateEventDescription } from '../db';
 import { Event } from '../models/event';
 
 export class EventService {
-    static async createEvent(description: string, maxAttendees: number, messageId?: number): Promise<Event | null> {
+    static async createEvent(description: string, maxAttendees: number, messageId: number | undefined, scope: EventScope): Promise<Event | null> {
         try {
-            const result = await createEvent(description, maxAttendees);
+            const result = await createEvent(description, maxAttendees, scope);
             if (!result?.rows?.[0]) {
                 logger.error('Failed to create event - no result returned');
                 return null;
@@ -14,7 +15,7 @@ export class EventService {
             const event = result.rows[0];
 
             if (messageId) {
-                await updateEvent(event.id, messageId);
+                if (!await updateEvent(event.id, messageId, scope.organisationId)) throw new Error('Failed to bind event message');
             }
 
             logger.info(`Event created successfully with ID: ${event.id}`);
@@ -25,9 +26,9 @@ export class EventService {
         }
     }
 
-    static async getEventById(eventId: string | number): Promise<Event | null> {
+    static async getEventById(eventId: string | number, scope: EventScope, messageId?: number): Promise<Event | null> {
         try {
-            const result = await getEventById(eventId);
+            const result = await getEventById(eventId, scope, messageId);
             if (!result?.rows?.[0]) {
                 logger.warn(`Event not found with ID: ${eventId}`);
                 return null;
@@ -39,9 +40,9 @@ export class EventService {
         }
     }
 
-    static async getEventByMessageId(messageId: number): Promise<Event | null> {
+    static async getEventByMessageId(messageId: number, scope: EventScope): Promise<Event | null> {
         try {
-            const result = await getEventByMessageId(messageId);
+            const result = await getEventByMessageId(messageId, scope);
             if (!result?.rows?.[0]) {
                 logger.warn(`Event not found with message ID: ${messageId}`);
                 return null;
@@ -53,9 +54,9 @@ export class EventService {
         }
     }
 
-    static async updateEventDescription(eventId: string | number, description: string): Promise<boolean> {
+    static async updateEventDescription(eventId: string | number, description: string, organisationId: number): Promise<boolean> {
         try {
-            await updateEventDescription(eventId, description);
+            await updateEventDescription(eventId, description, organisationId);
             logger.info(`Event description updated for event ID: ${eventId}`);
             return true;
         } catch (error) {
@@ -64,14 +65,4 @@ export class EventService {
         }
     }
 
-    static async updateEventMaxAttendees(eventId: string | number, maxAttendees: number): Promise<boolean> {
-        try {
-            await updateEventMaxAttendees(eventId, maxAttendees);
-            logger.info(`Event max attendees updated for event ID: ${eventId}`);
-            return true;
-        } catch (error) {
-            logger.error('Error in EventService.updateEventMaxAttendees:', error);
-            return false;
-        }
-    }
 }

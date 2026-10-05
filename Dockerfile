@@ -1,5 +1,5 @@
 # Use an official Node.js runtime as a parent image
-FROM node:18-alpine
+FROM node:24-alpine
 
 # Install bash
 RUN apk add --no-cache bash
@@ -11,7 +11,7 @@ WORKDIR /app
 COPY package.json yarn.lock ./
 
 # Install dependencies
-RUN yarn install
+RUN yarn install --frozen-lockfile
 
 # Copy the wait-for-it script and make it executable
 COPY wait-for-it.sh /usr/local/bin/wait-for-it.sh
@@ -24,7 +24,7 @@ COPY . .
 RUN yarn build
 
 # Set environment variables
-ENV NODE_ENV production
+ENV NODE_ENV=production
 
 # Expose the port the app runs on
 EXPOSE 3000

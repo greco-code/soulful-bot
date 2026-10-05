@@ -50,3 +50,17 @@ it('releases the connection and does not edit the post when the roster query fai
   expect(database.release).toHaveBeenCalledTimes(1);
   expect(telegram).not.toHaveBeenCalled();
 });
+
+it('escapes stored names, guests and Telegram description text before HTML rendering', async () => {
+  database.query.mockResolvedValueOnce({ rows: [
+    { name: '<b>A & B</b>', user_id: null, guest_of_user_id: null },
+    { name: '<script>guest</script>', user_id: null, guest_of_user_id: 123 },
+  ] });
+  const { ctx, telegram } = callback('add:7');
+  if (!ctx.callbackQuery?.message) throw new Error('Missing fixture');
+  ctx.callbackQuery.message = { ...message, text: '<Venue> & parking' };
+  await updateAttendeeList(ctx, 7, -100123, 10);
+  expect(telegram).toHaveBeenCalledWith(expect.anything(), 'editMessageText', expect.objectContaining({
+    text: expect.stringContaining('&lt;Venue&gt; &amp; parking\n\nПредварительный состав:\n1. &lt;b&gt;A &amp; B&lt;/b&gt;\n   └─ &lt;script&gt;guest&lt;/script&gt;'),
+  }), undefined);
+});

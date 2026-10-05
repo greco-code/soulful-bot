@@ -6,9 +6,10 @@ import { BotContext } from '../types/context';
 
 export const validateUserId = async (ctx: Context, next: () => Promise<void>) => {
     try {
-        const userId = parseInt(ctx.message?.text?.split(' ')[1] || '');
+        const argument = ctx.message?.text?.split(' ')[1] || '';
+        const userId = Number(argument);
 
-        if (!isIdValid(userId)) {
+        if (!/^\d+$/.test(argument) || !Number.isSafeInteger(userId) || !isIdValid(userId)) {
             logger.warn(`Invalid user ID provided: ${userId}`);
             await ctx.reply(MessageText.InvalidUserId, { message_thread_id: ctx.message?.message_thread_id });
             return;

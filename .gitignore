@@ -5,3 +5,6 @@ node_modules
 build
 .idea
 /logs
+.env.*
+!.env.*.example
+/backups/

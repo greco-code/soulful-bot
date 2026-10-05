@@ -1,7 +1,11 @@
 import { Api, Context, Transformer } from 'grammy';
+import { BotContext } from '../src/types';
+import type { Destination } from '../src/services/organisationService';
 import { network } from './setup';
 import type { Update, User } from 'grammy/types';
 import type { Event } from '../src/models/event';
+
+export const destination: Destination = { id: 1, organisation_id: 1, chat_id: '-100123', topic_id: 5, name: 'Players', purposes: ['registrations'], is_private: false };
 
 export const user: User = { id: 123, is_bot: false, first_name: 'Test', last_name: 'Player' };
 export const botInfo = {
@@ -24,7 +28,9 @@ export function context(update: Update) {
   const telegram = jest.fn(async () => ({ ok: true as const, result: true }));
   // These tests inspect outgoing payloads; successful results are not consumed.
   api.config.use(telegram as Transformer);
-  return { ctx: new Context(update, api, botInfo), telegram, network };
+  const ctx: BotContext = new Context(update, api, botInfo);
+  ctx.destination = destination;
+  return { ctx, telegram, network };
 }
 
 export function callback(data: string) {

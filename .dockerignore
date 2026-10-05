@@ -1,4 +1,10 @@
 node_modules
+build
+.git
 .env
+.env.*
+!*.example
+logs
+backups
 Dockerfile
 .dockerignore

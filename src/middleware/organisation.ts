@@ -1,0 +1,30 @@
+import type { BotContext } from '../types';
+import { organisations } from '../services/organisations';
+import type { EventScope } from '../services/organisationService';
+
+export function eventScope(ctx: BotContext): EventScope | null {
+  if (!ctx.destination || !ctx.chat) return null;
+  const message = ctx.message || ctx.callbackQuery?.message;
+  const topicId = message && 'message_thread_id' in message ? message.message_thread_id || 0 : 0;
+  return { organisationId: ctx.destination.organisation_id, chatId: ctx.chat.id, topicId };
+}
+
+export async function resolveOrganisation(ctx: BotContext, next: () => Promise<void>): Promise<void> {
+  // Ordinary conversation does not need database context or wake sleeping compute.
+  if (!ctx.callbackQuery && !ctx.message?.entities?.some(entity => entity.type === 'bot_command')) {
+    await next();
+    return;
+  }
+  const message = ctx.message || ctx.callbackQuery?.message;
+  const topicId = message && 'message_thread_id' in message ? message.message_thread_id || 0 : 0;
+  if (ctx.chat) ctx.destination = await organisations.resolve(ctx.chat.id, topicId) || undefined;
+  await next();
+}
+
+export async function requireRegistrationDestination(ctx: BotContext, next: () => Promise<void>): Promise<void> {
+  if (!eventScope(ctx) || !ctx.destination?.purposes.includes('registrations')) {
+    await ctx.reply('Этот чат/тема не настроены для регистрации.', { message_thread_id: ctx.message?.message_thread_id });
+    return;
+  }
+  await next();
+}

@@ -1,9 +1,9 @@
-import { Context } from 'grammy';
+import { BotContext } from '../types';
 import { logger } from '../utils';
-import { AdminService } from '../services';
+import { organisations } from '../services/organisations';
 import { MessageText } from '../const';
 
-export const requireAdmin = async (ctx: Context, next: () => Promise<void>) => {
+export const requireAdmin = async (ctx: BotContext, next: () => Promise<void>) => {
     try {
         const userId = ctx.from?.id;
 
@@ -13,7 +13,7 @@ export const requireAdmin = async (ctx: Context, next: () => Promise<void>) => {
             return;
         }
 
-        const isUserAdmin = await AdminService.checkAdminStatus(userId);
+        const isUserAdmin = ctx.destination ? await organisations.canManage(userId, ctx.destination.organisation_id) : false;
 
         if (!isUserAdmin) {
             logger.warn(`User ${userId} attempted admin action without sufficient rights`);

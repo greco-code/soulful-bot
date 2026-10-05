@@ -36,4 +36,5 @@
 - Do not contact real Telegram chats or AI providers during automated tests. Live checks use explicit development configuration.
 - Run checks appropriate to the change. Documentation-only changes need link/content and diff checks, not an application test suite.
 - Record what passed, what could not be verified, and any external prerequisites. Never mark a step complete on command success alone.
-- Keep the final report short: current step, result, verification, and next step. Do not automatically commit, push, deploy, or proceed to the next numbered step.
+- Commit each completed step after its checks pass, using a focused commit on `codex/v2`.
+- Keep the final report short: current step, result, verification, commit, and next step. Do not automatically push, deploy, or proceed to the next numbered step.

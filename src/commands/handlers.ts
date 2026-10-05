@@ -1,3 +1,5 @@
+import { setupDraftCommands, draftCommands, draftHelp } from './drafts';
+import { attendanceHistoryCommand, eventIdCommand } from './admin/history';
 import { Bot, Context } from 'grammy';
 import { eventCommand } from './event';
 import { handleCallbackQuery } from './callback_query';
@@ -12,7 +14,10 @@ import {
 } from './admin';
 import { requireAdmin, validateUserId, validateEventMessage, validatePlayerName, validateNotificationText, rateLimitCommands, rateLimitCallbacks } from '../middleware';
 import { Commands, EventTypes, MessageText } from '../const';
-import { AdminService } from '../services';
+import { organisations } from '../services/organisations';
+import { BotContext } from '../types';
+import { resolveOrganisation, requireRegistrationDestination } from '../middleware/organisation';
+import { setupOrganisationCommands, organisationCommands, organisationHelp } from './organisations';
 import { logger } from '../utils';
 
 // Basic commands
@@ -22,26 +27,33 @@ const startCommand = (ctx: Context) => {
   });
 };
 
-const helpCommand = async (ctx: Context) => {
+const helpCommand = async (ctx: BotContext) => {
   const userId = ctx.from?.id;
   if (!userId) {
     await ctx.reply(MessageText.Help, { parse_mode: 'HTML', message_thread_id: ctx.message?.message_thread_id });
     return;
   }
 
-  const isAdmin = await AdminService.checkAdminStatus(userId);
-  const helpText = isAdmin ? MessageText.HelpAdmin : MessageText.Help;
+  const isAdmin = ctx.destination ? await organisations.canManage(userId, ctx.destination.organisation_id) : false;
+  const helpText = `${isAdmin ? MessageText.HelpAdmin : MessageText.Help}\n\n${organisationHelp}\n\n${draftHelp}`;
   await ctx.reply(helpText, { parse_mode: 'HTML', message_thread_id: ctx.message?.message_thread_id });
 };
 
 export const setupBotCommands = (bot: Bot<Context>) => {
   // Apply rate limiting to all commands globally
   bot.use(rateLimitCommands);
+  bot.use(resolveOrganisation);
+  setupOrganisationCommands(bot);
+  setupDraftCommands(bot);
 
   // Basic commands
   bot.command(Commands.Start, startCommand);
   bot.command(Commands.Help, helpCommand);
-  bot.command(Commands.Event, eventCommand);
+  bot.command(Commands.Event, requireAdmin, requireRegistrationDestination, eventCommand);
+
+  bot.command('attendance_history', attendanceHistoryCommand);
+  bot.command('cancellations', attendanceHistoryCommand);
+  bot.command('event_id', validateEventMessage, requireAdmin, eventIdCommand);
 
   // Admin commands with validation middleware
   bot.command(Commands.AddAdmin, validateUserId, requireAdmin, addAdminCommand);
@@ -67,7 +79,7 @@ export const setupBotCommands = (bot: Bot<Context>) => {
     if (isCommand && text?.startsWith('/')) {
       // Extract command name (everything before space or @), remove leading /
       const commandName = text.split(/[\s@]/)[0].substring(1);
-      const registeredCommands = Object.values(Commands);
+      const registeredCommands: string[] = [...Object.values(Commands), ...organisationCommands, ...draftCommands, 'attendance_history', 'cancellations', 'event_id'];
       
       // Only show unknown command if it's not in our registered commands (case-sensitive check)
       if (!registeredCommands.includes(commandName as Commands)) {

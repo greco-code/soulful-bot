@@ -1,33 +1,13 @@
-import { logger } from '../../utils';
-import { AdminService } from '../../services';
+import { organisations } from '../../services/organisations';
 import { MessageText } from '../../const';
 import { BotContext } from '../../types';
 
 export const addAdminCommand = async (ctx: BotContext) => {
-    logger.info('Received addAdmin command');
-
-    const userId = ctx.validatedUserId!;
-    const success = await AdminService.addAdmin(userId);
-
-    if (success) {
-        await ctx.reply(`${MessageText.AdminAdded} ID: ${userId}`, {
-            message_thread_id: ctx.message?.message_thread_id
-        });
-
-        // Delete command message
-        if (ctx.message?.message_id && ctx.chat?.id) {
-            await ctx.api.deleteMessage(ctx.chat.id, ctx.message.message_id);
-            logger.info(`Deleted addAdmin command message from user ${ctx.from?.id}`);
-        }
-    } else {
-        await ctx.reply(MessageText.AdminAlreadyAdded, {
-            message_thread_id: ctx.message?.message_thread_id
-        });
-
-        // Delete command message
-        if (ctx.message?.message_id && ctx.chat?.id) {
-            await ctx.api.deleteMessage(ctx.chat.id, ctx.message.message_id);
-            logger.info(`Deleted addAdmin command message from user ${ctx.from?.id}`);
-        }
+    if (!ctx.destination || !ctx.from || !ctx.validatedUserId) return;
+    const userId = ctx.validatedUserId;
+    await organisations.setAdmin(ctx.from.id, ctx.destination.organisation_id, userId, true);
+    await ctx.reply(`${MessageText.AdminAdded} ID: ${userId}`, { message_thread_id: ctx.message?.message_thread_id });
+    if (ctx.message?.message_id && ctx.chat) {
+        await ctx.api.deleteMessage(ctx.chat.id, ctx.message.message_id);
     }
 };
