@@ -11,7 +11,9 @@
     "test": "jest --runInBand",
     "test:types": "tsc -p tsconfig.test.json",
     "db:migrate": "yarn build && node --env-file=.env.dev build/db/migrate.js",
-    "test:integration": "yarn build && node scripts/test-integration.cjs"
+    "test:integration": "yarn build && node scripts/test-integration.cjs",
+    "lint": "prettier --check \"src/**/*.ts\" \"tests/**/*.ts\" eslint.config.mjs && eslint src tests",
+    "lint:fix": "eslint src tests --fix && prettier --write \"src/**/*.ts\" \"tests/**/*.ts\" eslint.config.mjs && eslint src tests --fix"
   },
   "keywords": [],
   "author": "George Vesper",
@@ -26,11 +28,15 @@
     "winston": "3.14.1"
   },
   "devDependencies": {
+    "@stylistic/eslint-plugin": "5.10.0",
     "@types/jest": "30.0.0",
     "@types/node": "^20.0.0",
     "@types/pg": "8.11.6",
+    "@typescript-eslint/parser": "8.71.1",
     "dotenv-cli": "7.4.2",
+    "eslint": "10.12.0",
     "jest": "30.2.0",
+    "prettier": "3.9.9",
     "ts-jest": "29.4.5",
     "typescript": "5.5.4"
   },

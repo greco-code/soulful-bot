@@ -41,15 +41,16 @@ process.on('unhandledRejection', (reason, promise) => {
 });
 
 // Initialize and start
-initDb().then(async () => {
-  await organisations.bootstrapAppAdmin(appConfig.adminId);
+initDb()
+  .then(async () => {
+    await organisations.bootstrapAppAdmin(appConfig.adminId);
 
-  setupBotCommands(bot);
+    setupBotCommands(bot);
 
-  await bot.start();
-  logger.info('Bot started successfully');
-
-}).catch((err) => {
-  logger.error('Failed to initialize database:', err);
-  process.exit(1);
-});
+    await bot.start();
+    logger.info('Bot started successfully');
+  })
+  .catch((err) => {
+    logger.error('Failed to initialize database:', err);
+    process.exit(1);
+  });

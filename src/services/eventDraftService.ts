@@ -1,125 +1,353 @@
 import { randomUUID } from 'node:crypto';
 import type { Pool, PoolClient } from 'pg';
 import type { Destination } from './organisationService';
-import { DraftInputError, EventSnapshot, Venue, Settings, object, keys, text, integer, parseSettings, parseVenue, resolveSettings, torontoInstant, renderEvent } from './eventDraftValues';
+import {
+  DraftInputError,
+  EventSnapshot,
+  Venue,
+  Settings,
+  object,
+  keys,
+  text,
+  integer,
+  parseSettings,
+  parseVenue,
+  resolveSettings,
+  torontoInstant,
+  renderEvent,
+} from './eventDraftValues';
 
-export interface DraftActor { organisationId: number; actorId: number; chatId: number; topicId: number }
-type EventPayload = { snapshot: EventSnapshot; registration: Destination; announcements: Destination[] };
-type DraftPayload = { kind: 'defaults'; settings: Partial<Settings> } | { kind: 'venue'; venue: Venue } | { kind: 'event'; event: EventPayload };
-interface DraftRow { id: string; payload: DraftPayload; settings_revision: number; confirmed_at: Date | null; event_id: number | null; expired: boolean }
-export interface Preview { id: string; text: string }
-const unavailable = () => new DraftInputError('Черновик недоступен, устарел или уже подтверждён. Создайте новый preview.');
-const destinationLabel = (d: Destination) => `${d.name} (ID ${d.id}; чат ${d.chat_id}; тема ${d.topic_id})`;
+export interface DraftActor {
+  organisationId: number;
+  actorId: number;
+  chatId: number;
+  topicId: number;
+}
+
+type EventPayload = {
+  snapshot: EventSnapshot;
+  registration: Destination;
+  announcements: Destination[];
+};
+
+type DraftPayload =
+  | { kind: 'defaults'; settings: Partial<Settings> }
+  | { kind: 'venue'; venue: Venue }
+  | { kind: 'event'; event: EventPayload };
+
+interface DraftRow {
+  id: string;
+  payload: DraftPayload;
+  settings_revision: number;
+  confirmed_at: Date | null;
+  event_id: number | null;
+  expired: boolean;
+}
+
+export interface Preview {
+  id: string;
+  text: string;
+}
+
+const unavailable = () =>
+  new DraftInputError('Черновик недоступен, устарел или уже подтверждён. Создайте новый preview.');
+
+const destinationLabel = (d: Destination) =>
+  `${d.name} (ID ${d.id}; чат ${d.chat_id}; тема ${d.topic_id})`;
 
 export class EventDraftService {
   constructor(private readonly pool: Pool) {}
 
-  private async authorised<T>(actor: DraftActor, work: (client: PoolClient, revision: number, defaults: Partial<Settings>) => Promise<T>): Promise<T> {
+  private async authorised<T>(
+    actor: DraftActor,
+    work: (client: PoolClient, revision: number, defaults: Partial<Settings>) => Promise<T>,
+  ): Promise<T> {
     const client = await this.pool.connect();
+
     try {
       await client.query('BEGIN');
+
       // Same organisation lock used by role/binding changes. Confirmation cannot race revocation.
-      const org = await client.query<{ settings_revision: number; event_defaults: Partial<Settings> }>('SELECT settings_revision, event_defaults FROM organisations WHERE id = $1 FOR UPDATE', [actor.organisationId]);
-      const app = await client.query('SELECT 1 FROM app_admins WHERE user_id = $1 FOR SHARE', [actor.actorId]);
-      const member = await client.query('SELECT 1 FROM organisation_admins WHERE organisation_id = $1 AND user_id = $2', [actor.organisationId, actor.actorId]);
-      const source = await client.query(`SELECT 1 FROM destinations WHERE organisation_id = $1 AND chat_id = $2 AND topic_id = $3 AND 'admin' = ANY(purposes)`, [actor.organisationId, actor.chatId, actor.topicId]);
-      if (!org.rowCount || (!app.rowCount && !member.rowCount) || !source.rowCount) throw new DraftInputError('Нужны права администратора и назначение admin для этого чата/темы.');
+      const org = await client.query<{
+        settings_revision: number;
+        event_defaults: Partial<Settings>;
+      }>('SELECT settings_revision, event_defaults FROM organisations WHERE id = $1 FOR UPDATE', [
+        actor.organisationId,
+      ]);
+
+      const app = await client.query('SELECT 1 FROM app_admins WHERE user_id = $1 FOR SHARE', [
+        actor.actorId,
+      ]);
+
+      const member = await client.query(
+        'SELECT 1 FROM organisation_admins WHERE organisation_id = $1 AND user_id = $2',
+        [actor.organisationId, actor.actorId],
+      );
+
+      const source = await client.query(
+        `SELECT 1 FROM destinations WHERE organisation_id = $1 AND chat_id = $2 AND topic_id = $3 AND 'admin' = ANY(purposes)`,
+        [actor.organisationId, actor.chatId, actor.topicId],
+      );
+
+      if (!org.rowCount || (!app.rowCount && !member.rowCount) || !source.rowCount) {
+        throw new DraftInputError(
+          'Нужны права администратора и назначение admin для этого чата/темы.',
+        );
+      }
+
       const result = await work(client, org.rows[0].settings_revision, org.rows[0].event_defaults);
+
       await client.query('COMMIT');
+
       return result;
     } catch (error) {
       await client.query('ROLLBACK');
       throw error;
-    } finally { client.release(); }
+    } finally {
+      client.release();
+    }
   }
 
   async settings(actor: DraftActor): Promise<string> {
     return this.authorised(actor, async (client, _revision, defaults) => {
-      const venues = await client.query<Venue>('SELECT name, aliases, address, parking, contact, defaults FROM venues WHERE organisation_id = $1 ORDER BY name', [actor.organisationId]);
+      const venues = await client.query<Venue>(
+        'SELECT name, aliases, address, parking, contact, defaults FROM venues WHERE organisation_id = $1 ORDER BY name',
+        [actor.organisationId],
+      );
+
       return JSON.stringify({ defaults, venues: venues.rows }, null, 2);
     });
   }
 
-  async prepare(actor: DraftActor, kind: 'defaults' | 'venue' | 'event', input: unknown): Promise<Preview> {
+  async prepare(
+    actor: DraftActor,
+    kind: 'defaults' | 'venue' | 'event',
+    input: unknown,
+  ): Promise<Preview> {
     return this.authorised(actor, async (client, revision, defaults) => {
       let payload: DraftPayload;
       let preview: string;
+
       if (kind === 'defaults') {
         const settings = parseSettings(input);
+
         payload = { kind, settings: parseSettings({ ...defaults, ...settings }) };
         preview = `Новые настройки организации (полностью):\n${JSON.stringify(payload.settings, null, 2)}`;
       } else if (kind === 'venue') {
         const venue = parseVenue(input);
+
         payload = { kind, venue };
         preview = `Сохранить/заменить площадку:\n${JSON.stringify(venue, null, 2)}`;
       } else {
         const data = object(input);
+
         keys(data, ['venue', 'date', 'endDate', 'registrationId', 'announcementIds', 'settings']);
         const selector = text(data.venue, 'venue', 100).toLocaleLowerCase('en-CA');
-        const venues = (await client.query<Venue>('SELECT name, aliases, address, parking, contact, defaults FROM venues WHERE organisation_id = $1', [actor.organisationId])).rows;
-        const matches = venues.filter(venue => [venue.name, venue.address, ...venue.aliases].some(value => value.toLocaleLowerCase('en-CA') === selector));
-        if (matches.length !== 1) throw new DraftInputError('Площадка не найдена или название неоднозначно. Укажите уникальное сохранённое имя.');
+
+        const venues = (
+          await client.query<Venue>(
+            'SELECT name, aliases, address, parking, contact, defaults FROM venues WHERE organisation_id = $1',
+            [actor.organisationId],
+          )
+        ).rows;
+
+        const matches = venues.filter((venue) =>
+          [venue.name, venue.address, ...venue.aliases].some(
+            (value) => value.toLocaleLowerCase('en-CA') === selector,
+          ),
+        );
+
+        if (matches.length !== 1) {
+          throw new DraftInputError(
+            'Площадка не найдена или название неоднозначно. Укажите уникальное сохранённое имя.',
+          );
+        }
+
         const venue = matches[0];
-        const settings = resolveSettings(defaults, venue.defaults, parseSettings(data.settings ?? {}));
+
+        const settings = resolveSettings(
+          defaults,
+          venue.defaults,
+          parseSettings(data.settings ?? {}),
+        );
         const date = text(data.date, 'date');
         const endDate = data.endDate === undefined ? date : text(data.endDate, 'endDate');
         const startsAt = torontoInstant(date, settings.startTime);
         const endsAt = torontoInstant(endDate, settings.endTime);
-        if (Date.parse(startsAt) <= Date.now() || Date.parse(endsAt) <= Date.parse(startsAt)) throw new DraftInputError('Начало должно быть в будущем, конец — после начала. Для ночного события укажите endDate.');
-        const destinations = (await client.query<Destination>('SELECT * FROM destinations WHERE organisation_id = $1 ORDER BY id', [actor.organisationId])).rows;
-        const candidates = destinations.filter(d => d.purposes.includes('registrations'));
-        const registration = data.registrationId === undefined ? (candidates.length === 1 ? candidates[0] : undefined) : candidates.find(d => d.id === integer(data.registrationId, 'registrationId'));
-        if (!registration) throw new DraftInputError('Укажите registrationId из назначений регистрации вашей организации.');
-        let announcements = destinations.filter(d => d.purposes.includes('announcements'));
-        if (data.announcementIds !== undefined) {
-          if (!Array.isArray(data.announcementIds)) throw new DraftInputError('announcementIds: список ID.');
-          const ids = [...new Set(data.announcementIds.map(id => integer(id, 'announcementId')))];
-          if (ids.some(id => !announcements.some(d => d.id === id))) throw new DraftInputError('Назначение анонса недоступно.');
-          announcements = announcements.filter(d => ids.includes(d.id));
+
+        if (Date.parse(startsAt) <= Date.now() || Date.parse(endsAt) <= Date.parse(startsAt)) {
+          throw new DraftInputError(
+            'Начало должно быть в будущем, конец — после начала. Для ночного события укажите endDate.',
+          );
         }
+
+        const destinations = (
+          await client.query<Destination>(
+            'SELECT * FROM destinations WHERE organisation_id = $1 ORDER BY id',
+            [actor.organisationId],
+          )
+        ).rows;
+        const candidates = destinations.filter((d) => d.purposes.includes('registrations'));
+
+        const registration =
+          data.registrationId === undefined
+            ? candidates.length === 1
+              ? candidates[0]
+              : undefined
+            : candidates.find((d) => d.id === integer(data.registrationId, 'registrationId'));
+
+        if (!registration) {
+          throw new DraftInputError(
+            'Укажите registrationId из назначений регистрации вашей организации.',
+          );
+        }
+
+        let announcements = destinations.filter((d) => d.purposes.includes('announcements'));
+
+        if (data.announcementIds !== undefined) {
+          if (!Array.isArray(data.announcementIds)) {
+            throw new DraftInputError('announcementIds: список ID.');
+          }
+
+          const ids = [...new Set(data.announcementIds.map((id) => integer(id, 'announcementId')))];
+
+          if (ids.some((id) => !announcements.some((d) => d.id === id))) {
+            throw new DraftInputError('Назначение анонса недоступно.');
+          }
+
+          announcements = announcements.filter((d) => ids.includes(d.id));
+        }
+
         const snapshot = { venue, settings, date, endDate, startsAt, endsAt };
+
         payload = { kind, event: { snapshot, registration, announcements } };
         const body = renderEvent(snapshot);
-        if (body.length > 2500) throw new DraftInputError('Текст события слишком длинный. Сократите шаблон/инструкции (до 2500 символов).');
+
+        if (body.length > 2500) {
+          throw new DraftInputError(
+            'Текст события слишком длинный. Сократите шаблон/инструкции (до 2500 символов).',
+          );
+        }
+
         preview = `Событие:\n${body}\n\nРегистрация: ${destinationLabel(registration)}\n\nАнонс: ${body}\nСсылка на регистрацию будет добавлена при публикации.\n\nНазначения анонсов:\n${announcements.map(destinationLabel).join('\n') || 'Нет'}`;
       }
-      preview += '\n\nПроверьте все данные, особенно реквизиты оплаты. Подтверждение действует 1 час. Событие на этом этапе сохраняется без публикации.';
+
+      preview +=
+        '\n\nПроверьте все данные, особенно реквизиты оплаты. Подтверждение действует 1 час. Событие на этом этапе сохраняется без публикации.';
       const id = randomUUID();
-      await client.query(`INSERT INTO admin_drafts (id, organisation_id, actor_id, source_chat_id, source_topic_id, settings_revision, kind, payload)
-        VALUES ($1,$2,$3,$4,$5,$6,$7,$8)`, [id, actor.organisationId, actor.actorId, actor.chatId, actor.topicId, revision, kind, payload]);
+
+      await client.query(
+        `INSERT INTO admin_drafts (id, organisation_id, actor_id, source_chat_id, source_topic_id, settings_revision, kind, payload)
+        VALUES ($1,$2,$3,$4,$5,$6,$7,$8)`,
+        [
+          id,
+          actor.organisationId,
+          actor.actorId,
+          actor.chatId,
+          actor.topicId,
+          revision,
+          kind,
+          payload,
+        ],
+      );
+
       return { id, text: preview };
     });
   }
 
   async confirm(actor: DraftActor, id: string): Promise<{ eventId: number | null }> {
-    if (!/^[a-f0-9-]{36}$/.test(id)) throw unavailable();
+    if (!/^[a-f0-9-]{36}$/.test(id)) {
+      throw unavailable();
+    }
+
     return this.authorised(actor, async (client, revision) => {
-      const result = await client.query<DraftRow>(`SELECT *, expires_at <= CURRENT_TIMESTAMP AS expired FROM admin_drafts
-        WHERE id = $1 AND organisation_id = $2 AND actor_id = $3 AND source_chat_id = $4 AND source_topic_id = $5 FOR UPDATE`, [id, actor.organisationId, actor.actorId, actor.chatId, actor.topicId]);
+      const result = await client.query<DraftRow>(
+        `SELECT *, expires_at <= CURRENT_TIMESTAMP AS expired FROM admin_drafts
+        WHERE id = $1 AND organisation_id = $2 AND actor_id = $3 AND source_chat_id = $4 AND source_topic_id = $5 FOR UPDATE`,
+        [id, actor.organisationId, actor.actorId, actor.chatId, actor.topicId],
+      );
       const draft = result.rows[0];
-      if (!draft || draft.expired || draft.confirmed_at || draft.settings_revision !== revision) throw unavailable();
+
+      if (!draft || draft.expired || draft.confirmed_at || draft.settings_revision !== revision) {
+        throw unavailable();
+      }
+
       const payload = draft.payload;
       let eventId: number | null = null;
+
       if (payload.kind === 'defaults') {
-        await client.query('UPDATE organisations SET event_defaults = $1, settings_revision = settings_revision + 1 WHERE id = $2', [parseSettings(payload.settings), actor.organisationId]);
+        await client.query(
+          'UPDATE organisations SET event_defaults = $1, settings_revision = settings_revision + 1 WHERE id = $2',
+          [parseSettings(payload.settings), actor.organisationId],
+        );
       } else if (payload.kind === 'venue') {
         const venue = parseVenue(payload.venue);
-        await client.query(`INSERT INTO venues (organisation_id, name, aliases, address, parking, contact, defaults) VALUES ($1,$2,$3,$4,$5,$6,$7)
+
+        await client.query(
+          `INSERT INTO venues (organisation_id, name, aliases, address, parking, contact, defaults) VALUES ($1,$2,$3,$4,$5,$6,$7)
           ON CONFLICT (organisation_id, name) DO UPDATE SET aliases=EXCLUDED.aliases, address=EXCLUDED.address, parking=EXCLUDED.parking, contact=EXCLUDED.contact, defaults=EXCLUDED.defaults`,
-        [actor.organisationId, venue.name, venue.aliases, venue.address, venue.parking, venue.contact, venue.defaults]);
-        await client.query('UPDATE organisations SET settings_revision = settings_revision + 1 WHERE id = $1', [actor.organisationId]);
+          [
+            actor.organisationId,
+            venue.name,
+            venue.aliases,
+            venue.address,
+            venue.parking,
+            venue.contact,
+            venue.defaults,
+          ],
+        );
+        await client.query(
+          'UPDATE organisations SET settings_revision = settings_revision + 1 WHERE id = $1',
+          [actor.organisationId],
+        );
       } else {
         const { snapshot, registration, announcements } = payload.event;
-        if (Date.parse(snapshot.startsAt) <= Date.now()) throw unavailable();
-        for (const saved of [registration, ...announcements]) {
-          const current = (await client.query<Destination>('SELECT * FROM destinations WHERE id = $1 AND organisation_id = $2', [saved.id, actor.organisationId])).rows[0];
-          if (!current || current.chat_id !== saved.chat_id || current.topic_id !== saved.topic_id || current.name !== saved.name || current.is_private !== saved.is_private || JSON.stringify(current.purposes) !== JSON.stringify(saved.purposes)) throw unavailable();
+
+        if (Date.parse(snapshot.startsAt) <= Date.now()) {
+          throw unavailable();
         }
-        const created = await client.query<{ id: number }>(`INSERT INTO events (organisation_id, chat_id, topic_id, description, max_attendees, snapshot)
-          VALUES ($1,$2,$3,$4,$5,$6) RETURNING id`, [actor.organisationId, registration.chat_id, registration.topic_id, renderEvent(snapshot), snapshot.settings.max, payload.event]);
+
+        for (const saved of [registration, ...announcements]) {
+          const current = (
+            await client.query<Destination>(
+              'SELECT * FROM destinations WHERE id = $1 AND organisation_id = $2',
+              [saved.id, actor.organisationId],
+            )
+          ).rows[0];
+
+          if (
+            !current ||
+            current.chat_id !== saved.chat_id ||
+            current.topic_id !== saved.topic_id ||
+            current.name !== saved.name ||
+            current.is_private !== saved.is_private ||
+            JSON.stringify(current.purposes) !== JSON.stringify(saved.purposes)
+          ) {
+            throw unavailable();
+          }
+        }
+
+        const created = await client.query<{ id: number }>(
+          `INSERT INTO events (organisation_id, chat_id, topic_id, description, max_attendees, snapshot)
+          VALUES ($1,$2,$3,$4,$5,$6) RETURNING id`,
+          [
+            actor.organisationId,
+            registration.chat_id,
+            registration.topic_id,
+            renderEvent(snapshot),
+            snapshot.settings.max,
+            payload.event,
+          ],
+        );
+
         eventId = created.rows[0].id;
       }
-      await client.query('UPDATE admin_drafts SET confirmed_at = CURRENT_TIMESTAMP, event_id = $2 WHERE id = $1', [id, eventId]);
+
+      await client.query(
+        'UPDATE admin_drafts SET confirmed_at = CURRENT_TIMESTAMP, event_id = $2 WHERE id = $1',
+        [id, eventId],
+      );
+
       return { eventId };
     });
   }

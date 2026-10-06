@@ -9,53 +9,116 @@ import { rateLimitCallbacks } from '../middleware/rateLimit';
 import { logger } from '../utils/logger';
 
 export const draftCommands = ['event_defaults', 'venue_save', 'event_preview', 'event_settings'];
-export const draftHelp = 'В назначении admin: /event_settings — настройки и площадки; /event_defaults JSON — настройки; /venue_save JSON — площадка; /event_preview JSON — событие. Изменения сохраняются только кнопкой подтверждения.';
+
+export const draftHelp =
+  'В назначении admin: /event_settings — настройки и площадки; /event_defaults JSON — настройки; /venue_save JSON — площадка; /event_preview JSON — событие. Изменения сохраняются только кнопкой подтверждения.';
+
 function actor(ctx: BotContext): DraftActor {
   const scope = eventScope(ctx);
-  if (!scope || !ctx.from || !ctx.destination?.purposes.includes('admin')) throw new DraftInputError('Используйте настроенный чат/тему admin.');
+
+  if (!scope || !ctx.from || !ctx.destination?.purposes.includes('admin')) {
+    throw new DraftInputError('Используйте настроенный чат/тему admin.');
+  }
+
   return { ...scope, actorId: ctx.from.id };
 }
+
 async function reply(ctx: BotContext, value: string, draftId?: string): Promise<void> {
   const message = ctx.message || ctx.callbackQuery?.message;
   const topic = message && 'message_thread_id' in message ? message.message_thread_id : undefined;
   // Split at lines so long JSON/settings/preview text remains readable. The confirmation is sent last.
   const chunks: string[] = [];
+
   for (const line of value.split('\n')) {
     for (let start = 0; start < Math.max(line.length, 1); start += 3000) {
       const part = line.slice(start, start + 3000);
-      if (!chunks.length || chunks[chunks.length - 1].length + part.length + 1 > 3500) chunks.push(part);
-      else chunks[chunks.length - 1] += '\n' + part;
+
+      if (!chunks.length || chunks[chunks.length - 1].length + part.length + 1 > 3500) {
+        chunks.push(part);
+      } else {
+        chunks[chunks.length - 1] += '\n' + part;
+      }
     }
   }
-  for (let i = 0; i < chunks.length; i++) await ctx.reply(chunks[i], { message_thread_id: topic,
-    reply_markup: draftId && i === chunks.length - 1 ? new InlineKeyboard().text('Проверено — сохранить', `draft:${draftId}`) : undefined });
+
+  for (let i = 0; i < chunks.length; i++) {
+    await ctx.reply(chunks[i], {
+      message_thread_id: topic,
+      reply_markup:
+        draftId && i === chunks.length - 1
+          ? new InlineKeyboard().text('Проверено — сохранить', `draft:${draftId}`)
+          : undefined,
+    });
+  }
 }
+
 function failure(error: unknown): string {
-  if (error instanceof DraftInputError) return error.message;
+  if (error instanceof DraftInputError) {
+    return error.message;
+  }
+
   logger.error('Draft operation failed'); // Do not log user/payment payloads or database error details.
+
   return 'Не удалось сохранить изменения. Попробуйте снова.';
 }
+
 export async function draftCommand(ctx: BotContext): Promise<void> {
   try {
     const user = actor(ctx);
     const command = ctx.message?.text?.split(/[\s@]/)[0];
-    if (command === '/event_settings') { await reply(ctx, await eventDrafts.settings(user)); return; }
+
+    if (command === '/event_settings') {
+      await reply(ctx, await eventDrafts.settings(user));
+
+      return;
+    }
+
     const raw = ctx.message?.text?.replace(/^\S+\s*/, '') || '';
     let input: unknown;
-    try { input = JSON.parse(raw); } catch { throw new DraftInputError('Нужен JSON после команды. Например: /event_preview {"venue":"Имя площадки","date":"2026-12-20"}.'); }
-    const kind = command === '/event_defaults' ? 'defaults' : command === '/venue_save' ? 'venue' : 'event';
+
+    try {
+      input = JSON.parse(raw);
+    } catch {
+      throw new DraftInputError(
+        'Нужен JSON после команды. Например: /event_preview {"venue":"Имя площадки","date":"2026-12-20"}.',
+      );
+    }
+
+    const kind =
+      command === '/event_defaults' ? 'defaults' : command === '/venue_save' ? 'venue' : 'event';
     const preview = await eventDrafts.prepare(user, kind, input);
+
     await reply(ctx, preview.text, preview.id);
-  } catch (error) { await reply(ctx, failure(error)); }
+  } catch (error) {
+    await reply(ctx, failure(error));
+  }
 }
+
 export async function draftCallback(ctx: BotContext): Promise<void> {
   try {
     const result = await eventDrafts.confirm(actor(ctx), ctx.callbackQuery?.data?.slice(6) || '');
-    await reply(ctx, result.eventId === null ? 'Настройки сохранены.' : `Событие ${result.eventId} сохранено. Сохранён как черновик; публикация пока недоступна.`);
-  } catch (error) { await reply(ctx, failure(error)); }
-  try { await ctx.answerCallbackQuery(); } catch { logger.warn('Draft callback acknowledgement failed'); }
+
+    await reply(
+      ctx,
+      result.eventId === null
+        ? 'Настройки сохранены.'
+        : `Событие ${result.eventId} сохранено. Сохранён как черновик; публикация пока недоступна.`,
+    );
+  } catch (error) {
+    await reply(ctx, failure(error));
+  }
+
+  try {
+    await ctx.answerCallbackQuery();
+  } catch {
+    logger.warn('Draft callback acknowledgement failed');
+  }
 }
+
 export function setupDraftCommands(bot: Bot<Context>): void {
-  for (const command of draftCommands) bot.command(command, draftCommand);
+  for (const command of draftCommands) {
+    bot.command(command, draftCommand);
+  }
+
   bot.callbackQuery(/^draft:/, rateLimitCallbacks, draftCallback);
 }

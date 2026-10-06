@@ -10,9 +10,17 @@ import {
   removePlayerCommand,
   updateDescriptionCommand,
   updateMaxAttendeesCommand,
-  notifyAllCommand
+  notifyAllCommand,
 } from './admin';
-import { requireAdmin, validateUserId, validateEventMessage, validatePlayerName, validateNotificationText, rateLimitCommands, rateLimitCallbacks } from '../middleware';
+import {
+  requireAdmin,
+  validateUserId,
+  validateEventMessage,
+  validatePlayerName,
+  validateNotificationText,
+  rateLimitCommands,
+  rateLimitCallbacks,
+} from '../middleware';
 import { Commands, EventTypes, MessageText } from '../const';
 import { organisations } from '../services/organisations';
 import { BotContext } from '../types';
@@ -23,20 +31,31 @@ import { logger } from '../utils';
 // Basic commands
 const startCommand = (ctx: Context) => {
   ctx.reply(MessageText.Welcome, {
-    message_thread_id: ctx.message?.message_thread_id
+    message_thread_id: ctx.message?.message_thread_id,
   });
 };
 
 const helpCommand = async (ctx: BotContext) => {
   const userId = ctx.from?.id;
+
   if (!userId) {
-    await ctx.reply(MessageText.Help, { parse_mode: 'HTML', message_thread_id: ctx.message?.message_thread_id });
+    await ctx.reply(MessageText.Help, {
+      parse_mode: 'HTML',
+      message_thread_id: ctx.message?.message_thread_id,
+    });
+
     return;
   }
 
-  const isAdmin = ctx.destination ? await organisations.canManage(userId, ctx.destination.organisation_id) : false;
+  const isAdmin = ctx.destination
+    ? await organisations.canManage(userId, ctx.destination.organisation_id)
+    : false;
   const helpText = `${isAdmin ? MessageText.HelpAdmin : MessageText.Help}\n\n${organisationHelp}\n\n${draftHelp}`;
-  await ctx.reply(helpText, { parse_mode: 'HTML', message_thread_id: ctx.message?.message_thread_id });
+
+  await ctx.reply(helpText, {
+    parse_mode: 'HTML',
+    message_thread_id: ctx.message?.message_thread_id,
+  });
 };
 
 export const setupBotCommands = (bot: Bot<Context>) => {
@@ -58,11 +77,34 @@ export const setupBotCommands = (bot: Bot<Context>) => {
   // Admin commands with validation middleware
   bot.command(Commands.AddAdmin, validateUserId, requireAdmin, addAdminCommand);
   bot.command(Commands.RemoveAdmin, validateUserId, requireAdmin, removeAdminCommand);
-  bot.command(Commands.AddPlayer, validatePlayerName, validateEventMessage, requireAdmin, addPlayerCommand);
-  bot.command(Commands.RemovePlayer, validatePlayerName, validateEventMessage, requireAdmin, removePlayerCommand);
-  bot.command(Commands.UpdateDescription, validateEventMessage, requireAdmin, updateDescriptionCommand);
+  bot.command(
+    Commands.AddPlayer,
+    validatePlayerName,
+    validateEventMessage,
+    requireAdmin,
+    addPlayerCommand,
+  );
+  bot.command(
+    Commands.RemovePlayer,
+    validatePlayerName,
+    validateEventMessage,
+    requireAdmin,
+    removePlayerCommand,
+  );
+  bot.command(
+    Commands.UpdateDescription,
+    validateEventMessage,
+    requireAdmin,
+    updateDescriptionCommand,
+  );
   bot.command(Commands.UpdateMax, validateEventMessage, requireAdmin, updateMaxAttendeesCommand);
-  bot.command(Commands.NotifyAll, validateNotificationText, validateEventMessage, requireAdmin, notifyAllCommand);
+  bot.command(
+    Commands.NotifyAll,
+    validateNotificationText,
+    validateEventMessage,
+    requireAdmin,
+    notifyAllCommand,
+  );
 
   // Callback queries with rate limiting
   bot.on(EventTypes.CallbackQueryData, rateLimitCallbacks, handleCallbackQuery);
@@ -72,25 +114,34 @@ export const setupBotCommands = (bot: Bot<Context>) => {
   bot.on('message:text', async (ctx, next) => {
     const text = ctx.message?.text;
     const entities = ctx.message?.entities;
-    
+
     // Check if this message has a command entity (bot_command)
-    const isCommand = entities?.some(entity => entity.type === 'bot_command');
-    
+    const isCommand = entities?.some((entity) => entity.type === 'bot_command');
+
     if (isCommand && text?.startsWith('/')) {
       // Extract command name (everything before space or @), remove leading /
       const commandName = text.split(/[\s@]/)[0].substring(1);
-      const registeredCommands: string[] = [...Object.values(Commands), ...organisationCommands, ...draftCommands, 'attendance_history', 'cancellations', 'event_id'];
-      
+
+      const registeredCommands: string[] = [
+        ...Object.values(Commands),
+        ...organisationCommands,
+        ...draftCommands,
+        'attendance_history',
+        'cancellations',
+        'event_id',
+      ];
+
       // Only show unknown command if it's not in our registered commands (case-sensitive check)
       if (!registeredCommands.includes(commandName as Commands)) {
         logger.warn(`Unknown command received: ${text} from user ${ctx.from?.id}`);
         await ctx.reply(MessageText.UnknownCommand, {
-          message_thread_id: ctx.message?.message_thread_id
+          message_thread_id: ctx.message?.message_thread_id,
         });
+
         return;
       }
     }
-    
+
     // If it's not a command or it's a known command, pass to next handler
     await next();
   });

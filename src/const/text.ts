@@ -5,7 +5,7 @@ export const ButtonText = {
   Unregister: '🚫 Отменить запись',
   AddGuest: '➕ +1',
   RemoveGuest: '➖ -1',
-}
+};
 
 export const MessageText = {
   Welcome: `Привет! Я Soufult Bot. Используйте /${Commands.Event} для создания нового события.`,

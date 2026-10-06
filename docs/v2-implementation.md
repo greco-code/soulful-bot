@@ -86,6 +86,8 @@ Deadline automation, delayed publication, recurring events, scheduled reminders,
 
 ## Verification log
 
+- 2026-10-05: applied the requested repository-wide TypeScript readability pass separately from numbered v2 implementation steps. Added pinned development-only ESLint, Stylistic, TypeScript parser, and Prettier dependencies, plus `yarn lint:fix` and `yarn lint`. Formatted source/tests with blank lines before returns, between functions/methods and logical blocks, consistent two-space indentation, wrapped long lines, and braces around control flow. Compared 68 changed TypeScript syntax trees against the committed checkpoint, allowing redundant parentheses and single-statement control braces: no unexpected differences. Lint, 122 unit tests, 37 disposable PostgreSQL tests, type checks, build, and diff checks passed. Updated AGENTS.md and usage documentation. Step 7 remains pending; no production changes or deployment.
+
 - 2026-10-05: corrected the workflow to commit each completed, verified step. Steps 2–6 accumulated as uncommitted changes under the previous instruction and are being saved together as one verified v2 checkpoint; their original step boundaries are not reconstructed artificially. Subsequent steps receive individual commits. No push or deployment is authorised by this workflow change.
 
 - 2026-10-05: workflow setup only. Confirmed `codex/v2` exists; reviewed the installed skill (one Markdown file); added repo instructions and this checklist. No application code, dependencies, production services, or databases changed.

@@ -4,5 +4,6 @@ export const isIdValid = (id: number) => {
   }
 
   const stringId = id.toString();
+
   return !(stringId.length < 5 || stringId.length > 12);
-}
+};

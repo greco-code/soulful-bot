@@ -410,6 +410,20 @@ Admins can add or remove attendees manually and manage other admins. Only admins
 
 ## Local regression tests
 
+### Code formatting
+
+```bash
+yarn lint:fix # Apply formatting and blank-line rules to source and tests
+yarn lint     # Check formatting without changing files
+```
+
+Prettier handles indentation and line wrapping. ESLint with Stylistic rules adds
+blank lines before returns, around functions and blocks, between class methods,
+and after groups of declarations/imports. Related declarations stay together;
+extra blank lines and trailing whitespace are removed. Conditionals and loops
+use braces. Meaningful phases within a function still need a readability review.
+These tools are development dependencies and do not change application behaviour.
+
 No Telegram token, database, Neon project, or environment file is needed:
 
 ```bash

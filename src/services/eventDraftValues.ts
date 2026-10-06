@@ -1,91 +1,251 @@
 export class DraftInputError extends Error {}
+
 export interface Settings {
-  startTime: string; endTime: string; price: number; currency: string; payment: string;
-  min: number; max: number; template: string;
+  startTime: string;
+  endTime: string;
+  price: number;
+  currency: string;
+  payment: string;
+  min: number;
+  max: number;
+  template: string;
 }
+
 export interface Venue {
-  name: string; aliases: string[]; address: string; parking: string; contact: string; defaults: Partial<Settings>;
+  name: string;
+  aliases: string[];
+  address: string;
+  parking: string;
+  contact: string;
+  defaults: Partial<Settings>;
 }
+
 export interface EventSnapshot {
-  venue: Venue; settings: Settings; date: string; endDate: string; startsAt: string; endsAt: string;
+  venue: Venue;
+  settings: Settings;
+  date: string;
+  endDate: string;
+  startsAt: string;
+  endsAt: string;
 }
+
 export function object(value: unknown): Record<string, unknown> {
-  if (!value || typeof value !== 'object' || Array.isArray(value)) throw new DraftInputError('Нужен JSON-объект.');
+  if (!value || typeof value !== 'object' || Array.isArray(value)) {
+    throw new DraftInputError('Нужен JSON-объект.');
+  }
+
   return value as Record<string, unknown>;
 }
+
 export function keys(value: Record<string, unknown>, allowed: string[]): void {
-  if (Object.keys(value).some(key => !allowed.includes(key))) throw new DraftInputError('Неизвестное поле.');
+  if (Object.keys(value).some((key) => !allowed.includes(key))) {
+    throw new DraftInputError('Неизвестное поле.');
+  }
 }
+
 export function text(value: unknown, field: string, maximum = 500, empty = false): string {
-  if (typeof value !== 'string' || (!empty && !value.trim()) || value.length > maximum) throw new DraftInputError(`Укажите ${field} (до ${maximum} символов).`);
+  if (typeof value !== 'string' || (!empty && !value.trim()) || value.length > maximum) {
+    throw new DraftInputError(`Укажите ${field} (до ${maximum} символов).`);
+  }
+
   return value.trim();
 }
+
 export function integer(value: unknown, field: string): number {
-  if (typeof value !== 'number' || !Number.isInteger(value) || value < 1 || value > 2147483647) throw new DraftInputError(`Укажите положительное целое ${field}.`);
+  if (typeof value !== 'number' || !Number.isInteger(value) || value < 1 || value > 2147483647) {
+    throw new DraftInputError(`Укажите положительное целое ${field}.`);
+  }
+
   return value;
 }
+
 export function parseSettings(input: unknown): Partial<Settings> {
   const data = object(input);
+
   keys(data, ['startTime', 'endTime', 'price', 'currency', 'payment', 'min', 'max', 'template']);
   const result: Partial<Settings> = {};
-  for (const key of ['startTime', 'endTime'] as const) if (data[key] !== undefined) {
-    const value = text(data[key], key);
-    if (!/^([01]\d|2[0-3]):[0-5]\d$/.test(value)) throw new DraftInputError(`${key}: формат HH:mm.`);
-    result[key] = value;
+
+  for (const key of ['startTime', 'endTime'] as const) {
+    if (data[key] !== undefined) {
+      const value = text(data[key], key);
+
+      if (!/^([01]\d|2[0-3]):[0-5]\d$/.test(value)) {
+        throw new DraftInputError(`${key}: формат HH:mm.`);
+      }
+
+      result[key] = value;
+    }
   }
-  for (const key of ['min', 'max'] as const) if (data[key] !== undefined) result[key] = integer(data[key], key);
+
+  for (const key of ['min', 'max'] as const) {
+    if (data[key] !== undefined) {
+      result[key] = integer(data[key], key);
+    }
+  }
+
   if (data.price !== undefined) {
-    if (typeof data.price !== 'number' || !Number.isFinite(data.price) || data.price < 0 || data.price > 100000 || Math.abs(data.price * 100 - Math.round(data.price * 100)) > 0.000001) throw new DraftInputError('price: сумма с точностью до цента.');
+    if (
+      typeof data.price !== 'number' ||
+      !Number.isFinite(data.price) ||
+      data.price < 0 ||
+      data.price > 100000 ||
+      Math.abs(data.price * 100 - Math.round(data.price * 100)) > 0.000001
+    ) {
+      throw new DraftInputError('price: сумма с точностью до цента.');
+    }
+
     result.price = data.price;
   }
+
   if (data.currency !== undefined) {
     const currency = text(data.currency, 'currency');
-    if (!/^[A-Z]{3}$/.test(currency)) throw new DraftInputError('currency: трёхбуквенный код, например CAD.');
+
+    if (!/^[A-Z]{3}$/.test(currency)) {
+      throw new DraftInputError('currency: трёхбуквенный код, например CAD.');
+    }
+
     result.currency = currency;
   }
-  if (data.payment !== undefined) result.payment = text(data.payment, 'payment', 500);
+
+  if (data.payment !== undefined) {
+    result.payment = text(data.payment, 'payment', 500);
+  }
+
   if (data.template !== undefined) {
     const template = text(data.template, 'template', 500, true);
-    if (template.replace(/\{\{(venue|date)\}\}/g, '').match(/[{}]/)) throw new DraftInputError('Шаблон поддерживает только {{venue}} и {{date}}.');
+
+    if (template.replace(/\{\{(venue|date)\}\}/g, '').match(/[{}]/)) {
+      throw new DraftInputError('Шаблон поддерживает только {{venue}} и {{date}}.');
+    }
+
     result.template = template;
   }
-  if (result.min !== undefined && result.max !== undefined && result.min > result.max) throw new DraftInputError('min не может превышать max.');
+
+  if (result.min !== undefined && result.max !== undefined && result.min > result.max) {
+    throw new DraftInputError('min не может превышать max.');
+  }
+
   return result;
 }
-export function resolveSettings(org: Partial<Settings>, venue: Partial<Settings>, explicit: Partial<Settings>): Settings {
+
+export function resolveSettings(
+  org: Partial<Settings>,
+  venue: Partial<Settings>,
+  explicit: Partial<Settings>,
+): Settings {
   const merged = parseSettings({ ...org, ...venue, ...explicit });
   const { startTime, endTime, price, currency, payment, min, max, template } = merged;
-  for (const key of ['startTime', 'endTime', 'price', 'currency', 'payment', 'min', 'max'] as const) if (merged[key] === undefined) throw new DraftInputError(`Не хватает ${key}. Укажите в настройках или событии.`);
+
+  for (const key of [
+    'startTime',
+    'endTime',
+    'price',
+    'currency',
+    'payment',
+    'min',
+    'max',
+  ] as const) {
+    if (merged[key] === undefined) {
+      throw new DraftInputError(`Не хватает ${key}. Укажите в настройках или событии.`);
+    }
+  }
+
   // Narrow each field after reporting the first missing setting.
-  if (startTime === undefined || endTime === undefined || price === undefined || currency === undefined || payment === undefined || min === undefined || max === undefined) throw new DraftInputError('Недостаточно настроек.');
+  if (
+    startTime === undefined ||
+    endTime === undefined ||
+    price === undefined ||
+    currency === undefined ||
+    payment === undefined ||
+    min === undefined ||
+    max === undefined
+  ) {
+    throw new DraftInputError('Недостаточно настроек.');
+  }
+
   return { startTime, endTime, price, currency, payment, min, max, template: template ?? '' };
 }
+
 export function parseVenue(input: unknown): Venue {
   const data = object(input);
+
   keys(data, ['name', 'aliases', 'address', 'parking', 'contact', 'defaults']);
-  if (!Array.isArray(data.aliases) || data.aliases.length > 10) throw new DraftInputError('aliases: список до 10 названий.');
-  return { name: text(data.name, 'name', 100), aliases: data.aliases.map(alias => text(alias, 'alias', 100)),
-    address: text(data.address, 'address', 200), parking: text(data.parking, 'parking', 500, true),
-    contact: text(data.contact, 'contact', 100, true), defaults: parseSettings(data.defaults ?? {}) };
+
+  if (!Array.isArray(data.aliases) || data.aliases.length > 10) {
+    throw new DraftInputError('aliases: список до 10 названий.');
+  }
+
+  return {
+    name: text(data.name, 'name', 100),
+    aliases: data.aliases.map((alias) => text(alias, 'alias', 100)),
+    address: text(data.address, 'address', 200),
+    parking: text(data.parking, 'parking', 500, true),
+    contact: text(data.contact, 'contact', 100, true),
+    defaults: parseSettings(data.defaults ?? {}),
+  };
 }
+
 // This release supports Toronto only, 2000–2100: the valid offsets are UTC-4 and UTC-5.
 // Round-trip both candidates to reject invalid calendar dates, DST gaps and repeated hours.
-const formatter = new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Toronto', year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' });
+const formatter = new Intl.DateTimeFormat('en-CA', {
+  timeZone: 'America/Toronto',
+  year: 'numeric',
+  month: '2-digit',
+  day: '2-digit',
+  hour: '2-digit',
+  minute: '2-digit',
+  hourCycle: 'h23',
+});
+
 export function torontoInstant(date: string, time: string): string {
-  if (!/^(20\d{2}|2100)-\d{2}-\d{2}$/.test(date) || !/^([01]\d|2[0-3]):[0-5]\d$/.test(time)) throw new DraftInputError('Укажите точную дату YYYY-MM-DD и время HH:mm (America/Toronto).');
-  const matches = [4, 5].map(offset => new Date(`${date}T${time}:00-0${offset}:00`)).filter(candidate => {
-    if (!Number.isFinite(candidate.getTime())) return false;
-    const parts = Object.fromEntries(formatter.formatToParts(candidate).map(part => [part.type, part.value]));
-    return `${parts.year}-${parts.month}-${parts.day}` === date && `${parts.hour}:${parts.minute}` === time;
-  });
-  if (matches.length !== 1) throw new DraftInputError('Дата/время не существуют или неоднозначны при переводе часов. Укажите другое точное время.');
+  if (!/^(20\d{2}|2100)-\d{2}-\d{2}$/.test(date) || !/^([01]\d|2[0-3]):[0-5]\d$/.test(time)) {
+    throw new DraftInputError('Укажите точную дату YYYY-MM-DD и время HH:mm (America/Toronto).');
+  }
+
+  const matches = [4, 5]
+    .map((offset) => new Date(`${date}T${time}:00-0${offset}:00`))
+    .filter((candidate) => {
+      if (!Number.isFinite(candidate.getTime())) {
+        return false;
+      }
+
+      const parts = Object.fromEntries(
+        formatter.formatToParts(candidate).map((part) => [part.type, part.value]),
+      );
+
+      return (
+        `${parts.year}-${parts.month}-${parts.day}` === date &&
+        `${parts.hour}:${parts.minute}` === time
+      );
+    });
+
+  if (matches.length !== 1) {
+    throw new DraftInputError(
+      'Дата/время не существуют или неоднозначны при переводе часов. Укажите другое точное время.',
+    );
+  }
+
   return matches[0].toISOString();
 }
+
 export function renderEvent(snapshot: EventSnapshot): string {
   const { venue, settings, date, endDate } = snapshot;
-  const intro = settings.template.replace(/\{\{(venue|date)\}\}/g, (_, field: string) => field === 'venue' ? venue.name : date);
-  return [intro, `Локация: ${venue.name}`, `Дата: ${date}, ${settings.startTime} — ${endDate}, ${settings.endTime} (America/Toronto)`,
-    `Адрес: ${venue.address}`, `Стоимость: ${settings.price.toFixed(2)} ${settings.currency}`,
-    venue.parking && `Паркинг: ${venue.parking}`, venue.contact && `Контакт: ${venue.contact}`,
-    `Оплата: ${settings.payment}`, `Минимум участников: ${settings.min}. Максимум: ${settings.max}.`].filter(Boolean).join('\n\n');
+
+  const intro = settings.template.replace(/\{\{(venue|date)\}\}/g, (_, field: string) =>
+    field === 'venue' ? venue.name : date,
+  );
+
+  return [
+    intro,
+    `Локация: ${venue.name}`,
+    `Дата: ${date}, ${settings.startTime} — ${endDate}, ${settings.endTime} (America/Toronto)`,
+    `Адрес: ${venue.address}`,
+    `Стоимость: ${settings.price.toFixed(2)} ${settings.currency}`,
+    venue.parking && `Паркинг: ${venue.parking}`,
+    venue.contact && `Контакт: ${venue.contact}`,
+    `Оплата: ${settings.payment}`,
+    `Минимум участников: ${settings.min}. Максимум: ${settings.max}.`,
+  ]
+    .filter(Boolean)
+    .join('\n\n');
 }

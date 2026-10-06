@@ -27,8 +27,10 @@
 - Add a blank line before a `return` statement when other statements precede it in the same block. A return-only block does not need an extra blank line.
 - Separate validation, data preparation, database/API operations, and the final result with blank lines when they are distinct phases of a function.
 - Write multi-statement functions, conditionals, loops, and `try`/`catch`/`finally` blocks over multiple lines. Do not compress them onto one line to save space.
+- Use braces for conditionals and loops, including single-statement bodies.
 - Use a single blank line for separation; avoid consecutive blank lines and empty padding immediately inside braces.
 - Apply these rules to new and modified code. Keep unrelated files out of formatting-only changes unless explicitly requested.
+- Run `yarn lint:fix` to apply Prettier layout and ESLint spacing rules, then `yarn lint` before committing. Keep related declarations together; manually separate meaningful phases that tooling cannot identify.
 
 ## Production boundaries
 

@@ -1,24 +1,45 @@
 // Fail closed if a test accidentally imports the real infrastructure.
-jest.mock('pg', () => { throw new Error('Tests must mock the database boundary'); });
-jest.mock('dotenv', () => { throw new Error('Tests must not load environment files'); });
+jest.mock('pg', () => {
+  throw new Error('Tests must mock the database boundary');
+});
+jest.mock('dotenv', () => {
+  throw new Error('Tests must not load environment files');
+});
 jest.mock('../src/utils/logger', () => ({
   logger: { info: jest.fn(), warn: jest.fn(), error: jest.fn(), debug: jest.fn() },
 }));
+
 export const database = { query: jest.fn(), release: jest.fn() };
 jest.mock('../src/db/db', () => ({ getDbClient: jest.fn(async () => database) }));
 
-export const network = jest.fn(() => { throw new Error('Unexpected network call'); });
+export const network = jest.fn(() => {
+  throw new Error('Unexpected network call');
+});
 jest.mock('node-fetch', () => ({ __esModule: true, default: network }));
 afterEach(() => expect(network).not.toHaveBeenCalled());
 
-jest.mock('../src/services/organisations', () => ({ organisations: {
-  resolve: jest.fn(), canManage: jest.fn(), setAdmin: jest.fn(),
-  create: jest.fn(), list: jest.fn(), admins: jest.fn(), bind: jest.fn(),
-  destinations: jest.fn(), unbind: jest.fn(),
-} }));
+jest.mock('../src/services/organisations', () => ({
+  organisations: {
+    resolve: jest.fn(),
+    canManage: jest.fn(),
+    setAdmin: jest.fn(),
+    create: jest.fn(),
+    list: jest.fn(),
+    admins: jest.fn(),
+    bind: jest.fn(),
+    destinations: jest.fn(),
+    unbind: jest.fn(),
+  },
+}));
 
-jest.mock('../src/services/attendance', () => ({ attendance: {
-  change: jest.fn(), setCapacity: jest.fn(), history: jest.fn(),
-} }));
+jest.mock('../src/services/attendance', () => ({
+  attendance: {
+    change: jest.fn(),
+    setCapacity: jest.fn(),
+    history: jest.fn(),
+  },
+}));
 
-jest.mock('../src/services/eventDrafts', () => ({ eventDrafts: { prepare: jest.fn(), confirm: jest.fn(), settings: jest.fn() } }));
+jest.mock('../src/services/eventDrafts', () => ({
+  eventDrafts: { prepare: jest.fn(), confirm: jest.fn(), settings: jest.fn() },
+}));

@@ -4,12 +4,23 @@ import { applyMigrations } from './migrations';
 
 async function main(): Promise<void> {
   // Production migrations remain a separately authorised release operation.
-  if (process.env.NODE_ENV === 'production') throw new Error('This migration command is development-only');
+  if (process.env.NODE_ENV === 'production') {
+    throw new Error('This migration command is development-only');
+  }
+
   const pool = new Pool(readDatabaseConfig({ ...process.env, NODE_ENV: 'development' }));
+
   try {
     const applied = await applyMigrations(pool);
-    console.log(applied.length ? `Applied migrations: ${applied.join(', ')}` : 'Database migrations are current');
-  } finally { await pool.end(); }
+
+    console.log(
+      applied.length
+        ? `Applied migrations: ${applied.join(', ')}`
+        : 'Database migrations are current',
+    );
+  } finally {
+    await pool.end();
+  }
 }
 
 main().catch(() => {
