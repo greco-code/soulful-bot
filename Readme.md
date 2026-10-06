@@ -508,7 +508,7 @@ by the initiating admin's confirmation button in the same chat/topic.
 4. `/event_preview JSON` selects a saved venue by name, alias, or address and
    prepares a dated preview. It shows the event and announcement text plus exact
    registration/announcement chats and topics. Confirmation saves an unpublished
-   event with a snapshot. Publication/recreation is implemented in step 7; the
+   event with a snapshot. Publication and registration-open announcements are implemented in step 7; the
    legacy `/event` command retains its existing flow until that step.
 
 Synthetic setup examples (replace all details with approved settings):

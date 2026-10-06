@@ -18,7 +18,7 @@ Use one focused commit per completed, verified step. Do not automatically push o
 - Step 4 complete: organisation roles, chat/topic configuration commands, scoped event access, and cross-organisation integration coverage.
 - Step 5 complete: transactional attendance, replay protection, capacity enforcement, retained history, and private cancellation queries.
 - Step 6 complete: saved venues/defaults, reviewed settings changes, structured event snapshots, and scoped draft confirmation.
-- Next: step 7, publication and deleted-post recovery.
+- Next: step 7, publication and registration-open announcements.
 - Live database location, backups, credentials, and chat mappings have not been verified.
 
 ## Steps
@@ -56,9 +56,9 @@ Refactor the existing attendance flows into shared application services, enforce
 
 Implement saved venue/default settings, event snapshots, date/time handling, safe rendering, and preview/confirmation through commands/buttons. Verify precedence and missing details; never seed the illustrative roster as registrations. No deadline automation.
 
-### 7. Publication and deleted-post recovery — pending
+### 7. Publication and registration-open announcements — pending
 
-Publish one registration post per event and link announcements to it. Implement explicit replacement/recreation preserving attendance/history, legacy callback compatibility, and superseded-reference handling. Verify topics and partial publication outcomes.
+Publish one registration post per event, then a new customisable “Registration opened” announcement per selected destination, with an optional signup link. Configure announcement text independently from signup text. Prevent duplicate sends from retries/repeated confirmations; preserve legacy callback compatibility. Handle manually deleted posts gracefully when Telegram reports a missing message, without crashing, reposting, deleting database attendance/history, or rewriting old announcements/links. No post recreation/replacement workflow. Verify topics, partial publication outcomes, manual deletion, unchanged prior announcements, and distinct announcements for new events.
 
 ### 8. Configurable alerts and persisted delivery recovery — pending
 
@@ -85,6 +85,8 @@ Use the rehearsed maintenance procedure to migrate the latest data and switch th
 Deadline automation, delayed publication, recurring events, scheduled reminders, and waitlists. Immediate publication after confirmation is the first-release baseline; delayed publication requires a separate scope decision.
 
 ## Verification log
+
+- 2026-10-05: clarified publication requirements with George. Manual deletion of an unwanted/potential duplicate post must not crash the bot; post recreation and announcement-link rewriting were not intended and are removed from the active scope. Registration-open announcements are separate customisable messages, optionally linking to the signup post; each new event gets a new announcement. Updated the canonical roadmap, step 7 checklist, and README. Documentation/diff checks only; no application changes or step 7 implementation.
 
 - 2026-10-05: applied the requested repository-wide TypeScript readability pass separately from numbered v2 implementation steps. Added pinned development-only ESLint, Stylistic, TypeScript parser, and Prettier dependencies, plus `yarn lint:fix` and `yarn lint`. Formatted source/tests with blank lines before returns, between functions/methods and logical blocks, consistent two-space indentation, wrapped long lines, and braces around control flow. Compared 68 changed TypeScript syntax trees against the committed checkpoint, allowing redundant parentheses and single-statement control braces: no unexpected differences. Lint, 122 unit tests, 37 disposable PostgreSQL tests, type checks, build, and diff checks passed. Updated AGENTS.md and usage documentation. Step 7 remains pending; no production changes or deployment.
 
