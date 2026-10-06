@@ -1,6 +1,6 @@
 # Soulful Bot v2 implementation roadmap
 
-Status: agreed scope; implementation not started. Updated 2026-10-05.
+Status: agreed scope; implementation in progress (see the implementation checklist). Updated 2026-10-05.
 
 ## Summary and source of truth
 

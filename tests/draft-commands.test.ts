@@ -1,3 +1,4 @@
+import { publications } from '../src/services/publications';
 import { draftCommand, draftCallback } from '../src/commands/drafts';
 import { eventDrafts } from '../src/services/eventDrafts';
 import { DraftInputError } from '../src/services/eventDraftValues';
@@ -35,7 +36,7 @@ it('passes trusted actor/org/topic and explicit JSON to the service and shows a 
       text: '<Unsafe> & payment',
       message_thread_id: 5,
       reply_markup: {
-        inline_keyboard: [[{ text: 'Проверено — сохранить', callback_data: 'draft:123' }]],
+        inline_keyboard: [[{ text: 'Подтвердить и опубликовать', callback_data: 'draft:123' }]],
       },
     }),
     undefined,
@@ -61,7 +62,15 @@ it('confirms only through the service using the callback actor and exact source 
 
   ctx.destination = { ...ctx.destination, purposes: ['admin'] };
   jest.mocked(eventDrafts.confirm).mockResolvedValue({ eventId: 42 });
+  jest
+    .mocked(publications.publish)
+    .mockResolvedValue({ eventId: 42, deleted: false, destinations: [] });
   await draftCallback(ctx);
+  expect(publications.publish).toHaveBeenCalledWith(
+    { organisationId: 1, actorId: 123, chatId: -100123, topicId: 5 },
+    42,
+    ctx.api,
+  );
   expect(eventDrafts.confirm).toHaveBeenCalledWith(
     { organisationId: 1, actorId: 123, chatId: -100123, topicId: 5 },
     '123',
@@ -105,4 +114,67 @@ it('sends a multi-message preview with a confirmation button only after all text
   expect(sends).toHaveLength(3);
   expect(sends[0][1]).toMatchObject({ reply_markup: undefined });
   expect(sends[2][1]).toHaveProperty('reply_markup');
+});
+
+it('reports publication status without retrying or publishing from a status command', async () => {
+  const { ctx, telegram } = adminContext('/publication_status 42');
+
+  jest
+    .mocked(publications.status)
+    .mockResolvedValue({ eventId: 42, deleted: true, destinations: [] });
+  await draftCommand(ctx);
+  expect(publications.status).toHaveBeenCalledWith(
+    { organisationId: 1, actorId: 123, chatId: -100123, topicId: 5 },
+    42,
+  );
+  expect(publications.publish).not.toHaveBeenCalled();
+  expect(telegram).toHaveBeenCalledWith(
+    expect.anything(),
+    'sendMessage',
+    expect.objectContaining({ text: expect.stringContaining('Пост регистрации удалён') }),
+    undefined,
+  );
+});
+it('routes an explicit retry through the scoped publication service', async () => {
+  const { ctx } = adminContext('/publish_event 42');
+
+  jest
+    .mocked(publications.publish)
+    .mockResolvedValue({ eventId: 42, deleted: false, destinations: [] });
+  await draftCommand(ctx);
+  expect(publications.publish).toHaveBeenCalledWith(
+    { organisationId: 1, actorId: 123, chatId: -100123, topicId: 5 },
+    42,
+    ctx.api,
+  );
+  expect(eventDrafts.prepare).not.toHaveBeenCalled();
+});
+it('does not publish after settings confirmation or failed event confirmation', async () => {
+  const { ctx } = callback('draft:123');
+
+  if (!ctx.destination) {
+    throw new Error('Missing fixture');
+  }
+
+  ctx.destination = { ...ctx.destination, purposes: ['admin'] };
+  jest.mocked(eventDrafts.confirm).mockResolvedValueOnce({ eventId: null });
+  await draftCallback(ctx);
+  jest.mocked(eventDrafts.confirm).mockRejectedValueOnce(new DraftInputError('Нет доступа'));
+  await draftCallback(ctx);
+  expect(publications.publish).not.toHaveBeenCalled();
+});
+
+it('reports denied publication without claiming the event was saved or exists', async () => {
+  const { ctx, telegram } = adminContext('/publish_event 42');
+
+  jest
+    .mocked(publications.publish)
+    .mockRejectedValueOnce(new DraftInputError('Событие недоступно.'));
+  await draftCommand(ctx);
+  expect(telegram).toHaveBeenCalledWith(
+    expect.anything(),
+    'sendMessage',
+    expect.objectContaining({ text: 'Событие недоступно.' }),
+    undefined,
+  );
 });

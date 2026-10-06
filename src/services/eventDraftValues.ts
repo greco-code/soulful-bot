@@ -9,6 +9,8 @@ export interface Settings {
   min: number;
   max: number;
   template: string;
+  announcementTemplate?: string;
+  announcementLink?: boolean;
 }
 
 export interface Venue {
@@ -62,7 +64,18 @@ export function integer(value: unknown, field: string): number {
 export function parseSettings(input: unknown): Partial<Settings> {
   const data = object(input);
 
-  keys(data, ['startTime', 'endTime', 'price', 'currency', 'payment', 'min', 'max', 'template']);
+  keys(data, [
+    'startTime',
+    'endTime',
+    'price',
+    'currency',
+    'payment',
+    'min',
+    'max',
+    'template',
+    'announcementTemplate',
+    'announcementLink',
+  ]);
   const result: Partial<Settings> = {};
 
   for (const key of ['startTime', 'endTime'] as const) {
@@ -121,6 +134,24 @@ export function parseSettings(input: unknown): Partial<Settings> {
     result.template = template;
   }
 
+  if (data.announcementTemplate !== undefined) {
+    const template = text(data.announcementTemplate, 'announcementTemplate', 1500);
+
+    if (template.replace(/\{\{(venue|date|startTime)\}\}/g, '').match(/[{}]/)) {
+      throw new DraftInputError('Анонс поддерживает {{venue}}, {{date}} и {{startTime}}.');
+    }
+
+    result.announcementTemplate = template;
+  }
+
+  if (data.announcementLink !== undefined) {
+    if (typeof data.announcementLink !== 'boolean') {
+      throw new DraftInputError('announcementLink: true или false.');
+    }
+
+    result.announcementLink = data.announcementLink;
+  }
+
   if (result.min !== undefined && result.max !== undefined && result.min > result.max) {
     throw new DraftInputError('min не может превышать max.');
   }
@@ -163,7 +194,19 @@ export function resolveSettings(
     throw new DraftInputError('Недостаточно настроек.');
   }
 
-  return { startTime, endTime, price, currency, payment, min, max, template: template ?? '' };
+  return {
+    startTime,
+    endTime,
+    price,
+    currency,
+    payment,
+    min,
+    max,
+    template: template ?? '',
+    announcementTemplate:
+      merged.announcementTemplate ?? 'Регистрация открыта на {{date}}! {{venue}}',
+    announcementLink: merged.announcementLink ?? true,
+  };
 }
 
 export function parseVenue(input: unknown): Venue {
@@ -248,4 +291,19 @@ export function renderEvent(snapshot: EventSnapshot): string {
   ]
     .filter(Boolean)
     .join('\n\n');
+}
+
+export function renderAnnouncement(snapshot: EventSnapshot): string {
+  const values = {
+    venue: snapshot.venue.name,
+    date: snapshot.date,
+    startTime: snapshot.settings.startTime,
+  };
+
+  return (
+    snapshot.settings.announcementTemplate ?? 'Регистрация открыта на {{date}}! {{venue}}'
+  ).replace(
+    /\{\{(venue|date|startTime)\}\}/g,
+    (_, field: 'venue' | 'date' | 'startTime') => values[field],
+  );
 }

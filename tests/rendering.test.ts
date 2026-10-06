@@ -1,8 +1,14 @@
+import { GrammyError } from 'grammy';
+import { logger } from '../src/utils/logger';
 import { updateAttendeeList } from '../src/utils/updateList';
 import { database } from './setup';
 import { callback, message, user } from './fixtures';
 
-beforeEach(() => database.query.mockReset());
+beforeEach(() => {
+  database.query
+    .mockReset()
+    .mockResolvedValueOnce({ rows: [{ description: 'Game night', registration_deleted: false }] });
+});
 
 it('renders names, usernames, guests and total while preserving the description and buttons', async () => {
   database.query.mockResolvedValueOnce({
@@ -76,7 +82,7 @@ it('keeps the saved player name when username lookup fails', async () => {
 });
 
 it('releases the connection and does not edit the post when the roster query fails', async () => {
-  database.query.mockRejectedValueOnce(new Error('Database unavailable'));
+  database.query.mockReset().mockRejectedValueOnce(new Error('Database unavailable'));
   const { ctx, telegram } = callback('add:7');
 
   await updateAttendeeList(ctx, 7, -100123, 10);
@@ -84,7 +90,10 @@ it('releases the connection and does not edit the post when the roster query fai
   expect(telegram).not.toHaveBeenCalled();
 });
 
-it('escapes stored names, guests and Telegram description text before HTML rendering', async () => {
+it('escapes stored names, guests and the database description before HTML rendering', async () => {
+  database.query.mockReset().mockResolvedValueOnce({
+    rows: [{ description: '<Venue> & parking', registration_deleted: false }],
+  });
   database.query.mockResolvedValueOnce({
     rows: [
       { name: '<b>A & B</b>', user_id: null, guest_of_user_id: null },
@@ -109,4 +118,58 @@ it('escapes stored names, guests and Telegram description text before HTML rende
     }),
     undefined,
   );
+});
+
+it('records a manually deleted post without reposting or treating deletion as an unexpected failure', async () => {
+  database.query.mockResolvedValueOnce({ rows: [] }).mockResolvedValueOnce({ rowCount: 1 });
+  const { ctx, telegram } = callback('add:7');
+
+  jest
+    .spyOn(ctx.api, 'editMessageText')
+    .mockRejectedValue(
+      new GrammyError(
+        'test',
+        { ok: false, error_code: 400, description: 'Bad Request: message to edit not found' },
+        'editMessageText',
+        {},
+      ),
+    );
+  await updateAttendeeList(ctx, 7, -100123, 10);
+  expect(database.query).toHaveBeenCalledWith(
+    expect.stringContaining('registration_deleted=TRUE'),
+    [7, 1, -100123, 10],
+  );
+  expect(logger.error).not.toHaveBeenCalled();
+  expect(telegram).not.toHaveBeenCalled();
+});
+it('does not mark a post deleted for permission failures', async () => {
+  database.query.mockResolvedValueOnce({ rows: [] });
+  const { ctx } = callback('add:7');
+
+  jest
+    .spyOn(ctx.api, 'editMessageText')
+    .mockRejectedValue(
+      new GrammyError(
+        'test',
+        { ok: false, error_code: 403, description: 'Forbidden' },
+        'editMessageText',
+        {},
+      ),
+    );
+  await updateAttendeeList(ctx, 7, -100123, 10);
+  expect(database.query).not.toHaveBeenCalledWith(
+    expect.stringContaining('registration_deleted=TRUE'),
+    expect.anything(),
+  );
+  expect(logger.error).toHaveBeenCalledWith('Registration message refresh failed');
+});
+it('skips later refreshes of a post already known to be deleted', async () => {
+  database.query
+    .mockReset()
+    .mockResolvedValueOnce({ rows: [{ description: 'Game night', registration_deleted: true }] });
+  const { ctx, telegram } = callback('add:7');
+
+  await updateAttendeeList(ctx, 7, -100123, 10);
+  expect(telegram).not.toHaveBeenCalled();
+  expect(database.query).toHaveBeenCalledTimes(1);
 });

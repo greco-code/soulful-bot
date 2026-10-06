@@ -43,3 +43,7 @@ jest.mock('../src/services/attendance', () => ({
 jest.mock('../src/services/eventDrafts', () => ({
   eventDrafts: { prepare: jest.fn(), confirm: jest.fn(), settings: jest.fn() },
 }));
+
+jest.mock('../src/services/publications', () => ({
+  publications: { createLegacy: jest.fn(), publish: jest.fn(), status: jest.fn() },
+}));

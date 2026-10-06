@@ -120,7 +120,7 @@ export class AttendanceService {
 
     const event = await client.query<{ max_attendees: number }>(
       `SELECT max_attendees FROM events WHERE id = $1
-      AND organisation_id = $2 AND chat_id = $3 AND topic_id = $4 AND message_id = $5 FOR UPDATE`,
+      AND organisation_id = $2 AND chat_id = $3 AND topic_id = $4 AND message_id = $5 AND NOT registration_deleted FOR UPDATE`,
       [request.eventId, request.organisationId, chatId, topicId, messageId],
     );
 

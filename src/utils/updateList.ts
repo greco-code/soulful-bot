@@ -1,3 +1,4 @@
+import { handleRegistrationEditError } from './telegramMessage';
 import { escapeHtml } from './escapeHtml';
 import { BotContext } from '../types';
 import { getDbClient } from '../db';
@@ -17,6 +18,17 @@ export const updateAttendeeList = async (
   const db = await getDbClient();
 
   try {
+    const event = (
+      await db.query<{ description: string; registration_deleted: boolean }>(
+        'SELECT description, registration_deleted FROM events WHERE id=$1 AND organisation_id=$2 AND chat_id=$3 AND message_id=$4',
+        [eventId, ctx.destination.organisation_id, chatId, messageId],
+      )
+    ).rows[0];
+
+    if (!event || event.registration_deleted) {
+      return;
+    }
+
     // Get all attendees including guests
     // Order: group guests with their user (COALESCE), then user before guests (NULLS FIRST), then by id
     const attendeesResult = await db.query(
@@ -77,10 +89,7 @@ export const updateAttendeeList = async (
     const totalCount = attendees.length;
     const finalListText = `${attendeeListText}\n\n<b>Всего участников: ${totalCount}</b>`;
 
-    const originalDescription =
-      ctx.callbackQuery?.message?.text?.split(`\n\n${MessageText.AttendeeList}`)[0] ||
-      ctx.message?.reply_to_message?.text?.split(`\n\n${MessageText.AttendeeList}`)[0] ||
-      '';
+    const originalDescription = event.description;
 
     const updatedDescription = `${escapeHtml(originalDescription.trim())}\n\n${MessageText.AttendeeList}\n${finalListText}`;
 
@@ -94,7 +103,9 @@ export const updateAttendeeList = async (
           parse_mode: 'HTML',
         });
       } catch (error) {
-        logger.error('Error editing message:', error);
+        if (!(await handleRegistrationEditError(ctx, eventId, chatId, messageId, error, db))) {
+          logger.error('Registration message refresh failed');
+        }
       }
     } else {
       logger.error(`Failed to edit message: ${messageId}`);

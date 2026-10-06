@@ -1,3 +1,4 @@
+import { handleRegistrationEditError } from '../../utils/telegramMessage';
 import { escapeHtml } from '../../utils/escapeHtml';
 import { eventScope } from '../../middleware/organisation';
 import { logger } from '../../utils';
@@ -72,10 +73,19 @@ export const updateDescriptionCommand = async (ctx: BotContext) => {
     // Preserve keyboard/reply_markup
     const replyMarkup = ctx.message?.reply_to_message?.reply_markup;
 
-    await ctx.api.editMessageText(ctx.chat?.id || 0, messageId, escapeHtml(updatedMessageText), {
-      reply_markup: replyMarkup,
-      parse_mode: 'HTML',
-    });
+    try {
+      await ctx.api.editMessageText(ctx.chat?.id || 0, messageId, escapeHtml(updatedMessageText), {
+        reply_markup: replyMarkup,
+        parse_mode: 'HTML',
+      });
+    } catch (error) {
+      if (!(await handleRegistrationEditError(ctx, event.id, scope.chatId, messageId, error))) {
+        logger.error('Description saved; Telegram update failed');
+        await ctx.reply('Описание сохранено, но не удалось обновить пост.', {
+          message_thread_id: scope.topicId || undefined,
+        });
+      }
+    }
 
     logger.info(`Updated description for event ID: ${event.id}`);
 

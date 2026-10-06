@@ -1,3 +1,6 @@
+import { publications } from '../services/publications';
+import { publicationReport } from '../services/publicationValues';
+import { positiveId } from '../services/organisationService';
 import { InlineKeyboard } from 'grammy';
 import type { Bot, Context } from 'grammy';
 import type { BotContext } from '../types';
@@ -8,10 +11,17 @@ import type { DraftActor } from '../services/eventDraftService';
 import { rateLimitCallbacks } from '../middleware/rateLimit';
 import { logger } from '../utils/logger';
 
-export const draftCommands = ['event_defaults', 'venue_save', 'event_preview', 'event_settings'];
+export const draftCommands = [
+  'event_defaults',
+  'venue_save',
+  'event_preview',
+  'event_settings',
+  'publish_event',
+  'publication_status',
+];
 
 export const draftHelp =
-  'В назначении admin: /event_settings — настройки и площадки; /event_defaults JSON — настройки; /venue_save JSON — площадка; /event_preview JSON — событие. Изменения сохраняются только кнопкой подтверждения.';
+  'В назначении admin: /event_settings — настройки и площадки; /event_defaults JSON — настройки; /venue_save JSON — площадка; /event_preview JSON — событие. Изменения сохраняются только кнопкой подтверждения. /publication_status ID — статус; /publish_event ID — повторить только неотправленное.';
 
 function actor(ctx: BotContext): DraftActor {
   const scope = eventScope(ctx);
@@ -23,7 +33,12 @@ function actor(ctx: BotContext): DraftActor {
   return { ...scope, actorId: ctx.from.id };
 }
 
-async function reply(ctx: BotContext, value: string, draftId?: string): Promise<void> {
+async function reply(
+  ctx: BotContext,
+  value: string,
+  draftId?: string,
+  publish = false,
+): Promise<void> {
   const message = ctx.message || ctx.callbackQuery?.message;
   const topic = message && 'message_thread_id' in message ? message.message_thread_id : undefined;
   // Split at lines so long JSON/settings/preview text remains readable. The confirmation is sent last.
@@ -46,7 +61,10 @@ async function reply(ctx: BotContext, value: string, draftId?: string): Promise<
       message_thread_id: topic,
       reply_markup:
         draftId && i === chunks.length - 1
-          ? new InlineKeyboard().text('Проверено — сохранить', `draft:${draftId}`)
+          ? new InlineKeyboard().text(
+              publish ? 'Подтвердить и опубликовать' : 'Проверено — сохранить',
+              `draft:${draftId}`,
+            )
           : undefined,
     });
   }
@@ -73,6 +91,24 @@ export async function draftCommand(ctx: BotContext): Promise<void> {
       return;
     }
 
+    if (command === '/publish_event' || command === '/publication_status') {
+      const idText = ctx.message?.text?.trim().split(/\s+/)[1] || '';
+
+      if (!/^\d+$/.test(idText) || !Number.isSafeInteger(Number(idText)) || Number(idText) < 1) {
+        throw new DraftInputError('Укажите ID события.');
+      }
+
+      const eventId = positiveId(idText);
+
+      if (command === '/publish_event') {
+        await publishEvent(ctx, user, eventId);
+      } else {
+        await reply(ctx, publicationReport(await publications.status(user, eventId)));
+      }
+
+      return;
+    }
+
     const raw = ctx.message?.text?.replace(/^\S+\s*/, '') || '';
     let input: unknown;
 
@@ -88,9 +124,27 @@ export async function draftCommand(ctx: BotContext): Promise<void> {
       command === '/event_defaults' ? 'defaults' : command === '/venue_save' ? 'venue' : 'event';
     const preview = await eventDrafts.prepare(user, kind, input);
 
-    await reply(ctx, preview.text, preview.id);
+    await reply(ctx, preview.text, preview.id, kind === 'event');
   } catch (error) {
     await reply(ctx, failure(error));
+  }
+}
+
+async function publishEvent(ctx: BotContext, user: DraftActor, eventId: number): Promise<void> {
+  try {
+    await reply(ctx, publicationReport(await publications.publish(user, eventId, ctx.api)));
+  } catch (error) {
+    if (error instanceof DraftInputError) {
+      await reply(ctx, error.message);
+
+      return;
+    }
+
+    logger.warn('Publication result unavailable', { eventId });
+    await reply(
+      ctx,
+      `Результат публикации события ${eventId} не подтверждён. Проверьте /publication_status ${eventId} перед повтором.`,
+    );
   }
 }
 
@@ -98,12 +152,11 @@ export async function draftCallback(ctx: BotContext): Promise<void> {
   try {
     const result = await eventDrafts.confirm(actor(ctx), ctx.callbackQuery?.data?.slice(6) || '');
 
-    await reply(
-      ctx,
-      result.eventId === null
-        ? 'Настройки сохранены.'
-        : `Событие ${result.eventId} сохранено. Сохранён как черновик; публикация пока недоступна.`,
-    );
+    if (result.eventId === null) {
+      await reply(ctx, 'Настройки сохранены.');
+    } else {
+      await publishEvent(ctx, actor(ctx), result.eventId);
+    }
   } catch (error) {
     await reply(ctx, failure(error));
   }

@@ -18,7 +18,8 @@ Use one focused commit per completed, verified step. Do not automatically push o
 - Step 4 complete: organisation roles, chat/topic configuration commands, scoped event access, and cross-organisation integration coverage.
 - Step 5 complete: transactional attendance, replay protection, capacity enforcement, retained history, and private cancellation queries.
 - Step 6 complete: saved venues/defaults, reviewed settings changes, structured event snapshots, and scoped draft confirmation.
-- Next: step 7, publication and registration-open announcements.
+- Step 7 complete: transactional publication records, immediate signup/announcement sends, safe retries, and graceful manual-deletion handling.
+- Next: step 8, configurable alerts and persisted delivery recovery.
 - Live database location, backups, credentials, and chat mappings have not been verified.
 
 ## Steps
@@ -56,7 +57,7 @@ Refactor the existing attendance flows into shared application services, enforce
 
 Implement saved venue/default settings, event snapshots, date/time handling, safe rendering, and preview/confirmation through commands/buttons. Verify precedence and missing details; never seed the illustrative roster as registrations. No deadline automation.
 
-### 7. Publication and registration-open announcements — pending
+### 7. Publication and registration-open announcements — complete
 
 Publish one registration post per event, then a new customisable “Registration opened” announcement per selected destination, with an optional signup link. Configure announcement text independently from signup text. Prevent duplicate sends from retries/repeated confirmations; preserve legacy callback compatibility. Handle manually deleted posts gracefully when Telegram reports a missing message, without crashing, reposting, deleting database attendance/history, or rewriting old announcements/links. No post recreation/replacement workflow. Verify topics, partial publication outcomes, manual deletion, unchanged prior announcements, and distinct announcements for new events.
 
@@ -86,6 +87,8 @@ Deadline automation, delayed publication, recurring events, scheduled reminders,
 
 ## Verification log
 
+- 2026-10-05: step 7 complete locally. `yarn lint`, 134 unit tests across 12 suites, 53 PostgreSQL tests across four suites, type checks, build, and diff checks passed. Migration 005 adds per-destination publication records, unique registration publication/update keys, and a known-deleted post flag; migrations 001–004 remain unchanged. Event confirmation atomically saves the event and its outgoing messages, then sends registration before announcements with final legacy-compatible buttons on the first message. Repeated confirmations return the same event; concurrent/repeated publishers skip sent/in-flight/uncertain records. Added independently configurable announcement text with venue/date/time placeholders and optional topic-aware signup links, per-event overrides, `/publication_status`, and safe explicit `/publish_event` retries. Telegram rejection/rate-limit outcomes are distinguished from uncertain network/server outcomes; `retry_after` is honoured. Success followed by database failure remains blocked from resending. Legacy `/event` now also persists before sending and deduplicates Telegram updates; obsolete send-before-save helpers were removed. Manually deleted posts are recognised on missing-message edit responses, retained in the database with attendance/history, and never reposted; announcements remain unchanged. Roster rendering reads the stored description rather than an old Telegram update. Verified partial destination failures, safe retries, concurrent sends, organisation/source/role checks, revoked roles, plain-text malicious markup, links/no-link basic groups, duplicate confirmations, preserved announcements for new events, deleted-post behaviour, queue rollback, populated publication backup/restore, and expiration of old step-6 previews that did not authorise publication. Documented commands and remaining limitations. No new dependencies, live Telegram/Neon calls, or production changes. Automatic pending-send recovery, notification configuration, and ordered roster refreshes remain step 8; manual development-chat verification still needs approved credentials/chats.
+
 - 2026-10-05: clarified publication requirements with George. Manual deletion of an unwanted/potential duplicate post must not crash the bot; post recreation and announcement-link rewriting were not intended and are removed from the active scope. Registration-open announcements are separate customisable messages, optionally linking to the signup post; each new event gets a new announcement. Updated the canonical roadmap, step 7 checklist, and README. Documentation/diff checks only; no application changes or step 7 implementation.
 
 - 2026-10-05: applied the requested repository-wide TypeScript readability pass separately from numbered v2 implementation steps. Added pinned development-only ESLint, Stylistic, TypeScript parser, and Prettier dependencies, plus `yarn lint:fix` and `yarn lint`. Formatted source/tests with blank lines before returns, between functions/methods and logical blocks, consistent two-space indentation, wrapped long lines, and braces around control flow. Compared 68 changed TypeScript syntax trees against the committed checkpoint, allowing redundant parentheses and single-statement control braces: no unexpected differences. Lint, 122 unit tests, 37 disposable PostgreSQL tests, type checks, build, and diff checks passed. Updated AGENTS.md and usage documentation. Step 7 remains pending; no production changes or deployment.
@@ -109,6 +112,6 @@ Deadline automation, delayed publication, recurring events, scheduled reminders,
 
 These are source-review findings, not accepted behaviour or claims established by database integration tests. Add failing regression cases when implementing each fix.
 
-- Steps 7/8: the registration message is sent before persistence, so failures can leave an orphan post; delivery failures are logged without recovery. Concurrent roster refreshes can arrive out of order; the transactional database remains authoritative.
+- Step 8: registration/announcement sends now have persisted per-destination states and safe explicit retries, but automatic startup/wakeup recovery remains pending. Roster refreshes remain best effort and can arrive out of order; the transactional database remains authoritative.
 
-Real PostgreSQL coverage now verifies migrations, organisation isolation, attendance concurrency, history, and current constraints. Venue/draft behaviour is covered in step 6. Publication/notification behaviour still requires integration coverage in its corresponding feature steps.
+Real PostgreSQL coverage now verifies migrations, organisation isolation, attendance concurrency, history, and current constraints. Venue/draft behaviour is covered in step 6 and publication/deletion behaviour in step 7. Notification and automatic delivery-recovery behaviour still requires coverage in step 8.

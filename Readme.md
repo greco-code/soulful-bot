@@ -196,7 +196,7 @@ Any such records must be reviewed on a database copy during the migration rehear
 Existing non-positive legacy capacities are retained by the not-yet-validated check;
 new/updated capacities must be positive, and legacy events still require verified mappings.
 Registration-post refreshes remain best effort; ordered delivery/recovery belongs to
-steps 7/8. The database is authoritative if a Telegram refresh fails or arrives out of order.
+step 8. The database is authoritative if a Telegram refresh fails or arrives out of order.
 
 ## Backup/restore rehearsal
 
@@ -492,7 +492,7 @@ This project is licensed under the ISC License.
 
 George Vesper
 
-## Event drafts (v2, step 6)
+## Event drafts and publication (v2)
 
 Use a bound destination with the `admin` purpose as an app-admin/org-admin. These
 commands do not need AI. Settings and venue changes are previewed and saved only
@@ -507,9 +507,12 @@ by the initiating admin's confirmation button in the same chat/topic.
    are rejected. `aliases` may be empty.
 4. `/event_preview JSON` selects a saved venue by name, alias, or address and
    prepares a dated preview. It shows the event and announcement text plus exact
-   registration/announcement chats and topics. Confirmation saves an unpublished
-   event with a snapshot. Publication and registration-open announcements are implemented in step 7; the
-   legacy `/event` command retains its existing flow until that step.
+   registration/announcement chats and topics. The “Подтвердить и опубликовать”
+   button saves the event snapshot and outgoing messages in one transaction, then
+   immediately publishes registration followed by the selected announcements.
+   The legacy `/event "Description" max` command still creates a signup post in
+   its current registration destination; use `/event_preview` for saved venues
+   and announcements.
 
 Synthetic setup examples (replace all details with approved settings):
 
@@ -542,8 +545,63 @@ Exactly one registration destination is selected. These choices are frozen in th
 preview, including topics. Unknown, foreign, and incorrectly purposed IDs are rejected.
 
 Confirmations expire after one hour, are bound to the initiating actor and
-organisation, and cannot be replayed. Settings changes invalidate outstanding
+organisation. Repeated event confirmation returns the same saved event and only
+attempts destinations that are safe to send; it cannot create another event.
+Settings changes invalidate outstanding
 previews; changed selected destinations also require a new event preview. Current
 permissions are rechecked inside the confirmation transaction. Subsequent venue or
-default changes do not rewrite saved events. No messages are published by these
-new commands yet, and no deadlines, scheduled jobs, AI, or production data are used.
+default changes do not rewrite saved events. Pending event previews made before
+migration 005 expire on upgrade: their old confirmation did not authorise sending
+messages. Previously saved unpublished events are not automatically published.
+No deadlines, scheduled jobs, or AI interpretation are involved.
+
+
+### Registration-open announcements
+
+Configure announcement text separately from the signup post, for example:
+
+```text
+/event_defaults {"announcementTemplate":"Открыта регистрация на {{date}} в {{startTime}}! {{venue}}","announcementLink":true}
+```
+
+Confirm that settings preview before creating an event. Venue defaults and explicit
+`settings` in `/event_preview` can override these fields with the usual precedence.
+The announcement supports `{{date}}`, `{{startTime}}`, and `{{venue}}`, with your own
+plain text and emoji. HTML in input is displayed literally. Rendered announcements
+are limited to 3000 characters to leave room for the optional link. No payment
+instructions or roster are automatically appended to announcements.
+
+`announcementLink: false` omits the link. Links use Telegram's
+[message-link format](https://core.telegram.org/api/links#message-links) for
+supergroups, including topics; membership is still required for private groups.
+For basic groups or direct messages, disable the link or choose a supergroup.
+Each new event sends a new announcement per selected destination. Existing
+announcements and their links are never rewritten after event edits/deletion.
+
+### Publication status and safe retries
+
+From a configured admin chat/topic:
+
+```text
+/publication_status EVENT_ID
+/publish_event EVENT_ID
+```
+
+Status reports each registration/announcement destination separately. An explicit
+retry sends only pending or definitely rejected deliveries, after Telegram's
+`retry_after` interval if supplied. Successful sends are skipped. Announcements
+wait for the signup message ID to be saved. Concurrency and repeated Telegram
+updates cannot create multiple registration sends for the same event/update.
+
+A timeout, server error, interrupted send, or database failure after Telegram
+accepts a message can leave its outcome uncertain. Such sends are blocked from
+retries and shown for manual inspection; checking status does not send anything.
+There is no automatic repost or “force resend” command. Automated recovery of
+safe pending work and notification delivery belong to step 8.
+
+If an admin manually deletes a signup post, the bot learns about it when a later
+edit receives Telegram's missing-message response. It records the post as deleted,
+retains event/attendance/history data, skips later refreshes and publication, and
+leaves announcements untouched. Permission errors are treated separately. Telegram
+deletion notifications are not assumed. Roster refresh ordering and retries remain
+part of step 8; database attendance is authoritative.

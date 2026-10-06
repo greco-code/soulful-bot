@@ -1,3 +1,5 @@
+import { queuePublications } from './publicationService';
+import { registrationLink } from './publicationValues';
 import { randomUUID } from 'node:crypto';
 import type { Pool, PoolClient } from 'pg';
 import type { Destination } from './organisationService';
@@ -15,6 +17,7 @@ import {
   resolveSettings,
   torontoInstant,
   renderEvent,
+  renderAnnouncement,
 } from './eventDraftValues';
 
 export interface DraftActor {
@@ -222,6 +225,23 @@ export class EventDraftService {
 
         payload = { kind, event: { snapshot, registration, announcements } };
         const body = renderEvent(snapshot);
+        const announcementBody = renderAnnouncement(snapshot);
+
+        if (
+          announcements.length &&
+          settings.announcementLink &&
+          !registrationLink(registration.chat_id, registration.topic_id, 1)
+        ) {
+          throw new DraftInputError(
+            'Ссылка доступна только для супергруппы. Укажите announcementLink: false или выберите супергруппу.',
+          );
+        }
+
+        if (announcementBody.length > 3000) {
+          throw new DraftInputError(
+            'Текст анонса слишком длинный после подстановки значений (до 3000 символов).',
+          );
+        }
 
         if (body.length > 2500) {
           throw new DraftInputError(
@@ -229,11 +249,11 @@ export class EventDraftService {
           );
         }
 
-        preview = `Событие:\n${body}\n\nРегистрация: ${destinationLabel(registration)}\n\nАнонс: ${body}\nСсылка на регистрацию будет добавлена при публикации.\n\nНазначения анонсов:\n${announcements.map(destinationLabel).join('\n') || 'Нет'}`;
+        preview = `Событие:\n${body}\n\nРегистрация: ${destinationLabel(registration)}\n\nАнонс: ${announcementBody}${settings.announcementLink ? '\n[Ссылка на регистрацию будет добавлена при публикации; доступ к закрытой группе требуется отдельно.]' : ''}\n\nНазначения анонсов:\n${announcements.map(destinationLabel).join('\n') || 'Нет'}`;
       }
 
       preview +=
-        '\n\nПроверьте все данные, особенно реквизиты оплаты. Подтверждение действует 1 час. Событие на этом этапе сохраняется без публикации.';
+        '\n\nПроверьте все данные, особенно реквизиты оплаты. Подтверждение действует 1 час. Подтверждение события сразу публикует регистрацию и выбранные анонсы.';
       const id = randomUUID();
 
       await client.query(
@@ -267,6 +287,10 @@ export class EventDraftService {
         [id, actor.organisationId, actor.actorId, actor.chatId, actor.topicId],
       );
       const draft = result.rows[0];
+
+      if (draft?.confirmed_at && draft.event_id !== null && draft.payload.kind === 'event') {
+        return { eventId: draft.event_id };
+      }
 
       if (!draft || draft.expired || draft.confirmed_at || draft.settings_revision !== revision) {
         throw unavailable();
@@ -341,6 +365,16 @@ export class EventDraftService {
         );
 
         eventId = created.rows[0].id;
+        await queuePublications(
+          client,
+          actor.organisationId,
+          eventId,
+          registration,
+          renderEvent(snapshot),
+          announcements,
+          renderAnnouncement(snapshot),
+          snapshot.settings.announcementLink ?? true,
+        );
       }
 
       await client.query(

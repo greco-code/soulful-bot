@@ -169,10 +169,11 @@ it('applies the baseline once and verifies it without mutating schema on startup
     '002_organisations.sql',
     '003_attendance_history.sql',
     '004_event_drafts.sql',
+    '005_publications.sql',
   ]);
   expect(await applyMigrations(pool)).toEqual([]);
   await expect(assertMigrationsCurrent(pool)).resolves.toBeUndefined();
-  expect((await pool.query('SELECT count(*) FROM schema_migrations')).rows[0].count).toBe('4');
+  expect((await pool.query('SELECT count(*) FROM schema_migrations')).rows[0].count).toBe('5');
 });
 
 it('runs the development CLI without bot credentials and refuses production mode', async () => {
@@ -261,6 +262,7 @@ it('serialises concurrent migration runners', async () => {
     '002_organisations.sql',
     '003_attendance_history.sql',
     '004_event_drafts.sql',
+    '005_publications.sql',
   ]);
 });
 
@@ -316,7 +318,11 @@ it('detects a pending migration before bot startup', async () => {
       join(isolated, '004_event_drafts.sql'),
       await readFile('migrations/004_event_drafts.sql'),
     );
-    await writeFile(join(isolated, '005_next.sql'), 'CREATE TABLE next_step (id INTEGER);');
+    await writeFile(
+      join(isolated, '005_publications.sql'),
+      await readFile('migrations/005_publications.sql'),
+    );
+    await writeFile(join(isolated, '006_next.sql'), 'CREATE TABLE next_step (id INTEGER);');
     await expect(assertMigrationsCurrent(pool, isolated)).rejects.toThrow('pending');
     expect(
       (await pool.query("SELECT to_regclass('next_step') AS table_name")).rows[0].table_name,
@@ -394,6 +400,11 @@ it('restores a custom-format backup with data, constraints, sequences, and migra
     date: '2099-10-04',
   });
 
+  await pool.query(
+    `INSERT INTO event_publications (organisation_id, event_id, destination_id, destination_name, chat_id, topic_id, kind, body, state, message_id) SELECT $1, 1, id, name, chat_id, topic_id, 'registration', 'Backup post', 'sent', 987 FROM destinations WHERE organisation_id=$1 AND chat_id=-1009`,
+    [org],
+  );
+
   const dump = execFileSync('docker', [
     'exec',
     container,
@@ -456,6 +467,7 @@ it('restores a custom-format backup with data, constraints, sequences, and migra
       'attendance_history',
       'venues',
       'admin_drafts',
+      'event_publications',
     ]) {
       const query = `SELECT * FROM ${table} ORDER BY 1`;
 
@@ -512,5 +524,33 @@ it('refuses dirty legacy attendee identities without deleting data or recording 
     expect((await pool.query('SELECT count(*) FROM schema_migrations')).rows[0].count).toBe('2');
   } finally {
     await rm(old, { recursive: true, force: true });
+  }
+});
+
+it('expires step-6 event previews because their confirmation did not authorise publication', async () => {
+  const isolated = await mkdtemp(join(tmpdir(), 'soulful-publication-upgrade-'));
+
+  try {
+    for (const name of [
+      '001_legacy_schema.sql',
+      '002_organisations.sql',
+      '003_attendance_history.sql',
+      '004_event_drafts.sql',
+    ]) {
+      await writeFile(join(isolated, name), await readFile(join('migrations', name)));
+    }
+
+    await applyMigrations(pool, isolated);
+    await pool.query("INSERT INTO organisations (name) VALUES ('Upgrade test')");
+    await pool.query(`INSERT INTO admin_drafts (id, organisation_id, actor_id, source_chat_id, source_topic_id, settings_revision, kind, payload)
+      VALUES ('00000000-0000-4000-8000-000000000001', 1, 10, -1001, 0, 0, 'event', '{}')`);
+    expect(await applyMigrations(pool)).toEqual(['005_publications.sql']);
+    expect(
+      (await pool.query('SELECT expires_at <= CURRENT_TIMESTAMP AS expired FROM admin_drafts'))
+        .rows[0].expired,
+    ).toBe(true);
+    expect((await pool.query('SELECT count(*) FROM event_publications')).rows[0].count).toBe('0');
+  } finally {
+    await rm(isolated, { recursive: true, force: true });
   }
 });

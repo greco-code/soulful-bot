@@ -52,54 +52,6 @@ export const getEventById = async (
   }
 };
 
-export const createEvent = async (description: string, maxAttendees: number, scope: EventScope) => {
-  const client = await getDbClient();
-
-  try {
-    logger.info(`Creating event: "${description}" with max attendees: ${maxAttendees}`);
-
-    return await client.query(
-      'INSERT INTO events (description, max_attendees, organisation_id, chat_id, topic_id) VALUES ($1, $2, $3, $4, $5) RETURNING *',
-      [description, maxAttendees, scope.organisationId, scope.chatId, scope.topicId],
-    );
-  } catch (err) {
-    logger.error('Error creating event:', err);
-
-    return null;
-  } finally {
-    client.release();
-  }
-};
-
-export const updateEvent = async (
-  eventId: string | number,
-  messageId: string | number,
-  organisationId: number,
-) => {
-  const client = await getDbClient();
-
-  try {
-    logger.info(`Updating event with ID: ${eventId}`);
-
-    const result = await client.query(
-      'UPDATE events SET message_id = $1 WHERE id = $2 AND organisation_id = $3 RETURNING id',
-      [messageId, eventId, organisationId],
-    );
-
-    if (!result.rowCount) {
-      throw new Error('Event not found in organisation');
-    }
-
-    return true;
-  } catch (err) {
-    logger.error('Error updating event:', err);
-
-    return false;
-  } finally {
-    client.release();
-  }
-};
-
 export const updateEventDescription = async (
   eventId: string | number,
   description: string,

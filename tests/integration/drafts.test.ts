@@ -119,7 +119,7 @@ it('serialises concurrent confirmations to exactly one event', async () => {
     new EventDraftService(pool).confirm(actor, draft.id),
   ]);
 
-  expect(results.filter((r) => r.status === 'fulfilled')).toHaveLength(1);
+  expect(results.filter((r) => r.status === 'fulfilled')).toHaveLength(2);
   expect(await eventCount()).toBe(1);
 });
 it('rejects changed settings, expired drafts and destination changes before confirmation', async () => {

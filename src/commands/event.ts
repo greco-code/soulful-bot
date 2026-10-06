@@ -1,10 +1,9 @@
-import { escapeHtml } from '../utils/escapeHtml';
-import { InlineKeyboard } from 'grammy';
 import { BotContext } from '../types';
 import { eventScope } from '../middleware/organisation';
 import { logger } from '../utils';
-import { EventService } from '../services';
-import { ButtonText, MessageText, Action } from '../const';
+import { publications } from '../services/publications';
+import { publicationReport } from '../services/publicationValues';
+import { MessageText } from '../const';
 
 export const eventCommand = async (ctx: BotContext) => {
   const scope = eventScope(ctx);
@@ -46,62 +45,30 @@ export const eventCommand = async (ctx: BotContext) => {
     return;
   }
 
+  let eventId: number | undefined;
+
   try {
-    const keyboard = new InlineKeyboard()
-      .text(ButtonText.Register, `${Action.Register}:`)
-      .text(ButtonText.Unregister, `${Action.Unregister}:`)
-      .row()
-      .text(ButtonText.AddGuest, `${Action.AddGuest}:`)
-      .text(ButtonText.RemoveGuest, `${Action.RemoveGuest}:`);
-
-    const messageThreadId = ctx.message?.message_thread_id;
-
-    const message = await ctx.reply(escapeHtml(eventDescription), {
-      reply_markup: keyboard,
-      parse_mode: 'HTML',
-      message_thread_id: messageThreadId,
-    });
-
-    logger.info(`Event message sent with ID: ${message.message_id}`);
-
-    const event = await EventService.createEvent(
-      eventDescription,
-      maxAttendees,
-      message.message_id,
-      scope,
-    );
-
-    if (event) {
-      // Update keyboard with actual event ID
-      const updatedKeyboard = new InlineKeyboard()
-        .text(ButtonText.Register, `${Action.Register}:${event.id}`)
-        .text(ButtonText.Unregister, `${Action.Unregister}:${event.id}`)
-        .row()
-        .text(ButtonText.AddGuest, `${Action.AddGuest}:${event.id}`)
-        .text(ButtonText.RemoveGuest, `${Action.RemoveGuest}:${event.id}`);
-
-      await ctx.api.editMessageReplyMarkup(ctx.chat?.id || 0, message.message_id, {
-        reply_markup: updatedKeyboard,
-      });
-
-      logger.info(`Event ID ${event.id} updated with message ID ${message.message_id}`);
-    } else {
-      logger.error('Failed to create event');
-      await ctx.reply(MessageText.Error, {
-        message_thread_id: ctx.message?.message_thread_id,
-      });
-
+    if (!ctx.from) {
       return;
     }
 
-    if (ctx.message?.message_id && ctx.chat?.id) {
-      await ctx.api.deleteMessage(ctx.chat.id, ctx.message.message_id);
-      logger.info(`Deleted command message with ID: ${ctx.message.message_id}`);
-    }
-  } catch (err) {
-    logger.error('Error creating event:', err);
-    await ctx.reply(MessageText.Error, {
-      message_thread_id: ctx.message?.message_thread_id,
-    });
+    const actor = { ...scope, actorId: ctx.from.id };
+
+    eventId = await publications.createLegacy(
+      actor,
+      eventDescription,
+      maxAttendees,
+      `telegram:${ctx.me.id}:${ctx.update.update_id}`,
+    );
+    const result = await publications.publish(actor, eventId, ctx.api);
+
+    await ctx.reply(publicationReport(result), { message_thread_id: scope.topicId || undefined });
+  } catch {
+    await ctx.reply(
+      eventId
+        ? `Событие ${eventId} сохранено. Проверьте /publication_status ${eventId} в чате admin перед повтором.`
+        : MessageText.Error,
+      { message_thread_id: scope.topicId || undefined },
+    );
   }
 };

@@ -1,48 +1,9 @@
 import type { EventScope } from './organisationService';
 import { logger } from '../utils';
-import {
-  createEvent,
-  getEventById,
-  getEventByMessageId,
-  updateEvent,
-  updateEventDescription,
-} from '../db';
+import { getEventById, getEventByMessageId, updateEventDescription } from '../db';
 import { Event } from '../models/event';
 
 export class EventService {
-  static async createEvent(
-    description: string,
-    maxAttendees: number,
-    messageId: number | undefined,
-    scope: EventScope,
-  ): Promise<Event | null> {
-    try {
-      const result = await createEvent(description, maxAttendees, scope);
-
-      if (!result?.rows?.[0]) {
-        logger.error('Failed to create event - no result returned');
-
-        return null;
-      }
-
-      const event = result.rows[0];
-
-      if (messageId) {
-        if (!(await updateEvent(event.id, messageId, scope.organisationId))) {
-          throw new Error('Failed to bind event message');
-        }
-      }
-
-      logger.info(`Event created successfully with ID: ${event.id}`);
-
-      return event;
-    } catch (error) {
-      logger.error('Error in EventService.createEvent:', error);
-
-      return null;
-    }
-  }
-
   static async getEventById(
     eventId: string | number,
     scope: EventScope,
