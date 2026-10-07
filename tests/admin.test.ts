@@ -209,15 +209,10 @@ it('lets an admin retrieve the event ID needed for private history commands', as
   );
 });
 
-it('escapes updated descriptions without interpreting admin input as HTML', async () => {
+it('refreshes a changed description from the database through the ordered roster path', async () => {
   jest.mocked(EventService.updateEventDescription).mockResolvedValue(true);
-  const telegram = await command('/updateDescription <Hall> & friends');
+  await command('/updateDescription <Hall> & friends');
 
   expect(EventService.updateEventDescription).toHaveBeenCalledWith(7, '<Hall> & friends', 1);
-  expect(telegram).toHaveBeenCalledWith(
-    expect.anything(),
-    'editMessageText',
-    expect.objectContaining({ text: '&lt;Hall&gt; &amp; friends', parse_mode: 'HTML' }),
-    undefined,
-  );
+  expect(updateAttendeeList).toHaveBeenCalledWith(expect.anything(), 7, -100123, 10);
 });

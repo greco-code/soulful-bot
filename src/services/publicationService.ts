@@ -1,3 +1,5 @@
+import { notificationConfiguration, notificationPolicy } from './notificationSettings';
+import { wakeDeliveries } from './deliveryWake';
 import type { Api } from 'grammy';
 import type { Pool, PoolClient } from 'pg';
 import type { Destination } from './organisationService';
@@ -13,10 +15,10 @@ export interface Publication {
   destination_name: string;
   chat_id: string;
   topic_id: number;
-  kind: 'registration' | 'announcement';
+  kind: 'registration' | 'announcement' | 'minimum_reached' | 'below_minimum';
   body: string;
   include_link: boolean;
-  state: 'pending' | 'sending' | 'sent' | 'failed' | 'uncertain';
+  state: 'pending' | 'sending' | 'sent' | 'failed' | 'uncertain' | 'cancelled';
   message_id: string | null;
   error_code: string | null;
   retry_at: Date | null;
@@ -29,11 +31,14 @@ interface PublicationEvent {
   message_id: string | null;
   creation_key: string | null;
   registration_deleted: boolean;
+  roster_dirty: boolean;
+  roster_attempts: number;
 }
 
 export interface PublicationStatus {
   eventId: number;
   deleted: boolean;
+  roster?: 'current' | 'pending' | 'failed';
   destinations: Publication[];
 }
 
@@ -76,12 +81,12 @@ export class PublicationService {
   constructor(private readonly pool: Pool) {}
 
   private async authorised<T>(
-    actor: DraftActor,
+    actor: DraftActor | { organisationId: number },
     eventId: number | null,
     work: (
       client: PoolClient,
       event: PublicationEvent | undefined,
-      source: Destination,
+      source: Destination | undefined,
     ) => Promise<T>,
   ): Promise<T> {
     const client = await this.pool.connect();
@@ -92,18 +97,24 @@ export class PublicationService {
         actor.organisationId,
       ]);
 
-      const role = await client.query(
-        `SELECT 1 WHERE EXISTS (SELECT 1 FROM app_admins WHERE user_id = $1)
+      const role =
+        'actorId' in actor
+          ? await client.query(
+              `SELECT 1 WHERE EXISTS (SELECT 1 FROM app_admins WHERE user_id = $1)
         OR EXISTS (SELECT 1 FROM organisation_admins WHERE organisation_id = $2 AND user_id = $1)`,
-        [actor.actorId, actor.organisationId],
-      );
+              [actor.actorId, actor.organisationId],
+            )
+          : { rowCount: 1 };
 
-      const source = (
-        await client.query<Destination>(
-          `SELECT * FROM destinations WHERE organisation_id=$1 AND chat_id=$2 AND topic_id=$3 FOR SHARE`,
-          [actor.organisationId, actor.chatId, actor.topicId],
-        )
-      ).rows[0];
+      const source =
+        'actorId' in actor
+          ? (
+              await client.query<Destination>(
+                `SELECT * FROM destinations WHERE organisation_id=$1 AND chat_id=$2 AND topic_id=$3 FOR SHARE`,
+                [actor.organisationId, actor.chatId, actor.topicId],
+              )
+            ).rows[0]
+          : undefined;
 
       const event =
         eventId === null
@@ -116,6 +127,7 @@ export class PublicationService {
             ).rows[0];
 
       const legacySource =
+        'actorId' in actor &&
         source?.purposes.includes('registrations') &&
         (eventId === null ||
           (event?.creation_key &&
@@ -124,9 +136,9 @@ export class PublicationService {
 
       if (
         !role.rowCount ||
-        !source ||
+        ('actorId' in actor && !source) ||
         (eventId !== null && !event) ||
-        (!source.purposes.includes('admin') && !legacySource)
+        ('actorId' in actor && !source?.purposes.includes('admin') && !legacySource)
       ) {
         throw new DraftInputError(
           'Событие недоступно или нет прав администратора в этом чате/теме.',
@@ -157,7 +169,7 @@ export class PublicationService {
     text(requestKey, 'requestKey', 128);
 
     return this.authorised(actor, null, async (client, _event, source) => {
-      if (!source.purposes.includes('registrations')) {
+      if (!source?.purposes.includes('registrations')) {
         throw new DraftInputError('Этот чат/тема не настроены для регистрации.');
       }
 
@@ -207,9 +219,21 @@ export class PublicationService {
   }
 
   async status(actor: DraftActor, eventId: number): Promise<PublicationStatus> {
+    return this.readStatus(actor, eventId);
+  }
+
+  private async readStatus(
+    actor: DraftActor | { organisationId: number },
+    eventId: number,
+  ): Promise<PublicationStatus> {
     return this.authorised(actor, eventId, async (client, event) => ({
       eventId,
       deleted: event!.registration_deleted,
+      roster: event!.roster_dirty
+        ? event!.roster_attempts >= 5
+          ? 'failed'
+          : 'pending'
+        : 'current',
       destinations: (
         await client.query<Publication>(
           "SELECT * FROM event_publications WHERE event_id=$1 AND organisation_id=$2 ORDER BY CASE kind WHEN 'registration' THEN 0 ELSE 1 END, id",
@@ -220,7 +244,7 @@ export class PublicationService {
   }
 
   private async claim(
-    actor: DraftActor,
+    actor: DraftActor | { organisationId: number },
     eventId: number,
     publicationId: string,
   ): Promise<{ publication: Publication; body: string } | null> {
@@ -241,18 +265,57 @@ export class PublicationService {
         return null;
       }
 
-      if (publication.kind === 'announcement' && !event!.message_id) {
+      if (publication.kind !== 'registration' && !event!.message_id) {
         return null;
       }
 
+      if (
+        !('actorId' in actor) &&
+        publication.state === 'failed' &&
+        publication.error_code !== 'telegram_429'
+      ) {
+        return null;
+      }
+
+      const cooldown = await client.query(
+        'SELECT 1 FROM telegram_chat_limits WHERE chat_id=$1 AND retry_at>CURRENT_TIMESTAMP',
+        [publication.chat_id],
+      );
+
+      if (cooldown.rowCount) {
+        return null;
+      }
+
+      if (publication.kind !== 'registration') {
+        const config = await notificationConfiguration(client, actor.organisationId, eventId);
+        const policy = notificationPolicy(config.defaults, config.overrides, publication.kind);
+
+        if (
+          !policy.enabled ||
+          (policy.destinationIds && !policy.destinationIds.includes(publication.destination_id))
+        ) {
+          await client.query(
+            "UPDATE event_publications SET state='cancelled', retry_at=NULL WHERE id=$1",
+            [publication.id],
+          );
+
+          return null;
+        }
+      }
+
       const destination = await client.query(
-        `SELECT 1 FROM destinations WHERE id=$1 AND organisation_id=$2 AND chat_id=$3 AND topic_id=$4 AND $5 = ANY(purposes) FOR SHARE`,
+        `SELECT 1 FROM destinations WHERE id=$1 AND organisation_id=$2 AND chat_id=$3 AND topic_id=$4 AND $5 = ANY(purposes) AND ($6 OR is_private) FOR SHARE`,
         [
           publication.destination_id,
           actor.organisationId,
           publication.chat_id,
           publication.topic_id,
-          publication.kind === 'registration' ? 'registrations' : 'announcements',
+          publication.kind === 'registration'
+            ? 'registrations'
+            : publication.kind === 'announcement'
+              ? 'announcements'
+              : 'notifications',
+          publication.kind === 'registration' || publication.kind === 'announcement',
         ],
       );
 
@@ -296,7 +359,26 @@ export class PublicationService {
     eventId: number,
     api: Pick<Api, 'sendMessage'>,
   ): Promise<PublicationStatus> {
-    const status = await this.status(actor, eventId);
+    try {
+      await this.authorised(actor, eventId, async (client) => {
+        await client.query(
+          'UPDATE events SET roster_attempts=0 WHERE id=$1 AND organisation_id=$2 AND roster_dirty AND NOT registration_deleted',
+          [eventId, actor.organisationId],
+        );
+      });
+
+      return await this.deliver(actor, eventId, api);
+    } finally {
+      wakeDeliveries();
+    }
+  }
+
+  private async deliver(
+    actor: DraftActor | { organisationId: number },
+    eventId: number,
+    api: Pick<Api, 'sendMessage'>,
+  ): Promise<PublicationStatus> {
+    const status = await this.readStatus(actor, eventId);
 
     for (const destination of status.destinations) {
       const claimed = await this.claim(actor, eventId, destination.id);
@@ -323,6 +405,14 @@ export class PublicationService {
         }
       } catch (error) {
         const failure = classifySendError(error);
+
+        if (failure.code === 'telegram_429') {
+          await this.pool.query(
+            `INSERT INTO telegram_chat_limits(chat_id,retry_at) VALUES ($1,CURRENT_TIMESTAMP + $2 * INTERVAL '1 second')
+            ON CONFLICT(chat_id) DO UPDATE SET retry_at=GREATEST(telegram_chat_limits.retry_at,EXCLUDED.retry_at)`,
+            [publication.chat_id, Math.max(1, failure.retryAfter)],
+          );
+        }
 
         await this.pool.query(
           `UPDATE event_publications SET state=$2, error_code=$3,
@@ -360,6 +450,30 @@ export class PublicationService {
       }
     }
 
-    return this.status(actor, eventId);
+    return this.readStatus(actor, eventId);
+  }
+
+  // Recovery acts on already committed intents, with current organisation/destination checks.
+  async recover(api: Pick<Api, 'sendMessage'>): Promise<void> {
+    const pending = await this.pool.query<{ event_id: number; organisation_id: number }>(`
+      SELECT DISTINCT p.event_id,p.organisation_id FROM event_publications p JOIN events e ON e.id=p.event_id
+      LEFT JOIN telegram_chat_limits l ON l.chat_id=p.chat_id
+      WHERE NOT e.registration_deleted AND (p.kind='registration' OR e.message_id IS NOT NULL)
+      AND (p.state='pending' OR (p.state='failed' AND p.error_code='telegram_429'))
+      AND (p.retry_at IS NULL OR p.retry_at<=CURRENT_TIMESTAMP) AND (l.retry_at IS NULL OR l.retry_at<=CURRENT_TIMESTAMP)`);
+
+    for (const row of pending.rows) {
+      await this.deliver({ organisationId: row.organisation_id }, row.event_id, api);
+    }
+  }
+
+  async nextRetry(): Promise<Date | null> {
+    const result = await this.pool.query<{ retry_at: Date | null }>(`
+      SELECT MIN(GREATEST(COALESCE(p.retry_at,CURRENT_TIMESTAMP),COALESCE(l.retry_at,CURRENT_TIMESTAMP))) AS retry_at
+      FROM event_publications p JOIN events e ON e.id=p.event_id LEFT JOIN telegram_chat_limits l ON l.chat_id=p.chat_id
+      WHERE NOT e.registration_deleted AND (p.kind='registration' OR e.message_id IS NOT NULL)
+      AND (p.state='pending' OR (p.state='failed' AND p.error_code='telegram_429'))`);
+
+    return result.rows[0].retry_at;
   }
 }

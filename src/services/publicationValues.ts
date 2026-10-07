@@ -58,6 +58,7 @@ export function publicationReport(
   status: import('./publicationService').PublicationStatus,
 ): string {
   const labels = {
+    cancelled: 'отменено настройками',
     pending: 'ожидает отправки',
     sending: 'отправка начата; результат пока не подтверждён, повтор заблокирован',
     sent: 'отправлено',
@@ -68,9 +69,14 @@ export function publicationReport(
   return [
     `Событие ${status.eventId}.`,
     status.deleted ? 'Пост регистрации удалён. Повторная публикация отключена.' : '',
+    !status.deleted && status.roster === 'failed'
+      ? `Список участников не обновлён. После устранения ошибки: /publish_event ${status.eventId}`
+      : !status.deleted && status.roster === 'pending'
+        ? 'Список участников ожидает обновления.'
+        : '',
     ...status.destinations.map(
       (destination) =>
-        `${destination.kind === 'registration' ? 'Регистрация' : 'Анонс'} — ${destination.destination_name} (тема ${destination.topic_id}): ${labels[destination.state]}${destination.retry_at && destination.retry_at.getTime() > Date.now() ? `; повтор после ${destination.retry_at.toLocaleString('ru-RU', { timeZone: 'America/Toronto' })} (Toronto)` : ''}${destination.error_code ? ` [${destination.error_code}]` : ''}`,
+        `${destination.kind === 'registration' ? 'Регистрация' : destination.kind === 'announcement' ? 'Анонс' : 'Уведомление'} — ${destination.destination_name} (тема ${destination.topic_id}): ${labels[destination.state]}${destination.retry_at && destination.retry_at.getTime() > Date.now() ? `; повтор после ${destination.retry_at.toLocaleString('ru-RU', { timeZone: 'America/Toronto' })} (Toronto)` : ''}${destination.error_code ? ` [${destination.error_code}]` : ''}`,
     ),
     status.destinations.length
       ? `Статус: /publication_status ${status.eventId}`

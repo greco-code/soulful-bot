@@ -170,10 +170,11 @@ it('applies the baseline once and verifies it without mutating schema on startup
     '003_attendance_history.sql',
     '004_event_drafts.sql',
     '005_publications.sql',
+    '006_notifications.sql',
   ]);
   expect(await applyMigrations(pool)).toEqual([]);
   await expect(assertMigrationsCurrent(pool)).resolves.toBeUndefined();
-  expect((await pool.query('SELECT count(*) FROM schema_migrations')).rows[0].count).toBe('5');
+  expect((await pool.query('SELECT count(*) FROM schema_migrations')).rows[0].count).toBe('6');
 });
 
 it('runs the development CLI without bot credentials and refuses production mode', async () => {
@@ -263,6 +264,7 @@ it('serialises concurrent migration runners', async () => {
     '003_attendance_history.sql',
     '004_event_drafts.sql',
     '005_publications.sql',
+    '006_notifications.sql',
   ]);
 });
 
@@ -322,7 +324,11 @@ it('detects a pending migration before bot startup', async () => {
       join(isolated, '005_publications.sql'),
       await readFile('migrations/005_publications.sql'),
     );
-    await writeFile(join(isolated, '006_next.sql'), 'CREATE TABLE next_step (id INTEGER);');
+    await writeFile(
+      join(isolated, '006_notifications.sql'),
+      await readFile('migrations/006_notifications.sql'),
+    );
+    await writeFile(join(isolated, '007_next.sql'), 'CREATE TABLE next_step (id INTEGER);');
     await expect(assertMigrationsCurrent(pool, isolated)).rejects.toThrow('pending');
     expect(
       (await pool.query("SELECT to_regclass('next_step') AS table_name")).rows[0].table_name,
@@ -405,6 +411,15 @@ it('restores a custom-format backup with data, constraints, sequences, and migra
     [org],
   );
 
+  await pool.query(
+    `UPDATE organisations SET notification_settings='{"minimum_reached":{"enabled":true}}' WHERE id=$1`,
+    [org],
+  );
+  await pool.query(
+    `UPDATE events SET notification_settings='{"below_minimum":{"enabled":false}}', roster_dirty=TRUE, roster_retry_at='2099-01-01' WHERE id=1`,
+  );
+  await pool.query("INSERT INTO telegram_chat_limits VALUES (-1009, '2099-01-01')");
+
   const dump = execFileSync('docker', [
     'exec',
     container,
@@ -468,6 +483,7 @@ it('restores a custom-format backup with data, constraints, sequences, and migra
       'venues',
       'admin_drafts',
       'event_publications',
+      'telegram_chat_limits',
     ]) {
       const query = `SELECT * FROM ${table} ORDER BY 1`;
 
@@ -544,7 +560,7 @@ it('expires step-6 event previews because their confirmation did not authorise p
     await pool.query("INSERT INTO organisations (name) VALUES ('Upgrade test')");
     await pool.query(`INSERT INTO admin_drafts (id, organisation_id, actor_id, source_chat_id, source_topic_id, settings_revision, kind, payload)
       VALUES ('00000000-0000-4000-8000-000000000001', 1, 10, -1001, 0, 0, 'event', '{}')`);
-    expect(await applyMigrations(pool)).toEqual(['005_publications.sql']);
+    expect(await applyMigrations(pool)).toEqual(['005_publications.sql', '006_notifications.sql']);
     expect(
       (await pool.query('SELECT expires_at <= CURRENT_TIMESTAMP AS expired FROM admin_drafts'))
         .rows[0].expired,

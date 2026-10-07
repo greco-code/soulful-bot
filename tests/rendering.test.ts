@@ -4,10 +4,21 @@ import { updateAttendeeList } from '../src/utils/updateList';
 import { database } from './setup';
 import { callback, message, user } from './fixtures';
 
-beforeEach(() => {
+function eventQuery(event = { description: 'Game night', registration_deleted: false }) {
   database.query
-    .mockReset()
-    .mockResolvedValueOnce({ rows: [{ description: 'Game night', registration_deleted: false }] });
+    .mockResolvedValue({ rows: [], rowCount: 0 })
+    .mockResolvedValueOnce({ rows: [] }) // begin
+    .mockResolvedValueOnce({ rows: [{ id: 1 }] })
+    .mockResolvedValueOnce({ rows: [{ id: 1 }], rowCount: 1 })
+    .mockResolvedValueOnce({
+      rows: [{ ...event, roster_dirty: true, roster_attempts: 0, roster_retry_at: null }],
+    })
+    .mockResolvedValueOnce({ rows: [], rowCount: 0 }); // chat cooldown
+}
+
+beforeEach(() => {
+  database.query.mockReset();
+  eventQuery();
 });
 
 it('renders names, usernames, guests and total while preserving the description and buttons', async () => {
@@ -32,10 +43,10 @@ it('renders names, usernames, guests and total while preserving the description 
       chat_id: -100123,
       message_id: 10,
       text: "Game night\n\nПредварительный состав:\n1. Test Player (@test_player)\n   └─ Test Player's +1\n2. Manual Player\n\n<b>Всего участников: 3</b>",
-      reply_markup: message.reply_markup,
+      reply_markup: expect.objectContaining({ inline_keyboard: expect.any(Array) }),
       parse_mode: 'HTML',
     },
-    undefined,
+    expect.anything(),
   );
   expect(database.release).toHaveBeenCalledTimes(1);
   expect(network).not.toHaveBeenCalled();
@@ -60,7 +71,7 @@ it('replaces the old roster rather than appending another copy', async () => {
     expect.objectContaining({
       text: 'Game night\n\nПредварительный состав:\n\n\n<b>Всего участников: 0</b>',
     }),
-    undefined,
+    expect.anything(),
   );
 });
 
@@ -76,7 +87,7 @@ it('keeps the saved player name when username lookup fails', async () => {
     expect.anything(),
     'editMessageText',
     expect.objectContaining({ text: expect.stringContaining('1. Test Player\n') }),
-    undefined,
+    expect.anything(),
   );
   expect(database.release).toHaveBeenCalledTimes(1);
 });
@@ -91,9 +102,8 @@ it('releases the connection and does not edit the post when the roster query fai
 });
 
 it('escapes stored names, guests and the database description before HTML rendering', async () => {
-  database.query.mockReset().mockResolvedValueOnce({
-    rows: [{ description: '<Venue> & parking', registration_deleted: false }],
-  });
+  database.query.mockReset();
+  eventQuery({ description: '<Venue> & parking', registration_deleted: false });
   database.query.mockResolvedValueOnce({
     rows: [
       { name: '<b>A & B</b>', user_id: null, guest_of_user_id: null },
@@ -116,7 +126,7 @@ it('escapes stored names, guests and the database description before HTML render
         '&lt;Venue&gt; &amp; parking\n\nПредварительный состав:\n1. &lt;b&gt;A &amp; B&lt;/b&gt;\n   └─ &lt;script&gt;guest&lt;/script&gt;',
       ),
     }),
-    undefined,
+    expect.anything(),
   );
 });
 
@@ -164,12 +174,14 @@ it('does not mark a post deleted for permission failures', async () => {
   expect(logger.error).toHaveBeenCalledWith('Registration message refresh failed');
 });
 it('skips later refreshes of a post already known to be deleted', async () => {
-  database.query
-    .mockReset()
-    .mockResolvedValueOnce({ rows: [{ description: 'Game night', registration_deleted: true }] });
+  database.query.mockReset();
+  eventQuery({ description: 'Game night', registration_deleted: true });
   const { ctx, telegram } = callback('add:7');
 
   await updateAttendeeList(ctx, 7, -100123, 10);
   expect(telegram).not.toHaveBeenCalled();
-  expect(database.query).toHaveBeenCalledTimes(1);
+  expect(database.query).not.toHaveBeenCalledWith(
+    expect.stringContaining('FROM attendees'),
+    expect.anything(),
+  );
 });

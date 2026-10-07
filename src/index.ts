@@ -1,3 +1,6 @@
+import { pool } from './db/db';
+import { DeliveryWorker } from './services/deliveryWorker';
+import { setDeliveryWake } from './services/deliveryWake';
 import { appConfig } from './config/runtime';
 import { logger } from './utils';
 import { Bot } from 'grammy';
@@ -8,6 +11,7 @@ import { initDb, closeDb } from './db';
 logger.info(`Environment: ${appConfig.environment}`);
 
 const bot = new Bot(appConfig.botToken);
+const deliveries = new DeliveryWorker(pool, bot.api);
 
 // Graceful shutdown handling
 const gracefulShutdown = async (signal: string) => {
@@ -17,6 +21,8 @@ const gracefulShutdown = async (signal: string) => {
     await bot.stop();
     logger.info('Bot stopped gracefully');
 
+    setDeliveryWake(undefined);
+    await deliveries.stop();
     await closeDb();
     process.exit(0);
   } catch (error) {
@@ -46,6 +52,8 @@ initDb()
     await organisations.bootstrapAppAdmin(appConfig.adminId);
 
     setupBotCommands(bot);
+    setDeliveryWake(deliveries.wake);
+    deliveries.wake();
 
     await bot.start();
     logger.info('Bot started successfully');

@@ -195,8 +195,8 @@ legacy records. A failure rolls back the migration and leaves the source data in
 Any such records must be reviewed on a database copy during the migration rehearsal.
 Existing non-positive legacy capacities are retained by the not-yet-validated check;
 new/updated capacities must be positive, and legacy events still require verified mappings.
-Registration-post refreshes remain best effort; ordered delivery/recovery belongs to
-step 8. The database is authoritative if a Telegram refresh fails or arrives out of order.
+Registration-post refreshes are persisted and serialised with attendance changes.
+Failed edits retain pending work; the database remains authoritative until Telegram is updated.
 
 ## Backup/restore rehearsal
 
@@ -540,7 +540,8 @@ and are never copied from a template or example roster.
 
 If more than one registration destination exists, specify `registrationId` from
 `/destinations ORG_ID`. `announcementIds` optionally selects a subset of bound
-announcement destinations (`[]` means none); omission selects all current ones.
+announcement destinations (`[]` means none); omission uses notification defaults.
+The `notifications` event field can override announcement enabled state and destinations before confirmation.
 Exactly one registration destination is selected. These choices are frozen in the
 preview, including topics. Unknown, foreign, and incorrectly purposed IDs are rejected.
 
@@ -587,7 +588,7 @@ From a configured admin chat/topic:
 /publish_event EVENT_ID
 ```
 
-Status reports each registration/announcement destination separately. An explicit
+Status reports registration, announcements, alerts, and pending/failed roster refreshes. An explicit
 retry sends only pending or definitely rejected deliveries, after Telegram's
 `retry_after` interval if supplied. Successful sends are skipped. Announcements
 wait for the signup message ID to be saved. Concurrency and repeated Telegram
@@ -596,12 +597,66 @@ updates cannot create multiple registration sends for the same event/update.
 A timeout, server error, interrupted send, or database failure after Telegram
 accepts a message can leave its outcome uncertain. Such sends are blocked from
 retries and shown for manual inspection; checking status does not send anything.
-There is no automatic repost or “force resend” command. Automated recovery of
-safe pending work and notification delivery belong to step 8.
+There is no automatic repost or “force resend” command. Startup and committed changes
+wake delivery recovery. Pending sends and rate-limited sends resume automatically;
+permanent rejections require fixing the cause and an explicit `/publish_event` retry.
+Chat cooldowns survive restarts and apply across topics and events. No timer polls an
+idle database: timers are scheduled only for known retries. Infrastructure failures
+get five bounded retries; a later change or restart wakes recovery again.
 
 If an admin manually deletes a signup post, the bot learns about it when a later
 edit receives Telegram's missing-message response. It records the post as deleted,
 retains event/attendance/history data, skips later refreshes and publication, and
 leaves announcements untouched. Permission errors are treated separately. Telegram
-deletion notifications are not assumed. Roster refresh ordering and retries remain
-part of step 8; database attendance is authoritative.
+deletion notifications are not assumed. Roster updates read current database content
+while holding the event lock through a bounded Telegram edit (15 seconds for lookups
+and edit together), so competing attendance/description changes cannot overtake it.
+Network errors retry edits with the latest roster, up to five attempts; permission or
+invalid-message errors park the refresh immediately. `/publication_status` shows this,
+and `/publish_event` re-enables a parked refresh after the cause is fixed. New attendance
+or description changes also request a fresh edit. No old announcement is edited.
+
+
+### Notification settings
+
+Use a configured admin chat/topic. Alerts are off by default; registration-open
+announcements are on. Bind private alert destinations with the `notifications`
+purpose using the existing destination commands, then obtain IDs with `/destinations ORG_ID`.
+
+```text
+/notifications org
+/notifications org {"minimum_reached":{"enabled":true,"destinationIds":[3]},"below_minimum":{"enabled":true,"destinationIds":[3]}}
+/notifications 42 {"below_minimum":{"enabled":false}}
+/notifications 42 {"below_minimum":{}}
+```
+
+These commands show or immediately update notification preferences. Types are
+`announcement`, `minimum_reached`, and `below_minimum`. Each accepts `enabled` and
+`destinationIds`; an empty list selects no destinations. Omitted fields retain their
+values. An empty type object clears that type's settings, restoring inheritance for
+an event or the built-in defaults for an organisation. Event fields override organisation
+fields. Without a selected list, all currently eligible destinations are used.
+Announcements require `announcements`; alerts require `notifications` and explicit
+private designation. Foreign or incorrectly purposed destinations are rejected.
+
+Configure an event before publication by adding `notifications` to its preview:
+
+```text
+/event_preview {"venue":"Test Hall","date":"2026-12-20","notifications":{"announcement":{"enabled":false},"minimum_reached":{"enabled":true,"destinationIds":[3]}}}
+```
+
+The preview displays effective notification settings. `announcementIds`, when supplied,
+sets that event's announcement destination selection. Later selection changes can
+cancel queued announcements, but do not add destinations to an already reviewed post.
+Organisation notification changes invalidate outstanding event previews.
+
+Minimum alerts use the event's saved minimum and count every participant, including
+guests and manual additions. They include the count and names added/removed at the
+crossing. Legacy free-text events have no saved minimum and therefore produce no
+minimum alerts. Attendance, history, pending roster refresh, and alerts commit together.
+Duplicate updates and changes that stay above/below the threshold do not create alerts.
+A later crossing can create a new alert. Disabling a type or removing a selected
+destination cancels its unsent records; re-enabling never replays cancelled/history
+alerts. Already started sends cannot be recalled. Delivery rechecks current bindings,
+privacy and settings. Routine tests use mocked Telegram; live validation still requires
+an approved development token and chats.

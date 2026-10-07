@@ -1,3 +1,4 @@
+import { wakeDeliveries } from '../services/deliveryWake';
 import type { EventScope } from '../services/organisationService';
 import { logger } from '../utils';
 import { getDbClient } from './db';
@@ -63,7 +64,7 @@ export const updateEventDescription = async (
     logger.info(`Updating event description for event ID: ${eventId}`);
 
     const result = await client.query(
-      'UPDATE events SET description = $1 WHERE id = $2 AND organisation_id = $3 RETURNING id',
+      'UPDATE events SET description = $1, roster_dirty=TRUE, roster_retry_at=NULL, roster_attempts=0 WHERE id = $2 AND organisation_id = $3 RETURNING id',
       [description, eventId, organisationId],
     );
 
@@ -71,6 +72,7 @@ export const updateEventDescription = async (
       throw new Error('Event not found in organisation');
     }
 
+    wakeDeliveries();
     logger.info(`Successfully updated event description for event ID: ${eventId}`);
   } catch (err) {
     logger.error(`Error updating event description for event ID: ${eventId}`, err);

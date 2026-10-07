@@ -1,3 +1,4 @@
+import { notificationCommand } from './notifications';
 import { setupDraftCommands, draftCommands, draftHelp } from './drafts';
 import { attendanceHistoryCommand, eventIdCommand } from './admin/history';
 import { Bot, Context } from 'grammy';
@@ -64,6 +65,7 @@ export const setupBotCommands = (bot: Bot<Context>) => {
   bot.use(resolveOrganisation);
   setupOrganisationCommands(bot);
   setupDraftCommands(bot);
+  bot.command('notifications', notificationCommand);
 
   // Basic commands
   bot.command(Commands.Start, startCommand);
@@ -126,6 +128,7 @@ export const setupBotCommands = (bot: Bot<Context>) => {
         ...Object.values(Commands),
         ...organisationCommands,
         ...draftCommands,
+        'notifications',
         'attendance_history',
         'cancellations',
         'event_id',

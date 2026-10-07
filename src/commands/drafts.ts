@@ -21,7 +21,7 @@ export const draftCommands = [
 ];
 
 export const draftHelp =
-  'В назначении admin: /event_settings — настройки и площадки; /event_defaults JSON — настройки; /venue_save JSON — площадка; /event_preview JSON — событие. Изменения сохраняются только кнопкой подтверждения. /publication_status ID — статус; /publish_event ID — повторить только неотправленное.';
+  'В назначении admin: /event_settings — настройки и площадки; /event_defaults JSON — настройки; /venue_save JSON — площадка; /event_preview JSON — событие. Изменения сохраняются только кнопкой подтверждения. /notifications org или ID — настройки уведомлений; /publication_status ID — статус; /publish_event ID — повторить только неотправленное.';
 
 function actor(ctx: BotContext): DraftActor {
   const scope = eventScope(ctx);

@@ -1,5 +1,4 @@
-import { handleRegistrationEditError } from '../../utils/telegramMessage';
-import { escapeHtml } from '../../utils/escapeHtml';
+import { updateAttendeeList } from '../../utils/updateList';
 import { eventScope } from '../../middleware/organisation';
 import { logger } from '../../utils';
 import { EventService } from '../../services';
@@ -55,37 +54,7 @@ export const updateDescriptionCommand = async (ctx: BotContext) => {
   );
 
   if (success) {
-    // Get current message text to preserve attendee list if it exists
-    const currentMessageText = ctx.message?.reply_to_message?.text || '';
-    const attendeeListSeparator = `\n\n${MessageText.AttendeeList}\n`;
-
-    // Check if message has attendee list
-    const hasAttendeeList = currentMessageText.includes(attendeeListSeparator);
-    let updatedMessageText = newDescription;
-
-    if (hasAttendeeList) {
-      // Preserve attendee list
-      const attendeeListPart = currentMessageText.split(attendeeListSeparator)[1];
-
-      updatedMessageText = `${newDescription}${attendeeListSeparator}${attendeeListPart}`;
-    }
-
-    // Preserve keyboard/reply_markup
-    const replyMarkup = ctx.message?.reply_to_message?.reply_markup;
-
-    try {
-      await ctx.api.editMessageText(ctx.chat?.id || 0, messageId, escapeHtml(updatedMessageText), {
-        reply_markup: replyMarkup,
-        parse_mode: 'HTML',
-      });
-    } catch (error) {
-      if (!(await handleRegistrationEditError(ctx, event.id, scope.chatId, messageId, error))) {
-        logger.error('Description saved; Telegram update failed');
-        await ctx.reply('Описание сохранено, но не удалось обновить пост.', {
-          message_thread_id: scope.topicId || undefined,
-        });
-      }
-    }
+    await updateAttendeeList(ctx, event.id, scope.chatId, messageId);
 
     logger.info(`Updated description for event ID: ${event.id}`);
 

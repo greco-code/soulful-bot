@@ -1,3 +1,5 @@
+import { queueAttendanceDeliveries } from './notificationSettings';
+import { wakeDeliveries } from './deliveryWake';
 import { createHash } from 'node:crypto';
 import type { Pool, PoolClient } from 'pg';
 import { positiveId } from './organisationService';
@@ -177,7 +179,7 @@ export class AttendanceService {
       )
       .digest('hex');
 
-    return this.transaction(async (client) => {
+    const changed = await this.transaction(async (client) => {
       const event = await this.lockEvent(client, request, action.kind.startsWith('manual_'));
 
       // Authorisation and source checks also run on replay.
@@ -310,8 +312,29 @@ export class AttendanceService {
         }
       }
 
+      if (status === 'changed') {
+        await queueAttendanceDeliveries(
+          client,
+          request.organisationId,
+          request.eventId,
+          operation.rows[0].id,
+          result.before,
+          result.after,
+          [
+            ...added.map((row) => `Добавлен: ${row.name}`),
+            ...removed.map((row) => `Вышел: ${row.name}`),
+          ],
+        );
+      }
+
       return result;
     });
+
+    if (changed.status === 'changed') {
+      wakeDeliveries();
+    }
+
+    return changed;
   }
 
   async setCapacity(

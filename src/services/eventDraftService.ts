@@ -1,3 +1,11 @@
+import {
+  notificationConfiguration,
+  notificationPolicy,
+  parseNotifications,
+  notificationKinds,
+  type NotificationSettings,
+} from './notificationSettings';
+import { wakeDeliveries } from './deliveryWake';
 import { queuePublications } from './publicationService';
 import { registrationLink } from './publicationValues';
 import { randomUUID } from 'node:crypto';
@@ -31,6 +39,7 @@ type EventPayload = {
   snapshot: EventSnapshot;
   registration: Destination;
   announcements: Destination[];
+  notifications?: NotificationSettings;
 };
 
 type DraftPayload =
@@ -144,7 +153,15 @@ export class EventDraftService {
       } else {
         const data = object(input);
 
-        keys(data, ['venue', 'date', 'endDate', 'registrationId', 'announcementIds', 'settings']);
+        keys(data, [
+          'venue',
+          'date',
+          'endDate',
+          'registrationId',
+          'announcementIds',
+          'settings',
+          'notifications',
+        ]);
         const selector = text(data.venue, 'venue', 100).toLocaleLowerCase('en-CA');
 
         const venues = (
@@ -205,6 +222,25 @@ export class EventDraftService {
           );
         }
 
+        const notificationOverrides = parseNotifications(data.notifications ?? {});
+
+        for (const kind of notificationKinds) {
+          for (const id of notificationOverrides[kind]?.destinationIds ?? []) {
+            if (
+              !destinations.some(
+                (d) =>
+                  d.id === id &&
+                  d.purposes.includes(
+                    kind === 'announcement' ? 'announcements' : 'notifications',
+                  ) &&
+                  (kind === 'announcement' || d.is_private),
+              )
+            ) {
+              throw new DraftInputError('Недопустимое назначение уведомлений.');
+            }
+          }
+        }
+
         let announcements = destinations.filter((d) => d.purposes.includes('announcements'));
 
         if (data.announcementIds !== undefined) {
@@ -218,12 +254,34 @@ export class EventDraftService {
             throw new DraftInputError('Назначение анонса недоступно.');
           }
 
+          notificationOverrides.announcement = {
+            ...notificationOverrides.announcement,
+            destinationIds: ids,
+          };
           announcements = announcements.filter((d) => ids.includes(d.id));
         }
 
+        const notifications = await notificationConfiguration(client, actor.organisationId);
+
+        const announcementPolicy = notificationPolicy(
+          notifications.defaults,
+          notificationOverrides,
+          'announcement',
+        );
+
+        announcements = announcements.filter(
+          (destination) =>
+            announcementPolicy.enabled &&
+            (!announcementPolicy.destinationIds ||
+              announcementPolicy.destinationIds.includes(destination.id)),
+        );
+
         const snapshot = { venue, settings, date, endDate, startsAt, endsAt };
 
-        payload = { kind, event: { snapshot, registration, announcements } };
+        payload = {
+          kind,
+          event: { snapshot, registration, announcements, notifications: notificationOverrides },
+        };
         const body = renderEvent(snapshot);
         const announcementBody = renderAnnouncement(snapshot);
 
@@ -249,7 +307,7 @@ export class EventDraftService {
           );
         }
 
-        preview = `Событие:\n${body}\n\nРегистрация: ${destinationLabel(registration)}\n\nАнонс: ${announcementBody}${settings.announcementLink ? '\n[Ссылка на регистрацию будет добавлена при публикации; доступ к закрытой группе требуется отдельно.]' : ''}\n\nНазначения анонсов:\n${announcements.map(destinationLabel).join('\n') || 'Нет'}`;
+        preview = `Уведомления: ${JSON.stringify(Object.fromEntries(notificationKinds.map((kind) => [kind, notificationPolicy(notifications.defaults, notificationOverrides, kind)])))}\n\nСобытие:\n${body}\n\nРегистрация: ${destinationLabel(registration)}\n\nАнонс: ${announcementBody}${settings.announcementLink ? '\n[Ссылка на регистрацию будет добавлена при публикации; доступ к закрытой группе требуется отдельно.]' : ''}\n\nНазначения анонсов:\n${announcements.map(destinationLabel).join('\n') || 'Нет'}`;
       }
 
       preview +=
@@ -280,7 +338,7 @@ export class EventDraftService {
       throw unavailable();
     }
 
-    return this.authorised(actor, async (client, revision) => {
+    const confirmed = await this.authorised(actor, async (client, revision) => {
       const result = await client.query<DraftRow>(
         `SELECT *, expires_at <= CURRENT_TIMESTAMP AS expired FROM admin_drafts
         WHERE id = $1 AND organisation_id = $2 AND actor_id = $3 AND source_chat_id = $4 AND source_topic_id = $5 FOR UPDATE`,
@@ -352,8 +410,8 @@ export class EventDraftService {
         }
 
         const created = await client.query<{ id: number }>(
-          `INSERT INTO events (organisation_id, chat_id, topic_id, description, max_attendees, snapshot)
-          VALUES ($1,$2,$3,$4,$5,$6) RETURNING id`,
+          `INSERT INTO events (organisation_id, chat_id, topic_id, description, max_attendees, snapshot, notification_settings)
+          VALUES ($1,$2,$3,$4,$5,$6,$7) RETURNING id`,
           [
             actor.organisationId,
             registration.chat_id,
@@ -361,6 +419,7 @@ export class EventDraftService {
             renderEvent(snapshot),
             snapshot.settings.max,
             payload.event,
+            payload.event.notifications ?? {},
           ],
         );
 
@@ -384,5 +443,11 @@ export class EventDraftService {
 
       return { eventId };
     });
+
+    if (confirmed.eventId !== null) {
+      wakeDeliveries();
+    }
+
+    return confirmed;
   }
 }
