@@ -176,10 +176,11 @@ it('applies the baseline once and verifies it without mutating schema on startup
     '007_event_discovery.sql',
     '008_private_administration.sql',
     '009_menu_panel.sql',
+    '010_message_pins.sql',
   ]);
   expect(await applyMigrations(pool)).toEqual([]);
   await expect(assertMigrationsCurrent(pool)).resolves.toBeUndefined();
-  expect((await pool.query('SELECT count(*) FROM schema_migrations')).rows[0].count).toBe('9');
+  expect((await pool.query('SELECT count(*) FROM schema_migrations')).rows[0].count).toBe('10');
 });
 
 it('runs the development CLI without bot credentials and refuses production mode', async () => {
@@ -273,6 +274,7 @@ it('serialises concurrent migration runners', async () => {
     '007_event_discovery.sql',
     '008_private_administration.sql',
     '009_menu_panel.sql',
+    '010_message_pins.sql',
   ]);
 });
 
@@ -348,7 +350,11 @@ it('detects a pending migration before bot startup', async () => {
       join(isolated, '009_menu_panel.sql'),
       await readFile('migrations/009_menu_panel.sql'),
     );
-    await writeFile(join(isolated, '010_next.sql'), 'CREATE TABLE next_step (id INTEGER);');
+    await writeFile(
+      join(isolated, '010_message_pins.sql'),
+      await readFile('migrations/010_message_pins.sql'),
+    );
+    await writeFile(join(isolated, '011_next.sql'), 'CREATE TABLE next_step (id INTEGER);');
     await expect(assertMigrationsCurrent(pool, isolated)).rejects.toThrow('pending');
     expect(
       (await pool.query("SELECT to_regclass('next_step') AS table_name")).rows[0].table_name,
@@ -450,6 +456,14 @@ it('restores a custom-format backup with data, constraints, sequences, and migra
   await pool.query(
     `INSERT INTO event_publications (organisation_id, event_id, destination_id, destination_name, chat_id, topic_id, kind, body, state, message_id) SELECT $1, 1, id, name, chat_id, topic_id, 'registration', 'Backup post', 'sent', 987 FROM destinations WHERE organisation_id=$1 AND chat_id=-1009`,
     [org],
+  );
+
+  await pool.query(`UPDATE organisations SET pin_settings='{"registration":true}' WHERE id=$1`, [
+    org,
+  ]);
+  await pool.query(`UPDATE events SET pin_settings='{"announcement":false}' WHERE id=1`);
+  await pool.query(
+    `UPDATE event_publications SET pin_state='pending',pin_attempts=1,pin_error_code='telegram_429',pin_retry_at='2099-01-01' WHERE kind='registration'`,
   );
 
   await pool.query(
@@ -618,6 +632,7 @@ it('expires step-6 event previews because their confirmation did not authorise p
       '007_event_discovery.sql',
       '008_private_administration.sql',
       '009_menu_panel.sql',
+      '010_message_pins.sql',
     ]);
     expect(
       (await pool.query('SELECT expires_at <= CURRENT_TIMESTAMP AS expired FROM admin_drafts'))

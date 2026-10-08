@@ -1,3 +1,4 @@
+import { PinService, pinKinds, parsePins } from '../services/pinService';
 import { randomUUID } from 'node:crypto';
 import { InlineKeyboard } from 'grammy';
 import type { Bot, Context } from 'grammy';
@@ -26,6 +27,7 @@ import { formLabels, settingLabels, applyFormInput } from './adminFormValues';
 
 import type { NotificationKind } from '../services/notificationSettings';
 
+const pins = new PinService(pool);
 const notifications = new NotificationService(pool);
 
 const notificationLabels = {
@@ -207,6 +209,12 @@ async function field(ctx: BotContext, session: AdminSession, name: string): Prom
     return;
   }
 
+  if (name === 'pins') {
+    await showPins(ctx, session, 'draft');
+
+    return;
+  }
+
   if (name === 'venue' || name === 'registrationId') {
     const config = await eventDrafts.configuration(actor(session));
     const keyboard = new InlineKeyboard();
@@ -347,6 +355,52 @@ async function showNotifications(
     ctx,
     `${eventId === null ? 'Уведомления организации' : 'Уведомления события'}\nПереключатели применяются сразу.`,
     keyboard.text('Меню', button(session, 'home')),
+  );
+}
+
+async function showPins(
+  ctx: BotContext,
+  session: AdminSession,
+  eventId: number | null | 'draft',
+): Promise<void> {
+  if (eventId === 'draft' && session.form?.kind !== 'event') {
+    throw new DraftInputError('Форма события недоступна.');
+  }
+
+  const config = await pins.configure(actor(session), eventId === 'draft' ? null : eventId);
+
+  const overrides =
+    eventId === 'draft' ? parsePins(session.form?.values.pins ?? {}) : config.overrides;
+  const keyboard = new InlineKeyboard();
+
+  for (const kind of pinKinds) {
+    const enabled = overrides[kind] ?? config.defaults[kind] ?? false;
+
+    keyboard
+      .text(
+        `${kind === 'registration' ? 'Регистрация' : 'Анонсы'}: ${enabled ? 'вкл' : 'выкл'}`,
+        button(session, `pin:${eventId ?? 0}:${kind}`),
+      )
+      .row();
+  }
+
+  if (eventId !== null) {
+    keyboard
+      .text('Наследовать настройки организации', button(session, `pinreset:${eventId}`))
+      .row();
+  }
+
+  keyboard.text(
+    'Назад',
+    button(
+      session,
+      eventId === 'draft' ? 'back' : eventId === null ? 'settings' : `pinevent:${eventId}`,
+    ),
+  );
+  await panel(
+    ctx,
+    `Закрепление ${eventId === null ? 'организации' : 'события'}\nБез уведомления участникам. Выключение не открепляет уже закреплённое.`,
+    keyboard,
   );
 }
 
@@ -641,10 +695,58 @@ async function dispatch(
       new InlineKeyboard()
         .text('Параметры событий', button(session, 'defaults'))
         .row()
+        .text('Закрепление', button(session, 'pins:0'))
+        .row()
         .text('Уведомления', button(session, 'notifications:0'))
         .row()
         .text('Меню', button(session, 'home')),
     );
+  } else if (action === 'pins' || action === 'pin' || action === 'pinreset') {
+    const id = value === 'draft' ? 'draft' : Number(value) || null;
+
+    if (action !== 'pins') {
+      const kind = pinKinds.find((kind) => kind === extra);
+
+      if (action === 'pin' && !kind) {
+        throw new DraftInputError('Некорректный тип закрепления.');
+      }
+
+      const config = await pins.configure(actor(session), id === 'draft' ? null : id);
+
+      const overrides =
+        id === 'draft' ? parsePins(session.form?.values.pins ?? {}) : config.overrides;
+
+      const patch =
+        action === 'pinreset'
+          ? { registration: null, announcement: null }
+          : kind
+            ? { [kind]: !(overrides[kind] ?? config.defaults[kind] ?? false) }
+            : {};
+
+      if (id === 'draft') {
+        if (session.form?.kind !== 'event') {
+          throw new DraftInputError('Форма события недоступна.');
+        }
+
+        session = await adminSessions.change(session, {
+          form: {
+            ...session.form,
+            values: {
+              ...session.form.values,
+              pins: action === 'pinreset' ? {} : { ...overrides, ...patch },
+            },
+            draftId: undefined,
+          },
+        });
+        useSession(ctx, session);
+      } else {
+        await pins.configure(actor(session), id, patch);
+      }
+    }
+
+    await showPins(ctx, session, id);
+  } else if (action === 'pinevent') {
+    await showEvent(ctx, Number(value));
   } else if (action === 'defaults') {
     await startForm(ctx, session, 'defaults', {
       ...(await eventDrafts.configuration(actor(session))).defaults,
@@ -948,7 +1050,9 @@ export async function personalEventCallback(ctx: BotContext): Promise<void> {
     session = await adminSessions.change(session, {});
     useSession(ctx, session);
 
-    if (action === 'edit') {
+    if (action === 'pins') {
+      await showPins(ctx, session, Number(id));
+    } else if (action === 'edit') {
       await startForm(ctx, session, 'edit', await eventDrafts.editable(actor(session), Number(id)));
     } else {
       await showNotifications(ctx, session, Number(id));
@@ -984,6 +1088,6 @@ export async function personalText(ctx: BotContext, next: () => Promise<void>): 
 export function setupPersonalAdministration(bot: Bot<Context>): void {
   bot.command(['start', 'menu'], personalMenu);
   bot.callbackQuery(/^ui:/, personalCallback);
-  bot.callbackQuery(/^ev:(edit|notifications):/, personalEventCallback);
+  bot.callbackQuery(/^ev:(edit|notifications|pins):/, personalEventCallback);
   bot.on('message:text', personalText);
 }

@@ -22,6 +22,7 @@ export const eventLabels: Record<string, string> = {
   registrationText: 'Полный текст регистрации',
   ...settingLabels,
   notifications: 'Уведомления события',
+  pins: 'Закрепление постов',
 };
 
 export const venueLabels: Record<string, string> = {
@@ -37,7 +38,7 @@ export function formLabels(form: AdminForm): Record<string, string> {
     return form.kind === 'edit'
       ? Object.fromEntries(
           Object.entries(eventLabels).filter(
-            ([key]) => key !== 'registrationId' && key !== 'notifications',
+            ([key]) => key !== 'registrationId' && key !== 'notifications' && key !== 'pins',
           ),
         )
       : eventLabels;

@@ -395,3 +395,28 @@ it('edits the existing menu on button navigation, acknowledges first and does no
     '',
   );
 });
+
+it('offers separate opt-in pins and keeps draft toggles local until reviewed confirmation', async () => {
+  const { PinService } = await import('../src/services/pinService');
+
+  const configure = jest.spyOn(PinService.prototype, 'configure').mockResolvedValue({
+    defaults: {},
+    overrides: {},
+    effective: { registration: false, announcement: false },
+  });
+  const active = { ...session, form: { kind: 'event' as const, field: null, values: {} } };
+
+  jest.mocked(adminSessions.load).mockResolvedValue(active);
+  const { ctx, telegram } = privateCallback(`ui:${session.token}:pin:draft:registration`);
+
+  await personalCallback(ctx);
+  expect(adminSessions.change).toHaveBeenCalledWith(
+    expect.anything(),
+    expect.objectContaining({
+      form: expect.objectContaining({ values: { pins: { registration: true } } }),
+    }),
+  );
+  expect(configure.mock.calls.every((call) => call.length === 2)).toBe(true);
+  expect(JSON.stringify(telegram.mock.calls)).toContain('Регистрация: вкл');
+  expect(eventDrafts.confirm).not.toHaveBeenCalled();
+});

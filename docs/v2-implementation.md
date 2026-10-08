@@ -24,8 +24,9 @@ Use one focused commit per completed, verified step. Do not automatically push o
 - Checkpoint 8.1 complete: English sanitised diagnostics, central update error handling, application cooldown removal and focused schema assessment; PostgreSQL 17/18 regressions verified.
 - Checkpoint 8.2 complete: scoped event browsing/cards, persistent reply lookup, grouped history, readable destination names and additive migration 007; PostgreSQL 17/18 regressions verified and development bot restarted.
 - Checkpoint 8.3 complete: private organisation selection, persisted button menus/forms, reviewed creation and full structured edits, notification controls and scoped admin selection; PostgreSQL 17/18 regressions verified and development updated.
-- Menu follow-up complete: navigation reuses messages, persists the private panel and refreshes event-card mappings; checkpoint 8.4 remains next.
-- Next: checkpoint 8.4. Steps 1–8 remain complete; pinning and live validation precede AI.
+- Menu follow-up complete: navigation reuses messages, persists the private panel and refreshes event-card mappings.
+- Checkpoint 8.4 implemented and locally verified: opt-in signup/announcement pins, durable recovery and separate status. Interactive live acceptance remains pending before AI.
+- Next implementation: 8.5, then 8.6 and 8.7. Complete the remaining 8.4 live checks before starting AI; steps 1–8 and checkpoints 8.1–8.3 remain complete.
 - Production database location, backups, credentials, and chat mappings have not been verified. Development setup is recorded below.
 
 ## Menu navigation follow-up — complete
@@ -89,9 +90,42 @@ Implemented ten-event browsing with Toronto date/venue search and past view, dat
 
 Implemented `/start` and `/menu` with role-scoped organisation selection, event/venue/settings/admin controls and connection guidance. One actor/private-chat form persists with Back/Cancel, a fixed one-hour expiry, revision/token checks and service-level clearing on organisation changes. Creation uses reviewed publication previews; content edits atomically update snapshot/text/times/capacity, reject stale revisions and insufficient capacity, and preserve old announcements/deleted posts. Notification controls remain immediate without historical replay. New personal sources require matching Telegram actor/chat identities; group sources still require approved bindings. Manual Telegram workflows remain for 8.4.
 
-### 8.4. Opt-in pinning and live validation — pending
+### 8.4. Opt-in pinning and live validation — implemented; live acceptance pending
 
-Implement durable silent signup/announcement pins with permissions and per-org/event settings. Complete remaining and new live development scenarios.
+Migration 010 adds organisation/event pin preferences and publication-level pin outcome,
+attempts, error and retry time; existing migrations are unchanged. Separate registration
+and announcement switches are off by default, with organisation defaults, reviewed
+new-event overrides, existing-event controls, inheritance and `/pins` command fallback.
+Successful send receipts and pin intent commit together. The same worker and Telegram
+cooldowns recover pins, with silent pin requests, current destination/permission checks,
+five transient attempts and explicit retries for failures. Pin failures never resend a
+sent post. Disable cancels pending/failed pins without unpinning or historical replay;
+delivery reports expose the pin outcome separately. No new dependency or queue.
+
+Verified: 185 unit tests; 95 PostgreSQL integration tests on each of versions 17 and 18,
+including permissions/channel rights, recovery, uncertainty, concurrency, cancellation,
+reviewed overrides/inheritance, isolation and populated backup/restore. Lint, types,
+build and diff checks passed. Read-only Telegram checks confirm the development bot
+has pin permission in Players and Announcements. Applied migration 010 only to Neon
+development and restarted the dedicated test bot.
+
+Remaining live acceptance: actual pin/permission-loss/retry flow, missing-message roster
+edits, non-admin account denial, multi-organisation menus/forms, history pagination and
+restart with pending work. These remain the before-AI gate; automated mocks/database
+checks do not substitute for manual Telegram acceptance. No production changes,
+push or deployment.
+
+### 8.5. Readable messages and default copy — pending
+
+Implement the canonical deterministic presentation/template requirements, preserving configured facts and legacy/custom text. Verify preview/publication consistency, optional sections, same-day/overnight dates, escaping and lengths.
+
+### 8.6. Convenient dates and visible venue hours — pending
+
+Venue hours and core future/same-day/DST validation already exist. Add day-month input and clearly displayed resolved values; verify calendar, year rollover, past-time, precedence and confirmation boundaries.
+
+### 8.7. Contextual Back and transitions — pending
+
+Use existing message editing; add contextual returns preserving page/search/form state and compact screen labels. Verify stale callbacks, org isolation and restart. No new menu framework.
 
 ### 9. AI event creation and updates — pending
 

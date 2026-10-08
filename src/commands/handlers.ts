@@ -1,3 +1,4 @@
+import { pinCommand } from './pins';
 import { setupPersonalAdministration } from './personalAdmin';
 import { setupEventDiscovery } from './eventDiscovery';
 import { handleBotError } from '../utils/botErrors';
@@ -63,6 +64,7 @@ export const setupBotCommands = (bot: Bot<Context>) => {
   setupDraftCommands(bot);
   setupEventDiscovery(bot);
   bot.command('notifications', notificationCommand);
+  bot.command('pins', pinCommand);
 
   // Basic commands
 
@@ -126,6 +128,7 @@ export const setupBotCommands = (bot: Bot<Context>) => {
         ...organisationCommands,
         ...draftCommands,
         'notifications',
+        'pins',
         'attendance_history',
         'cancellations',
         'event_id',

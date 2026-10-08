@@ -24,7 +24,7 @@ export const draftCommands = [
 ];
 
 export const draftHelp =
-  'В личном чате: /menu — кнопки и формы. В назначении admin или выбранной организации: /event_edit JSON — изменения с проверкой (eventId и нужные поля); /event_settings — настройки и площадки; /event_defaults JSON — настройки; /venue_save JSON — площадка; /event_preview JSON — событие. Изменения сохраняются только кнопкой подтверждения. /notifications org или ID — настройки уведомлений; /publication_status ID — статус; /publish_event ID — повторить только неотправленное.';
+  'В личном чате: /menu — кнопки и формы. В назначении admin или выбранной организации: /event_edit JSON — изменения с проверкой (eventId и нужные поля); /event_settings — настройки и площадки; /event_defaults JSON — настройки; /venue_save JSON — площадка; /event_preview JSON — событие. Изменения сохраняются только кнопкой подтверждения. /pins org или ID — закрепление; /notifications org или ID — настройки уведомлений; /publication_status ID — статус; /publish_event ID — повторить только неотправленное.';
 
 function actor(ctx: BotContext): DraftActor {
   if (ctx.adminActor) {

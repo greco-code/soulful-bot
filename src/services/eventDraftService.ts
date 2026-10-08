@@ -1,3 +1,5 @@
+import { parsePins, pinConfiguration, pinKinds } from './pinService';
+import type { PinSettings } from './pinService';
 import { requireAdminSource } from './adminAccess';
 import {
   notificationConfiguration,
@@ -42,6 +44,7 @@ export type EventPayload = {
   registration: Destination;
   announcements: Destination[];
   notifications?: NotificationSettings;
+  pins?: PinSettings;
   registrationText?: string;
 };
 
@@ -246,6 +249,7 @@ export class EventDraftService {
           'announcementIds',
           'settings',
           'notifications',
+          'pins',
           'eventId',
           'revision',
           'registrationText',
@@ -340,6 +344,19 @@ export class EventDraftService {
           );
         }
 
+        if (kind === 'edit' && data.pins !== undefined) {
+          throw new DraftInputError('Закрепление изменяйте отдельными переключателями.');
+        }
+
+        const pins: PinSettings = {};
+        const pinInput = parsePins(data.pins ?? {});
+
+        for (const pinKind of pinKinds) {
+          if (typeof pinInput[pinKind] === 'boolean') {
+            pins[pinKind] = pinInput[pinKind];
+          }
+        }
+
         if (kind === 'edit' && data.notifications !== undefined) {
           throw new DraftInputError('Уведомления изменяйте отдельными переключателями.');
         }
@@ -417,10 +434,18 @@ export class EventDraftService {
             registration,
             announcements,
             notifications: notificationOverrides,
+            pins,
             registrationText,
           },
         };
         const body = registrationText ?? renderEvent(snapshot);
+
+        const pinDefaults = await pinConfiguration(
+          client,
+          actor.organisationId,
+          targetEventId ?? undefined,
+        );
+        const effectivePins = { ...pinDefaults.effective, ...pins };
 
         if (targetEventId !== null) {
           const count = (
@@ -481,7 +506,7 @@ export class EventDraftService {
           .join('\n');
         const details = `${venue.name}, ${date} ${settings.startTime} — ${endDate} ${settings.endTime} (Toronto)\nАдрес: ${venue.address}\nПаркинг: ${venue.parking}\nКонтакт: ${venue.contact}\nСтоимость: ${settings.price} ${settings.currency}\nОплата: ${settings.payment}\nМинимум: ${settings.min}; максимум: ${settings.max}`;
 
-        preview = `${kind === 'edit' ? 'Изменения регистрации' : 'Новое событие'}\n${details}\n\n${notificationSummary}\n\nТекст регистрации:\n${body}\n\nРегистрация: ${destinationLabel(registration)}${kind === 'event' ? `\n\nАнонс: ${announcementBody}${settings.announcementLink ? '\n[Ссылка на регистрацию будет добавлена при публикации; доступ к закрытой группе требуется отдельно.]' : ''}\n\nНазначения анонсов:\n${announcements.map(destinationLabel).join('\n') || 'Нет'}` : ''}`;
+        preview = `${kind === 'edit' ? 'Изменения регистрации' : 'Новое событие'}\n${details}\n\nЗакрепление регистрации: ${effectivePins.registration ? 'вкл' : 'выкл'}; анонсов: ${effectivePins.announcement ? 'вкл' : 'выкл'}\n\n${notificationSummary}\n\nТекст регистрации:\n${body}\n\nРегистрация: ${destinationLabel(registration)}${kind === 'event' ? `\n\nАнонс: ${announcementBody}${settings.announcementLink ? '\n[Ссылка на регистрацию будет добавлена при публикации; доступ к закрытой группе требуется отдельно.]' : ''}\n\nНазначения анонсов:\n${announcements.map(destinationLabel).join('\n') || 'Нет'}` : ''}`;
       }
 
       preview +=
@@ -650,8 +675,8 @@ export class EventDraftService {
           eventId = draft.target_event_id;
         } else {
           const created = await client.query<{ id: number }>(
-            `INSERT INTO events (organisation_id, chat_id, topic_id, description, max_attendees, snapshot, notification_settings, starts_at, ends_at)
-          VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9) RETURNING id`,
+            `INSERT INTO events (organisation_id, chat_id, topic_id, description, max_attendees, snapshot, notification_settings, starts_at, ends_at, pin_settings)
+          VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10) RETURNING id`,
             [
               actor.organisationId,
               registration.chat_id,
@@ -662,6 +687,7 @@ export class EventDraftService {
               payload.event.notifications ?? {},
               snapshot.startsAt,
               snapshot.endsAt,
+              payload.event.pins ?? {},
             ],
           );
 

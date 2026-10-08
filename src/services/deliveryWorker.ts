@@ -1,3 +1,5 @@
+import { PinService, hasPinApi } from './pinService';
+import type { PinApi } from './pinService';
 import type { Api } from 'grammy';
 import type { Pool } from 'pg';
 import { PublicationService } from './publicationService';
@@ -19,7 +21,8 @@ export class DeliveryWorker {
 
   constructor(
     private readonly pool: Pool,
-    private readonly api: Pick<Api, 'sendMessage' | 'editMessageText' | 'getChatMember'>,
+    private readonly api: Pick<Api, 'sendMessage' | 'editMessageText' | 'getChatMember'> &
+      Partial<PinApi>,
   ) {
     this.publications = new PublicationService(pool);
   }
@@ -80,6 +83,13 @@ export class DeliveryWorker {
         }
       }
 
+      const pins = new PinService(this.pool);
+
+      if (hasPinApi(this.api)) {
+        await pins.recover(this.api);
+      }
+
+      const pinRetry = hasPinApi(this.api) ? await pins.nextRetry() : null;
       const publicationRetry = await this.publications.nextRetry();
 
       const rosterRetry = (
@@ -90,7 +100,10 @@ export class DeliveryWorker {
       ).rows[0].retry_at;
 
       this.failures = 0;
-      const dates = [publicationRetry, rosterRetry].filter((date): date is Date => date !== null);
+
+      const dates = [publicationRetry, rosterRetry, pinRetry].filter(
+        (date): date is Date => date !== null,
+      );
 
       if (dates.length && !this.stopped) {
         const delay = Math.max(100, Math.min(...dates.map((date) => date.getTime())) - Date.now());

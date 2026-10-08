@@ -1,3 +1,4 @@
+import { PinService } from '../../src/services/pinService';
 import { DeliveryWorker } from '../../src/services/deliveryWorker';
 
 jest.mock('../../src/utils/logger', () => ({
@@ -853,4 +854,262 @@ it('reports parked roster failures and allows an authorised explicit retry', asy
   await service.publish(actor, eventId, api);
   expect((await service.status(actor, eventId)).roster).toBe('pending');
   expect(sendMessage).not.toHaveBeenCalled();
+});
+
+// Pinning is independent of message delivery and is safe to recover after restart.
+const pins = new PinService(pool);
+
+const pinApi: import('../../src/services/pinService').PinApi = {
+  getMe: jest.fn(),
+  getChat: jest.fn(),
+  getChatMember: jest.fn(),
+  pinChatMessage: jest.fn(),
+};
+
+function resetPins() {
+  jest.mocked(pinApi.getMe).mockReset().mockResolvedValue({
+    id: 999,
+    is_bot: true,
+    first_name: 'Test',
+    username: 'test_bot',
+    can_join_groups: true,
+    can_read_all_group_messages: true,
+    supports_inline_queries: false,
+    can_connect_to_business: false,
+    has_main_web_app: false,
+  });
+  jest.mocked(pinApi.getChat).mockReset().mockResolvedValue({
+    id: -1001,
+    type: 'supergroup',
+    title: 'Test',
+    accent_color_id: 0,
+    max_reaction_count: 0,
+  });
+  jest
+    .mocked(pinApi.getChatMember)
+    .mockReset()
+    .mockResolvedValue({
+      status: 'creator',
+      is_anonymous: false,
+      user: { id: 999, is_bot: true, first_name: 'Test' },
+    });
+  jest.mocked(pinApi.pinChatMessage).mockReset().mockResolvedValue(true);
+}
+
+it('leaves pinning off by default and applies reviewed per-event overrides independently', async () => {
+  resetPins();
+  const first = await prepare();
+
+  await service.publish(actor, first.eventId, { ...api, ...pinApi });
+  expect(pinApi.pinChatMessage).not.toHaveBeenCalled();
+  await pins.configure(actor, null, { registration: true, announcement: true });
+  const second = await prepare({ pins: { registration: false } });
+
+  expect(second.preview.text).toContain('Закрепление регистрации: выкл; анонсов: вкл');
+  await service.publish(actor, second.eventId, { ...api, ...pinApi });
+  expect(pinApi.pinChatMessage).toHaveBeenCalledTimes(2);
+  expect(
+    (await service.status(actor, second.eventId)).destinations.map((d) => d.pin_state),
+  ).toEqual([null, 'pinned', 'pinned']);
+});
+
+it('persists pin intent with the successful send and recovers silently without another send', async () => {
+  resetPins();
+  await pins.configure(actor, null, { registration: true });
+  const { eventId } = await prepare();
+
+  await service.publish(actor, eventId, api);
+  expect((await service.status(actor, eventId)).destinations[0].pin_state).toBe('pending');
+  await new PinService(pool).recover(pinApi);
+  await pins.recover(pinApi);
+  expect(sendMessage).toHaveBeenCalledTimes(3);
+  expect(pinApi.pinChatMessage).toHaveBeenCalledTimes(1);
+  expect(pinApi.pinChatMessage).toHaveBeenCalledWith(
+    '-1001',
+    71,
+    { disable_notification: true },
+    expect.anything(),
+  );
+});
+
+it('reports missing pin permission separately and explicit retry pins without resending the post', async () => {
+  resetPins();
+  jest
+    .mocked(pinApi.getChatMember)
+    .mockResolvedValue({ status: 'member', user: { id: 999, is_bot: true, first_name: 'Test' } });
+  await pins.configure(actor, null, { registration: true });
+  const { eventId } = await prepare();
+
+  const failed = await service.publish(actor, eventId, { ...api, ...pinApi });
+
+  expect(failed.destinations[0]).toMatchObject({
+    state: 'sent',
+    pin_state: 'failed',
+    pin_error_code: 'pin_permission_missing',
+  });
+  expect(pinApi.pinChatMessage).not.toHaveBeenCalled();
+  resetPins();
+  await service.publish(actor, eventId, { ...api, ...pinApi });
+  expect(sendMessage).toHaveBeenCalledTimes(3);
+  expect(pinApi.pinChatMessage).toHaveBeenCalledTimes(1);
+});
+
+it('cancels pending pins on disable, never unpins and does not replay cancelled pins when enabled', async () => {
+  resetPins();
+  await pins.configure(actor, null, { registration: true });
+  const { eventId } = await prepare();
+
+  await service.publish(actor, eventId, api);
+  await pins.configure(actor, null, { registration: false });
+  expect((await service.status(actor, eventId)).destinations[0].pin_state).toBe('cancelled');
+  await pins.configure(actor, eventId, { registration: true });
+  await service.publish(actor, eventId, { ...api, ...pinApi });
+  expect(pinApi.pinChatMessage).not.toHaveBeenCalled();
+  expect(sendMessage).toHaveBeenCalledTimes(3);
+});
+
+it('retries transient pin errors within a bound and honours durable Telegram chat cooldowns', async () => {
+  resetPins();
+  await pins.configure(actor, null, { registration: true });
+  const { eventId } = await prepare();
+
+  await service.publish(actor, eventId, api);
+  jest.mocked(pinApi.pinChatMessage).mockRejectedValueOnce(error(429, 60));
+  await pins.recover(pinApi);
+  expect((await service.status(actor, eventId)).destinations[0]).toMatchObject({
+    state: 'sent',
+    pin_state: 'pending',
+    pin_error_code: 'telegram_429',
+  });
+  expect((await pins.nextRetry())!.getTime()).toBeGreaterThan(Date.now());
+  await pins.recover(pinApi);
+  expect(pinApi.pinChatMessage).toHaveBeenCalledTimes(1);
+  await pool.query('DELETE FROM telegram_chat_limits');
+  await pool.query('UPDATE event_publications SET pin_retry_at=NULL');
+  jest.mocked(pinApi.pinChatMessage).mockRejectedValue(new Error('Timeout'));
+
+  for (let i = 0; i < 4; i++) {
+    await pins.recover(pinApi);
+    await pool.query('UPDATE event_publications SET pin_retry_at=NULL');
+  }
+
+  expect((await service.status(actor, eventId)).destinations[0].pin_state).toBe('failed');
+  await pins.recover(pinApi);
+  expect(pinApi.pinChatMessage).toHaveBeenCalledTimes(5);
+  expect(sendMessage).toHaveBeenCalledTimes(3);
+});
+
+it('rechecks destination and deleted-post state before pinning and enforces configuration isolation', async () => {
+  resetPins();
+  await expect(
+    pins.configure({ ...actor, actorId: 20 }, null, { registration: true }),
+  ).rejects.toThrow();
+  await expect(pins.configure(actor, 999, { registration: true })).rejects.toThrow();
+  await expect(pins.configure(actor, null, { registration: 'yes' })).rejects.toThrow();
+  await pins.configure(actor, null, { registration: true, announcement: true });
+  const { eventId } = await prepare();
+
+  await service.publish(actor, eventId, api);
+  await pool.query('UPDATE events SET registration_deleted=TRUE WHERE id=$1', [eventId]);
+  await pool.query("UPDATE destinations SET purposes=ARRAY['admin'] WHERE chat_id=-1003");
+  await pins.recover(pinApi);
+  expect((await service.status(actor, eventId)).destinations.map((d) => d.pin_state)).toEqual([
+    'cancelled',
+    'pinned',
+    'failed',
+  ]);
+  expect(pinApi.pinChatMessage).toHaveBeenCalledTimes(1);
+  expect(sendMessage).toHaveBeenCalledTimes(3);
+});
+
+it('recovers pin intents in the existing worker at startup without resending any publication', async () => {
+  resetPins();
+  await pins.configure(actor, null, { registration: true });
+  const { eventId } = await prepare();
+
+  await service.publish(actor, eventId, api);
+  const worker = new DeliveryWorker(pool, { ...api, ...pinApi, editMessageText: jest.fn() });
+
+  worker.wake();
+
+  try {
+    for (let i = 0; i < 100; i++) {
+      if ((await service.status(actor, eventId)).destinations[0].pin_state === 'pinned') {
+        break;
+      }
+
+      await new Promise((resolve) => setTimeout(resolve, 10));
+    }
+
+    expect((await service.status(actor, eventId)).destinations[0].pin_state).toBe('pinned');
+    expect(sendMessage).toHaveBeenCalledTimes(3);
+    expect(pinApi.pinChatMessage).toHaveBeenCalledTimes(1);
+  } finally {
+    await worker.stop();
+  }
+});
+
+it('serialises concurrent pins and can repeat a silent pin after persistence failure without duplicating messages', async () => {
+  resetPins();
+  await pins.configure(actor, null, { registration: true });
+  const { eventId } = await prepare();
+
+  await service.publish(actor, eventId, api);
+  await Promise.all([pins.recover(pinApi), new PinService(pool).recover(pinApi)]);
+  expect(pinApi.pinChatMessage).toHaveBeenCalledTimes(1);
+  await pool.query("UPDATE event_publications SET pin_state='pending' WHERE kind='registration'");
+  await pool.query(
+    `CREATE FUNCTION reject_pin() RETURNS trigger AS $$ BEGIN IF NEW.pin_state='pinned' THEN RAISE EXCEPTION 'Injected pin persistence failure'; END IF; RETURN NEW; END; $$ LANGUAGE plpgsql`,
+  );
+  await pool.query(
+    'CREATE TRIGGER reject_pin BEFORE UPDATE ON event_publications FOR EACH ROW EXECUTE FUNCTION reject_pin()',
+  );
+  await expect(pins.recover(pinApi)).rejects.toThrow('Injected pin persistence failure');
+  expect((await service.status(actor, eventId)).destinations[0].pin_state).toBe('pending');
+  await pool.query('DROP TRIGGER reject_pin ON event_publications');
+  await pins.recover(pinApi);
+  expect((await service.status(actor, eventId)).destinations[0].pin_state).toBe('pinned');
+  expect(sendMessage).toHaveBeenCalledTimes(3);
+});
+
+it('uses channel edit rights rather than group pin rights and preserves event inheritance', async () => {
+  resetPins();
+  jest.mocked(pinApi.getChat).mockResolvedValue({
+    id: -1001,
+    type: 'channel',
+    title: 'Test',
+    accent_color_id: 0,
+    max_reaction_count: 0,
+  });
+  jest.mocked(pinApi.getChatMember).mockResolvedValue({
+    status: 'administrator',
+    can_be_edited: false,
+    user: { id: 999, is_bot: true, first_name: 'Test' },
+    is_anonymous: false,
+    can_manage_chat: true,
+    can_delete_messages: false,
+    can_manage_video_chats: false,
+    can_restrict_members: false,
+    can_promote_members: false,
+    can_change_info: false,
+    can_invite_users: false,
+    can_post_stories: false,
+    can_edit_stories: false,
+    can_delete_stories: false,
+    can_edit_messages: true,
+    can_pin_messages: false,
+  });
+  await pins.configure(actor, null, { announcement: true });
+  const { eventId } = await prepare({ pins: { announcement: false } });
+
+  expect((await pins.configure(actor, eventId)).effective.announcement).toBe(false);
+  await pins.configure(actor, eventId, { announcement: null });
+  expect((await pins.configure(actor, eventId)).effective.announcement).toBe(true);
+  await service.publish(actor, eventId, { ...api, ...pinApi });
+  expect(pinApi.pinChatMessage).toHaveBeenCalledTimes(2);
+  expect(
+    (await service.status(actor, eventId)).destinations.every(
+      (d) => !d.pin_state || d.pin_state === 'pinned',
+    ),
+  ).toBe(true);
 });

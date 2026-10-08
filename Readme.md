@@ -773,3 +773,34 @@ migrations remain unchanged. Private source checks require the Telegram private 
 and the actor's matching chat/user identity. Known-user selection stays scoped to the
 organisation; usernames are never resolved through arbitrary lookups. Pinning remains
 checkpoint 8.4.
+
+
+### Opt-in message pinning (checkpoint 8.4)
+
+In personal `/menu`, Settings → Закрепление controls organisation defaults. New-event
+forms have separate signup/announcement pin switches shown in the reviewed preview;
+event cards also expose their overrides. Both types are off by default. Group admin
+commands are `/pins org` or `/pins EVENT_ID`, with an optional patch such as
+`{"registration":true,"announcement":false}`. A value of `null` restores inheritance.
+
+Pinning uses `disable_notification: true` after the successful post is persisted.
+The bot needs `can_pin_messages` in groups or `can_edit_messages` in channels.
+The existing delivery worker recovers committed pins on startup and honours Telegram
+cooldowns. A failed pin leaves its publication sent: delivery details show the pin
+outcome separately, and `/publish_event EVENT_ID` retries failed pins after the cause
+is fixed, without resending successful posts. Transient pin failures have five attempts;
+repeating a silent pin after an uncertain response never republishes the message.
+
+Disabling cancels pending/failed pins and does not unpin existing messages. Enabling
+applies to subsequent sends; it does not backfill old/cancelled pins. To customise a
+new event before sending, use its form switches or `pins` in `/event_preview` JSON.
+
+Development checks still to perform interactively: enable signup/announcement pins
+for a synthetic new event and confirm both destinations; test denied pin permission
+and retry; delete a signup post and trigger a roster edit; test a non-admin account,
+multi-organisation navigation, history pagination and restart with pending work.
+
+Research follow-ups are checkpoints 8.5–8.7 in the canonical roadmap. They follow
+[Telegram inline-keyboard guidance](https://core.telegram.org/bots/features#inline-keyboards)
+and [grammY menu guidance](https://grammy.dev/plugins/menu), using the existing menu
+implementation. Formatting stays deterministic; AI can propose reviewed wording later.

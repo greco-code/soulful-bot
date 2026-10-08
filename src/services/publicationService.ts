@@ -1,3 +1,5 @@
+import { PinService, queuePin, hasPinApi } from './pinService';
+import type { PinApi } from './pinService';
 import { personalSource, requireAdminSource } from './adminAccess';
 import { logger } from '../utils/logger';
 import { notificationConfiguration, notificationPolicy } from './notificationSettings';
@@ -24,6 +26,8 @@ export interface Publication {
   message_id: string | null;
   error_code: string | null;
   retry_at: Date | null;
+  pin_state?: 'pending' | 'pinned' | 'failed' | 'cancelled' | null;
+  pin_error_code?: string | null;
 }
 
 interface PublicationEvent {
@@ -366,12 +370,16 @@ export class PublicationService {
   async publish(
     actor: DraftActor,
     eventId: number,
-    api: Pick<Api, 'sendMessage'>,
+    api: Pick<Api, 'sendMessage'> & Partial<PinApi>,
   ): Promise<PublicationStatus> {
     try {
       await this.authorised(actor, eventId, async (client) => {
         await client.query(
           'UPDATE events SET roster_attempts=0 WHERE id=$1 AND organisation_id=$2 AND roster_dirty AND NOT registration_deleted',
+          [eventId, actor.organisationId],
+        );
+        await client.query(
+          "UPDATE event_publications SET pin_state='pending',pin_error_code=NULL,pin_attempts=0,pin_retry_at=NULL WHERE event_id=$1 AND organisation_id=$2 AND pin_state='failed'",
           [eventId, actor.organisationId],
         );
       });
@@ -385,8 +393,12 @@ export class PublicationService {
   private async deliver(
     actor: DraftActor | { organisationId: number },
     eventId: number,
-    api: Pick<Api, 'sendMessage'>,
+    api: Pick<Api, 'sendMessage'> & Partial<PinApi>,
   ): Promise<PublicationStatus> {
+    if (hasPinApi(api)) {
+      await new PinService(this.pool).recover(api, eventId);
+    }
+
     const status = await this.readStatus(actor, eventId);
 
     for (const destination of status.destinations) {
@@ -449,6 +461,13 @@ export class PublicationService {
 
       try {
         await client.query('BEGIN');
+        await client.query('SELECT id FROM organisations WHERE id=$1 FOR SHARE', [
+          actor.organisationId,
+        ]);
+        await client.query('SELECT id FROM events WHERE id=$1 AND organisation_id=$2 FOR UPDATE', [
+          eventId,
+          actor.organisationId,
+        ]);
 
         if (publication.kind === 'registration') {
           await client.query('UPDATE events SET message_id=$1 WHERE id=$2 AND organisation_id=$3', [
@@ -462,6 +481,7 @@ export class PublicationService {
           "UPDATE event_publications SET state='sent', message_id=$2, updated_at=CURRENT_TIMESTAMP WHERE id=$1 AND state='sending'",
           [publication.id, messageId],
         );
+        await queuePin(client, actor.organisationId, eventId, publication.id);
         await client.query('COMMIT');
       } catch (error) {
         await client.query('ROLLBACK');
@@ -469,13 +489,17 @@ export class PublicationService {
       } finally {
         client.release();
       }
+
+      if (hasPinApi(api)) {
+        await new PinService(this.pool).recover(api, eventId);
+      }
     }
 
     return this.readStatus(actor, eventId);
   }
 
   // Recovery acts on already committed intents, with current organisation/destination checks.
-  async recover(api: Pick<Api, 'sendMessage'>): Promise<void> {
+  async recover(api: Pick<Api, 'sendMessage'> & Partial<PinApi>): Promise<void> {
     const pending = await this.pool.query<{ event_id: number; organisation_id: number }>(`
       SELECT DISTINCT p.event_id,p.organisation_id FROM event_publications p JOIN events e ON e.id=p.event_id
       LEFT JOIN telegram_chat_limits l ON l.chat_id=p.chat_id

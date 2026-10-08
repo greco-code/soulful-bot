@@ -76,6 +76,14 @@ export function publicationReport(
         ? 'Список участников ожидает обновления.'
         : '',
     `Доставка: ${status.destinations.filter((d) => d.state === 'sent').length}/${status.destinations.length} отправлено.`,
+    ...status.destinations
+      .filter(
+        (d) => d.pin_state && (details || d.pin_state === 'failed' || d.pin_state === 'pending'),
+      )
+      .map(
+        (d) =>
+          `Закрепление — ${d.destination_name}: ${d.pin_state === 'pinned' ? 'закреплено' : d.pin_state === 'pending' ? 'ожидает' : d.pin_state === 'cancelled' ? 'отменено настройками' : `не выполнено; после исправления /publish_event ${status.eventId}`}${d.pin_error_code ? ` [${d.pin_error_code}]` : ''}`,
+      ),
     ...(details ? status.destinations : status.destinations.filter((d) => d.state !== 'sent')).map(
       (destination) =>
         `${destination.kind === 'registration' ? 'Регистрация' : destination.kind === 'announcement' ? 'Анонс' : 'Уведомление'} — ${destination.destination_name}: ${labels[destination.state]}${destination.retry_at && destination.retry_at.getTime() > Date.now() ? `; повтор после ${destination.retry_at.toLocaleString('ru-RU', { timeZone: 'America/Toronto' })} (Toronto)` : ''}${destination.error_code ? ` [${destination.error_code}]` : ''}`,

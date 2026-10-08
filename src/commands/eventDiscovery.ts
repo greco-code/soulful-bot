@@ -90,7 +90,9 @@ export async function showEvent(ctx: BotContext, id: number): Promise<void> {
     keyboard
       .row()
       .text('Изменить событие', `ev:edit:${id}`)
-      .text('Уведомления', `ev:notifications:${id}`);
+      .text('Уведомления', `ev:notifications:${id}`)
+      .row()
+      .text('Закрепление', `ev:pins:${id}`);
   }
 
   await send(
