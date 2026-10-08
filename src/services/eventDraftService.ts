@@ -1,3 +1,4 @@
+import { settingsSummary, venueSummary, formattedEvent } from './eventPresentation';
 import { parsePins, pinConfiguration, pinKinds } from './pinService';
 import type { PinSettings } from './pinService';
 import { requireAdminSource } from './adminAccess';
@@ -193,7 +194,7 @@ export class EventDraftService {
         [actor.organisationId],
       );
 
-      return JSON.stringify({ defaults, venues: venues.rows }, null, 2);
+      return `Настройки организации:\n${settingsSummary(defaults)}\n\nПлощадки:\n${venues.rows.map(venueSummary).join('\n\n') || 'Площадок нет.'}`;
     });
   }
 
@@ -212,12 +213,12 @@ export class EventDraftService {
         const settings = parseSettings(input);
 
         payload = { kind, settings: parseSettings({ ...defaults, ...settings }) };
-        preview = `Новые настройки организации (полностью):\n${JSON.stringify(payload.settings, null, 2)}`;
+        preview = `Новые настройки организации (полностью):\n${settingsSummary(payload.settings)}`;
       } else if (kind === 'venue') {
         const venue = parseVenue(input);
 
         payload = { kind, venue };
-        preview = `Сохранить/заменить площадку:\n${JSON.stringify(venue, null, 2)}`;
+        preview = `Сохранить/заменить площадку:\n${venueSummary(venue)}`;
       } else {
         const data = object(input);
         let existing: EventPayload | null = null;
@@ -417,7 +418,15 @@ export class EventDraftService {
               announcementPolicy.destinationIds.includes(destination.id)),
         );
 
-        const snapshot = { venue, settings, date, endDate, startsAt, endsAt };
+        const snapshot: EventSnapshot = {
+          presentationVersion: 2,
+          venue,
+          settings,
+          date,
+          endDate,
+          startsAt,
+          endsAt,
+        };
 
         const registrationText =
           data.registrationText === undefined
@@ -504,9 +513,12 @@ export class EventDraftService {
             return `${labels[kind]}: ${policy.enabled ? 'вкл' : 'выкл'}; ${targets.map(destinationLabel).join(', ') || 'назначений нет'}`;
           })
           .join('\n');
-        const details = `${venue.name}, ${date} ${settings.startTime} — ${endDate} ${settings.endTime} (Toronto)\nАдрес: ${venue.address}\nПаркинг: ${venue.parking}\nКонтакт: ${venue.contact}\nСтоимость: ${settings.price} ${settings.currency}\nОплата: ${settings.payment}\nМинимум: ${settings.min}; максимум: ${settings.max}`;
 
-        preview = `${kind === 'edit' ? 'Изменения регистрации' : 'Новое событие'}\n${details}\n\nЗакрепление регистрации: ${effectivePins.registration ? 'вкл' : 'выкл'}; анонсов: ${effectivePins.announcement ? 'вкл' : 'выкл'}\n\n${notificationSummary}\n\nТекст регистрации:\n${body}\n\nРегистрация: ${destinationLabel(registration)}${kind === 'event' ? `\n\nАнонс: ${announcementBody}${settings.announcementLink ? '\n[Ссылка на регистрацию будет добавлена при публикации; доступ к закрытой группе требуется отдельно.]' : ''}\n\nНазначения анонсов:\n${announcements.map(destinationLabel).join('\n') || 'Нет'}` : ''}`;
+        const customDetails = registrationText
+          ? `\n\nПараметры события:\n${formattedEvent({ ...snapshot, settings: { ...settings, template: '' } })}`
+          : '';
+
+        preview = `${kind === 'edit' ? 'Изменения регистрации' : 'Новое событие'}${customDetails}\n\nТекст регистрации:\n${body}\n\nЗакрепление регистрации: ${effectivePins.registration ? 'вкл' : 'выкл'}; анонсов: ${effectivePins.announcement ? 'вкл' : 'выкл'}\n\n${notificationSummary}\n\nРегистрация: ${destinationLabel(registration)}${kind === 'event' ? `\n\nАнонс:\n${announcementBody}${settings.announcementLink ? '\n[Ссылка на регистрацию будет добавлена при публикации; доступ к закрытой группе требуется отдельно.]' : ''}\n\nНазначения анонсов:\n${announcements.map(destinationLabel).join('\n') || 'Нет'}` : ''}`;
       }
 
       preview +=

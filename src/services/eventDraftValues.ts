@@ -1,3 +1,10 @@
+import {
+  defaultEventTemplate,
+  defaultAnnouncementTemplate,
+  formattedEvent,
+  friendlyDate,
+} from './eventPresentation';
+
 export class DraftInputError extends Error {}
 
 export interface Settings {
@@ -23,6 +30,8 @@ export interface Venue {
 }
 
 export interface EventSnapshot {
+  // Unversioned snapshots keep their already-reviewed legacy presentation.
+  presentationVersion?: 2;
   venue: Venue;
   settings: Settings;
   date: string;
@@ -202,9 +211,8 @@ export function resolveSettings(
     payment,
     min,
     max,
-    template: template ?? '',
-    announcementTemplate:
-      merged.announcementTemplate ?? 'Регистрация открыта на {{date}}! {{venue}}',
+    template: template ?? defaultEventTemplate,
+    announcementTemplate: merged.announcementTemplate ?? defaultAnnouncementTemplate,
     announcementLink: merged.announcementLink ?? true,
   };
 }
@@ -272,6 +280,10 @@ export function torontoInstant(date: string, time: string): string {
 }
 
 export function renderEvent(snapshot: EventSnapshot): string {
+  if (snapshot.presentationVersion === 2) {
+    return formattedEvent(snapshot);
+  }
+
   const { venue, settings, date, endDate } = snapshot;
 
   const intro = settings.template.replace(/\{\{(venue|date)\}\}/g, (_, field: string) =>
@@ -296,7 +308,11 @@ export function renderEvent(snapshot: EventSnapshot): string {
 export function renderAnnouncement(snapshot: EventSnapshot): string {
   const values = {
     venue: snapshot.venue.name,
-    date: snapshot.date,
+    date:
+      snapshot.presentationVersion === 2 &&
+      snapshot.settings.announcementTemplate === defaultAnnouncementTemplate
+        ? friendlyDate(snapshot.date)
+        : snapshot.date,
     startTime: snapshot.settings.startTime,
   };
 

@@ -26,7 +26,8 @@ Use one focused commit per completed, verified step. Do not automatically push o
 - Checkpoint 8.3 complete: private organisation selection, persisted button menus/forms, reviewed creation and full structured edits, notification controls and scoped admin selection; PostgreSQL 17/18 regressions verified and development updated.
 - Menu follow-up complete: navigation reuses messages, persists the private panel and refreshes event-card mappings.
 - Checkpoint 8.4 implemented and locally verified: opt-in signup/announcement pins, durable recovery and separate status. Interactive live acceptance remains pending before AI.
-- Next implementation: 8.5, then 8.6 and 8.7. Complete the remaining 8.4 live checks before starting AI; steps 1–8 and checkpoints 8.1–8.3 remain complete.
+- Checkpoint 8.5 complete: deterministic readable messages, neutral default copy and labelled previews; legacy reviewed drafts/custom text preserved.
+- Next implementation: 8.6, then 8.7. Complete the remaining 8.4 live checks before starting AI; steps 1–8 and checkpoints 8.1–8.3 remain complete.
 - Production database location, backups, credentials, and chat mappings have not been verified. Development setup is recorded below.
 
 ## Menu navigation follow-up — complete
@@ -115,9 +116,25 @@ restart with pending work. These remain the before-AI gate; automated mocks/data
 checks do not substitute for manual Telegram acceptance. No production changes,
 push or deployment.
 
-### 8.5. Readable messages and default copy — pending
+### 8.5. Readable messages and default copy — complete
 
-Implement the canonical deterministic presentation/template requirements, preserving configured facts and legacy/custom text. Verify preview/publication consistency, optional sections, same-day/overnight dates, escaping and lengths.
+New snapshots use presentation version 2: Russian friendly dates, Toronto hours,
+emoji labels, neutral default introduction/announcement copy and spaced sections.
+Empty parking/contact is omitted; configured facts and custom text/placeholders are
+preserved. Defaults/venue previews and `/event_settings` now use readable labels.
+Generated signup text appears once in preview; custom signup text retains a separate
+review of structured event parameters. The roster and historical announcements remain
+unchanged. Unversioned snapshots/drafts retain their reviewed legacy output, so old
+text is not misclassified as a manual override. No migration or dependency added.
+
+Verification: 191 unit tests across 20 suites; 98 PostgreSQL integration tests on each
+of versions 17 and 18; lint, types, build and diff checks passed. Covered same-day and
+overnight/year-boundary layouts, optional sections, neutral defaults, literal user
+text, legacy/custom presentation, readable previews, exact preview/persisted publication
+consistency, old-draft confirmation and post-interpolation message limits. Dedicated
+development bot restarted. No test posts were sent; actual Telegram appearance and
+8.4's remaining live acceptance are still manual checks. No production changes,
+push or deployment. Checkpoint 8.6 is not started.
 
 ### 8.6. Convenient dates and visible venue hours — pending
 

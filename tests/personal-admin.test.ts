@@ -288,7 +288,7 @@ it('restores a form after restart and supports Back and Cancel without losing co
   const menu = privateContext();
 
   await personalMenu(menu.ctx);
-  expect(JSON.stringify(menu.telegram.mock.calls)).toContain('Введите: Дата');
+  expect(JSON.stringify(menu.telegram.mock.calls)).toContain('Введите: 🗓 Дата');
   const back = privateCallback(`ui:${session.token}:back`);
 
   await personalCallback(back.ctx);

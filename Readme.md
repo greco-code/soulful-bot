@@ -804,3 +804,26 @@ Research follow-ups are checkpoints 8.5–8.7 in the canonical roadmap. They fol
 [Telegram inline-keyboard guidance](https://core.telegram.org/bots/features#inline-keyboards)
 and [grammY menu guidance](https://grammy.dev/plugins/menu), using the existing menu
 implementation. Formatting stays deterministic; AI can propose reviewed wording later.
+
+
+### Readable event messages (checkpoint 8.5)
+
+New event previews/posts use deterministic Russian text with a friendly date,
+Toronto hours, emoji labels, spaced venue/payment sections and optional parking/contact.
+The roster remains managed separately. Same-day intervals show one calendar date;
+overnight intervals show both dates and years. Venue/default previews and
+`/event_settings` use readable labels instead of raw JSON.
+
+When omitted, the introduction defaults to
+`Следующий игровой вечер состоится {{date}}!` and the announcement defaults to a
+short registration-open message with date, time and venue. Explicit custom templates
+are preserved, and an empty introduction stays empty. Existing custom `{{date}}`
+substitution remains ISO; the built-in default copy and date sections use friendly
+Russian dates. Payment, prices, addresses, parking and contacts always come from saved
+configuration, never from the illustrative example. No deadline is inferred.
+
+Old reviewed drafts retain their original presentation. Existing published posts and
+announcements are not reformatted automatically; a reviewed content edit uses the new
+layout while preserving custom signup text. Automated checks cover legacy drafts,
+exact preview/stored publication text and rendering limits. Actual Telegram appearance
+remains a manual development check; start a new preview to inspect it.

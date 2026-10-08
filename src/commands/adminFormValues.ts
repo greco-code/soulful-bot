@@ -1,23 +1,14 @@
 import { DraftInputError, parseSettings, text } from '../services/eventDraftValues';
 import type { AdminForm } from '../services/adminSessionService';
 
-export const settingLabels: Record<string, string> = {
-  startTime: 'Начало (HH:mm)',
-  endTime: 'Конец (HH:mm)',
-  price: 'Стоимость',
-  currency: 'Валюта',
-  payment: 'Оплата',
-  min: 'Минимум',
-  max: 'Максимум',
-  template: 'Шаблон события',
-  announcementTemplate: 'Текст анонса',
-  announcementLink: 'Ссылка в анонсе',
-};
+import { settingLabels } from '../services/eventPresentation';
+
+export { settingLabels } from '../services/eventPresentation';
 
 export const eventLabels: Record<string, string> = {
-  venue: 'Площадка',
-  date: 'Дата (YYYY-MM-DD)',
-  endDate: 'Дата окончания',
+  venue: '📍 Площадка',
+  date: '🗓 Дата (YYYY-MM-DD)',
+  endDate: '🗓 Дата окончания',
   registrationId: 'Чат регистрации',
   registrationText: 'Полный текст регистрации',
   ...settingLabels,

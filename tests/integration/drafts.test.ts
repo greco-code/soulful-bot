@@ -1,3 +1,5 @@
+import { renderEvent } from '../../src/services/eventDraftValues';
+import type { EventPayload } from '../../src/services/eventDraftService';
 import { Pool } from 'pg';
 import { applyMigrations } from '../../src/db/migrations';
 import { OrganisationService } from '../../src/services/organisationService';
@@ -79,9 +81,9 @@ it('saves settings only after actor confirmation, shows payment for review and r
   const preview = await service.prepare(actor, 'defaults', defaults);
 
   expect(preview.text).toContain('Synthetic payment');
-  expect(JSON.parse(await service.settings(actor)).defaults).toEqual({});
+  expect((await service.configuration(actor)).defaults).toEqual({});
   await service.confirm(actor, preview.id);
-  expect(JSON.parse(await service.settings(actor)).defaults).toEqual(defaults);
+  expect((await service.configuration(actor)).defaults).toEqual(defaults);
   await expect(service.confirm(actor, preview.id)).rejects.toThrow('подтверждён');
 });
 it('creates one event snapshot with explicit/venue/org precedence and no attendees or live post', async () => {
@@ -182,7 +184,7 @@ it('rejects other actors, unapproved topics, revoked roles and cross-organisatio
   await expect(
     service.prepare(actor, 'event', { ...eventInput, announcementIds: [foreignId] }),
   ).rejects.toThrow('недоступно');
-  expect(JSON.parse(await service.settings(otherActor)).venues).toEqual([]);
+  expect((await service.configuration(otherActor)).venues).toEqual([]);
   await expect(service.settings({ ...actor, actorId: 20 })).rejects.toThrow('права');
   await organisations.setAdmin(11, actor.organisationId, 10, false);
   await expect(service.confirm(actor, draft.id)).rejects.toThrow('права');
@@ -225,7 +227,8 @@ it('requires an explicit next-day end date for overnight events and rejects past
     announcementIds: [],
   });
 
-  expect(draft.text).toContain('2099-10-05, 02:00');
+  expect(draft.text).toContain('5 октября 2099');
+  expect(draft.text).toContain('🕐 22:00–02:00 (Toronto)');
   await expect(
     service.prepare(actor, 'event', { ...eventInput, date: '2000-01-01' }),
   ).rejects.toThrow('будущем');
@@ -244,4 +247,95 @@ it('rolls back confirmation if saving the event fails and permits retry', async 
   await pool.query('DROP TRIGGER event_failure ON events');
   expect((await service.confirm(actor, draft.id)).eventId).not.toBeNull();
   expect(await eventCount()).toBe(1);
+});
+
+it('shows readable defaults and venue previews and one exact generated registration body', async () => {
+  const settings = await service.prepare(actor, 'defaults', defaults);
+
+  expect(settings.text).toContain('💳 Оплата: Synthetic payment');
+  expect(settings.text).not.toContain('"startTime"');
+  await service.confirm(actor, settings.id);
+  const place = await service.prepare(actor, 'venue', venue);
+
+  expect(place.text).toContain('📍 Test Hall');
+  expect(place.text).toContain('Альтернативные названия: hall');
+  expect(place.text).not.toContain('"defaults"');
+  await service.confirm(actor, place.id);
+  const preview = await service.prepare(actor, 'event', eventInput);
+  const { eventId } = await service.confirm(actor, preview.id);
+
+  const event = (await pool.query('SELECT description,snapshot FROM events WHERE id=$1', [eventId]))
+    .rows[0];
+
+  expect(preview.text.split(event.description)).toHaveLength(2);
+  expect(preview.text).toContain('4 октября 2099');
+  expect(event.description).toBe(renderEvent(event.snapshot.snapshot));
+  expect(
+    (
+      await pool.query(
+        "SELECT body FROM event_publications WHERE event_id=$1 AND kind='registration'",
+        [eventId],
+      )
+    ).rows[0].body,
+  ).toBe(event.description);
+  expect(await service.settings(actor)).toContain('Настройки организации:');
+  expect(await service.settings(actor)).not.toContain('"aliases"');
+});
+
+it('retains old reviewed draft text and recognises legacy generated text when preparing a later edit', async () => {
+  await seed();
+  const preview = await service.prepare(actor, 'event', eventInput);
+
+  const draft = (await pool.query('SELECT payload FROM admin_drafts WHERE id=$1', [preview.id]))
+    .rows[0].payload;
+
+  delete draft.event.snapshot.presentationVersion;
+  await pool.query('UPDATE admin_drafts SET payload=$1 WHERE id=$2', [draft, preview.id]);
+  const { eventId } = await service.confirm(actor, preview.id);
+
+  const row = (
+    await pool.query<{ snapshot: EventPayload; description: string }>(
+      'SELECT snapshot,description FROM events WHERE id=$1',
+      [eventId],
+    )
+  ).rows[0];
+
+  expect(row.description).toContain('Дата: 2099-10-04');
+  expect(row.description).not.toContain('🗓');
+  expect((await service.editable(actor, eventId!)).registrationText).toBeUndefined();
+
+  const edit = await service.prepare(actor, 'edit', {
+    eventId,
+    revision: 0,
+    settings: { price: 30 },
+  });
+
+  await service.confirm(actor, edit.id);
+
+  const updated = (await pool.query('SELECT description FROM events WHERE id=$1', [eventId]))
+    .rows[0].description;
+
+  expect(updated).toContain('💰 Стоимость: 30 CAD');
+  expect(updated).toContain('🗓');
+});
+
+it('keeps length checks after interpolating user templates into formatted messages', async () => {
+  await seed();
+  const name = 'N'.repeat(100);
+
+  await save('venue', { ...venue, name, aliases: [] });
+  await expect(
+    service.prepare(actor, 'event', {
+      venue: name,
+      date: eventInput.date,
+      settings: { template: '{{venue}}'.repeat(30) },
+    }),
+  ).rejects.toThrow('Текст события слишком длинный');
+  await expect(
+    service.prepare(actor, 'event', {
+      venue: name,
+      date: eventInput.date,
+      settings: { announcementTemplate: '{{venue}}'.repeat(35) },
+    }),
+  ).rejects.toThrow('Текст анонса слишком длинный');
 });
