@@ -76,6 +76,122 @@ beforeEach(async () => {
   await organisations.bind(10, org, -1001, 8, 'News', ['announcements'], false);
 });
 afterAll(() => pool.end());
+afterEach(() => jest.restoreAllMocks());
+
+it('persists inferred dates and venue hours in reviewed snapshots without replacing explicit hours', async () => {
+  jest.spyOn(Date, 'now').mockReturnValue(Date.parse('2026-10-08T16:00:00Z'));
+  await seed();
+  await save('venue', { ...venue, defaults: { startTime: '18:00', endTime: '23:00' } });
+  const preview = await service.prepare(actor, 'event', { venue: 'hall', date: '11.10' });
+
+  expect(preview.text).toContain('11 октября 2026');
+  expect(preview.text).toContain('18:00–23:00');
+  const { eventId } = await service.confirm(actor, preview.id);
+
+  const saved = (await pool.query('SELECT snapshot FROM events WHERE id=$1', [eventId])).rows[0]
+    .snapshot;
+
+  expect(saved.snapshot).toMatchObject({
+    date: '2026-10-11',
+    endDate: '2026-10-11',
+    settings: { startTime: '18:00', endTime: '23:00' },
+  });
+
+  const explicit = await service.prepare(actor, 'event', {
+    venue: 'hall',
+    date: '12/10',
+    settings: { startTime: '19:00' },
+  });
+
+  expect(explicit.text).toContain('19:00–23:00');
+});
+
+it('resolves overnight end dates from the inferred start year and finds leap-year dates', async () => {
+  jest.spyOn(Date, 'now').mockReturnValue(Date.parse('2026-12-30T16:00:00Z'));
+  await seed();
+
+  const overnight = await service.prepare(actor, 'event', {
+    venue: 'hall',
+    date: '31-12',
+    endDate: '1.1',
+    settings: { startTime: '22:00', endTime: '02:00' },
+  });
+
+  const payload = (await pool.query('SELECT payload FROM admin_drafts WHERE id=$1', [overnight.id]))
+    .rows[0].payload;
+
+  expect(payload.event.snapshot).toMatchObject({ date: '2026-12-31', endDate: '2027-01-01' });
+  const leap = await service.prepare(actor, 'event', { venue: 'hall', date: '29.02' });
+
+  expect(leap.text).toContain('29 февраля 2028');
+  await expect(service.prepare(actor, 'event', { venue: 'hall', date: '31.04' })).rejects.toThrow();
+});
+
+it('rejects passed starts both at preview and confirmation without creating publication intents', async () => {
+  const clock = jest.spyOn(Date, 'now').mockReturnValue(Date.parse('2026-10-08T20:59:00Z'));
+
+  await seed();
+  const preview = await service.prepare(actor, 'event', { venue: 'hall', date: '8.10' });
+
+  clock.mockReturnValue(Date.parse('2026-10-08T21:00:00Z'));
+  await expect(service.confirm(actor, preview.id)).rejects.toThrow('будущем');
+  await expect(service.prepare(actor, 'event', { venue: 'hall', date: '8.10' })).rejects.toThrow(
+    'будущем',
+  );
+  expect(await eventCount()).toBe(0);
+  expect((await pool.query('SELECT count(*) FROM event_publications')).rows[0].count).toBe('0');
+});
+
+it('rejects moving future events into the past but allows corrections to already-started events', async () => {
+  const clock = jest.spyOn(Date, 'now').mockReturnValue(Date.parse('2026-10-08T16:00:00Z'));
+
+  await seed();
+
+  const { eventId } = await service.confirm(
+    actor,
+    (await service.prepare(actor, 'event', eventInput)).id,
+  );
+
+  await expect(
+    service.prepare(actor, 'edit', { eventId, revision: 0, date: '2026-10-07' }),
+  ).rejects.toThrow('будущем');
+  clock.mockReturnValue(Date.parse('2099-10-04T22:00:00Z'));
+
+  const correction = await service.prepare(actor, 'edit', {
+    eventId,
+    revision: 0,
+    settings: { price: 30 },
+  });
+
+  await service.confirm(actor, correction.id);
+
+  const updated = (await pool.query('SELECT revision,snapshot FROM events WHERE id=$1', [eventId]))
+    .rows[0];
+
+  expect(updated.revision).toBe(1);
+  expect(updated.snapshot.snapshot.settings.price).toBe(30);
+});
+
+it('revalidates an edited start time at confirmation while the original event is still future', async () => {
+  const clock = jest.spyOn(Date, 'now').mockReturnValue(Date.parse('2099-10-02T16:00:00Z'));
+
+  await seed();
+
+  const { eventId } = await service.confirm(
+    actor,
+    (await service.prepare(actor, 'event', eventInput)).id,
+  );
+  const edit = await service.prepare(actor, 'edit', { eventId, revision: 0, date: '2099-10-03' });
+
+  clock.mockReturnValue(Date.parse('2099-10-03T21:00:00Z'));
+  await expect(service.confirm(actor, edit.id)).rejects.toThrow('будущем');
+
+  const original = (await pool.query('SELECT revision,snapshot FROM events WHERE id=$1', [eventId]))
+    .rows[0];
+
+  expect(original.revision).toBe(0);
+  expect(original.snapshot.snapshot.date).toBe(eventInput.date);
+});
 
 it('saves settings only after actor confirmation, shows payment for review and rejects replay', async () => {
   const preview = await service.prepare(actor, 'defaults', defaults);

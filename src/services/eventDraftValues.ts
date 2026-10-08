@@ -248,6 +248,70 @@ const formatter = new Intl.DateTimeFormat('en-CA', {
   hourCycle: 'h23',
 });
 
+export function torontoDate(now = new Date(Date.now())): string {
+  const parts = Object.fromEntries(
+    formatter.formatToParts(now).map((part) => [part.type, part.value]),
+  );
+
+  return `${parts.year}-${parts.month}-${parts.day}`;
+}
+
+export function resolveEventDate(value: string, reference = torontoDate()): string {
+  if (/^(20\d{2}|2100)-\d{2}-\d{2}$/.test(value)) {
+    torontoInstant(value, '12:00');
+
+    return value;
+  }
+
+  const match = /^(\d{1,2})([./-])(\d{1,2})$/.exec(value);
+
+  if (!match) {
+    throw new DraftInputError('Укажите дату ДД.ММ, ДД/ММ, ДД-ММ или YYYY-MM-DD.');
+  }
+
+  const day = Number(match[1]);
+  const month = Number(match[3]);
+  const suffix = `${String(month).padStart(2, '0')}-${String(day).padStart(2, '0')}`;
+
+  // A leap year admits every possible day/month, while rejecting 31 April and similar input.
+  torontoInstant(`2000-${suffix}`, '12:00');
+
+  for (let year = Number(reference.slice(0, 4)); year <= 2100; year++) {
+    const candidate = `${year}-${suffix}`;
+    const calendar = new Date(`${candidate}T12:00:00Z`);
+
+    if (candidate >= reference && calendar.toISOString().slice(0, 10) === candidate) {
+      return candidate;
+    }
+  }
+
+  throw new DraftInputError(
+    'Ближайшая дата вне поддерживаемого диапазона 2000–2100. Укажите другую дату.',
+  );
+}
+
+export function validateSchedule(
+  startsAt: string,
+  endsAt: string,
+  requireFuture: boolean,
+  now = Date.now(),
+): void {
+  const start = Date.parse(startsAt);
+  const end = Date.parse(endsAt);
+
+  if (!Number.isFinite(start) || !Number.isFinite(end) || end <= start) {
+    throw new DraftInputError(
+      'Конец должен быть после начала. Для ночного события укажите endDate (дату окончания).',
+    );
+  }
+
+  if (requireFuture && start <= now) {
+    throw new DraftInputError(
+      'Начало должно быть в будущем. Укажите другую дату или время начала.',
+    );
+  }
+}
+
 export function torontoInstant(date: string, time: string): string {
   if (!/^(20\d{2}|2100)-\d{2}-\d{2}$/.test(date) || !/^([01]\d|2[0-3]):[0-5]\d$/.test(time)) {
     throw new DraftInputError('Укажите точную дату YYYY-MM-DD и время HH:mm (America/Toronto).');

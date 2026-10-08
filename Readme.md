@@ -523,12 +523,22 @@ Synthetic setup examples (replace all details with approved settings):
 ```
 
 Only run the next command after confirming the preceding configuration preview.
-Commands can be sent with JSON over multiple lines. Dates are exact `YYYY-MM-DD`,
-local times are `HH:mm`, and timezone is `America/Toronto` (supported years
-2000–2100). Invalid dates, past starts, and missing/repeated DST hours are rejected
-with a request for a different explicit time. For overnight events, supply
-`"endDate":"2026-12-21"`; the end must be after the start. Relative English/Russian
-requests such as “next Sunday” belong to the later AI step.
+Commands can be sent with JSON over multiple lines. Dates accept `YYYY-MM-DD` or
+day-first `DD.MM`, `DD/MM`, and `DD-MM` (for example, `"date":"20.12"`). Without a
+year, the bot selects the nearest valid calendar occurrence today or later in
+Toronto, including year rollover and leap dates, and shows the resolved year before
+confirmation. If today's start time has passed, it asks for a correction rather than
+silently selecting next year. Forms persist the resolved date across restart.
+
+Local times are `HH:mm`, and timezone is `America/Toronto` (supported years
+2000–2100). Forms show effective organisation/venue hours without creating an event
+override; changing venues preserves explicitly entered hours. Invalid dates, past
+new starts, reversed intervals, and missing/repeated DST hours are rejected.
+The end date defaults to the start date. For overnight events, explicitly supply
+`"endDate":"2026-12-21"` or a day/month resolved relative to the start date;
+the end must be after the start. Confirmation rechecks the schedule. Already-started
+events can still be corrected; future events cannot be moved into the past.
+Relative English/Russian requests such as “next Sunday” belong to the later AI step.
 
 Event input accepts `settings` with explicit overrides. Precedence is event input,
 then venue defaults, then organisation defaults. Hours, price/currency, payment,

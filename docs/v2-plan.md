@@ -56,9 +56,9 @@ Every nested screen has a contextual ← Назад; Home is the exception, and 
 
 Follow-up requirements approved after the completed 8.5 checkpoint. Keep its completion and verification record intact. Use George's supplied “Записываемся!” layout for the intended club: 🕐 date and 12-hour interval (`6.00 pm - 11.00 pm`), 📍Адрес, 💰Стоимость $20 CAD, 🚗 parking, the friendly reminder about payment before receiving a table number, a separate “Email для перевода:” section, and the separately generated “Предварительный состав” and bold total. Capitalise a displayed weekday's first letter. Preserve the supplied Russian wording and blank-line grouping; interpolate actual dates, hours, address, parking, fee and payment details instead of embedding an example event or roster. Omit the technical minimum/maximum line from public signup copy; retain capacity controls and administrative visibility. Keep preview and publication identical, escaping and length checks intact, and existing reviewed drafts/posts unchanged.
 
-Approved club defaults: price 20, currency CAD, payment method e-transfer, payment email `soulfulmafiaclubtoronto@gmail.com`, minimum attendance 12. For the saved 90 Stadium Road venue, usual hours are 18:00–23:00 and parking text is “Паркинг в билдинге (пишите @George_vesper )”. Other venues retain their own hours/instructions; 17:00–22:00 is an example of a different venue's schedule, not an inferred venue mapping. Store these values only for the confirmed organisation/venue, not as global defaults for every tenant. Confirm the target organisation and maximum capacity before applying settings; the sample roster does not define capacity. Confirm whether the Friday requirement is informational text; deadline automation remains excluded.
+Approved club defaults: apply to the sole development organisation; price 20, currency CAD, payment method e-transfer, payment email `soulfulmafiaclubtoronto@gmail.com`, minimum attendance 12, maximum attendance 25, introduction “Записываемся!”. For the saved 90 Stadium Road venue, usual hours are 18:00–23:00 and parking text is “Паркинг в билдинге (пишите @George_vesper )”. Other venues retain their own hours/instructions; 17:00–22:00 is an example of a different venue's schedule, not an inferred venue mapping. Store these values only for this organisation/venue, not as global defaults for every tenant. Remove the Friday sentence entirely; no deadline automation.
 
-Approved wording/layout (bracketed fields describe dynamic values, not a new template syntax; the Friday sentence awaits clarification):
+Approved wording/layout (bracketed fields describe dynamic values, not a new template syntax):
 
 ```text
 Записываемся!
@@ -77,15 +77,13 @@ Email для перевода:
 
 soulfulmafiaclubtoronto@gmail.com
 
-Игровой вечер состоится, если до вечера пятницы будет зарегистрировано [минимум] участников.
-
 Предварительный состав:
 [текущий состав с гостями]
 
 Всего участников: [текущее количество]
 ```
 
-Normal event creation focuses on venue, date and resolved hours. Put price/currency/payment, attendance limits and template overrides under a clearly accessible “Дополнительные настройки” section with inherited values visible. Venue hours remain easy to find and edit. Resolve explicit event → venue → organisation values and preserve deliberate overrides. Test organisation isolation, inherited values, advanced-field editing, venue switches, dynamic fees in both price/reminder, capitalised weekdays, roster totals and legacy/custom copy.
+Normal event creation focuses on venue, date and resolved hours. Put price/currency/payment, attendance limits and template overrides under a clearly accessible “Дополнительные настройки” section with inherited values visible. Venue hours remain easy to find and edit. Only start/end hours have venue-level defaults: resolve explicit event → venue → organisation for hours, and explicit event → organisation for shared settings. Remove shared financial/capacity/template overrides from saved venue configuration so they cannot shadow organisation defaults. Addresses, parking and contacts remain venue-specific properties. Preserve existing event snapshots and deliberate event overrides. This pending checkpoint supersedes the original broad venue-default policy without rewriting completed scope or verification. Test organisation isolation, inherited values, advanced-field editing, venue switches, dynamic fees in both price/reminder, capitalised weekdays, roster totals and legacy/custom copy.
 
 Research basis: [Telegram inline-keyboard guidance](https://core.telegram.org/bots/features#inline-keyboards) recommends editing during button navigation. Telegram also [supports deleting incoming private messages](https://core.telegram.org/bots/api#deletemessage), subject to limits. Fresh panels after typed input, without deleting the user's input, are our UX choice to keep the current action visible.
 

@@ -1,4 +1,14 @@
-import { DraftInputError, parseSettings, text } from '../services/eventDraftValues';
+import {
+  DraftInputError,
+  parseSettings,
+  object,
+  text,
+  resolveEventDate,
+  torontoDate,
+  torontoInstant,
+  validateSchedule,
+} from '../services/eventDraftValues';
+import type { Settings } from '../services/eventDraftValues';
 import type { AdminForm } from '../services/adminSessionService';
 
 import { settingLabels } from '../services/eventPresentation';
@@ -7,8 +17,8 @@ export { settingLabels } from '../services/eventPresentation';
 
 export const eventLabels: Record<string, string> = {
   venue: '📍 Площадка',
-  date: '🗓 Дата (YYYY-MM-DD)',
-  endDate: '🗓 Дата окончания',
+  date: '🗓 Дата (ДД.ММ)',
+  endDate: '🗓 Дата окончания (ДД.ММ)',
   registrationId: 'Чат регистрации',
   registrationText: 'Полный текст регистрации',
   ...settingLabels,
@@ -50,7 +60,39 @@ export function formLabels(form: AdminForm): Record<string, string> {
   return { userId: 'Telegram ID администратора' };
 }
 
-export function applyFormInput(form: AdminForm, raw: string): AdminForm {
+type Hours = Partial<Pick<Settings, 'startTime' | 'endTime'>>;
+
+export function formHours(
+  form: AdminForm,
+  defaults: Partial<Settings>,
+  venues: { id: number; name: string; defaults: Partial<Settings> }[],
+): Hours {
+  const values = form.values;
+
+  const explicit =
+    form.kind === 'defaults' ? values : values[form.kind === 'venue' ? 'defaults' : 'settings'];
+
+  const settings = object(explicit ?? {});
+
+  const venue =
+    form.kind === 'event' || form.kind === 'edit'
+      ? venues.find((row) =>
+          values.venueId !== undefined ? row.id === values.venueId : row.name === values.venue,
+        )
+      : undefined;
+
+  return parseSettings({
+    startTime: settings.startTime ?? venue?.defaults.startTime ?? defaults.startTime,
+    endTime: settings.endTime ?? venue?.defaults.endTime ?? defaults.endTime,
+  });
+}
+
+export function applyFormInput(
+  form: AdminForm,
+  raw: string,
+  hours: Hours = {},
+  now = new Date(Date.now()),
+): AdminForm {
   const field = form.field;
 
   if (!field || !Object.prototype.hasOwnProperty.call(formLabels(form), field)) {
@@ -85,16 +127,53 @@ export function applyFormInput(form: AdminForm, raw: string): AdminForm {
     values[field] = Number(raw);
   } else if (field === 'aliases') {
     values.aliases = raw === '-' ? [] : raw.split(',').map((name) => text(name, 'название', 100));
-  } else {
-    values[field] = text(
-      raw === '-' ? '' : raw,
-      field,
-      field === 'registrationText' ? 2500 : field === 'date' || field === 'endDate' ? 10 : 500,
-      ['parking', 'contact', 'registrationText'].includes(field),
+  } else if (field === 'date' || field === 'endDate') {
+    if (field === 'endDate' && typeof values.date !== 'string') {
+      throw new DraftInputError('Сначала укажите дату начала.');
+    }
+
+    values[field] = resolveEventDate(
+      raw.trim(),
+      field === 'endDate' ? String(values.date) : torontoDate(now),
     );
 
     if (field === 'date') {
       values.endDate = values.date;
+    }
+  } else {
+    values[field] = text(
+      raw === '-' ? '' : raw,
+      field,
+      field === 'registrationText' ? 2500 : 500,
+      ['parking', 'contact', 'registrationText'].includes(field),
+    );
+  }
+
+  if (
+    (form.kind === 'event' || form.kind === 'edit') &&
+    ['date', 'endDate', 'startTime', 'endTime'].includes(field)
+  ) {
+    const settings = object(values.settings ?? {});
+
+    const { startTime, endTime } = parseSettings({
+      startTime: settings.startTime ?? hours.startTime,
+      endTime: settings.endTime ?? hours.endTime,
+    });
+
+    if (typeof values.date === 'string' && startTime) {
+      const startsAt = torontoInstant(values.date, startTime);
+
+      const endsAt = endTime
+        ? torontoInstant(typeof values.endDate === 'string' ? values.endDate : values.date, endTime)
+        : undefined;
+
+      if (endsAt) {
+        validateSchedule(startsAt, endsAt, form.kind === 'event', now.getTime());
+      } else if (form.kind === 'event' && Date.parse(startsAt) <= now.getTime()) {
+        throw new DraftInputError(
+          'Начало должно быть в будущем. Укажите другую дату или время начала.',
+        );
+      }
     }
   }
 

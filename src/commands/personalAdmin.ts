@@ -23,7 +23,7 @@ import { publicationReport } from '../services/publicationValues';
 import { menuMessage } from '../utils/menuMessage';
 import { logger } from '../utils/logger';
 import { MessageText } from '../const';
-import { formLabels, settingLabels, applyFormInput } from './adminFormValues';
+import { formLabels, settingLabels, applyFormInput, formHours } from './adminFormValues';
 
 import type { NotificationKind } from '../services/notificationSettings';
 
@@ -144,9 +144,14 @@ async function showForm(ctx: BotContext, session: AdminSession): Promise<void> {
   const keyboard = new InlineKeyboard();
 
   if (form.field) {
+    const dateHint =
+      form.field === 'date' || form.field === 'endDate'
+        ? '\nНапример, 11.10 или 2026-10-11. Без года выбирается ближайшая дата; год будет показан перед подтверждением. Для ночного события задайте дату окончания отдельно.'
+        : '';
+
     await panel(
       ctx,
-      `Введите: ${formLabels(form)[form.field]}.\nДля пустого паркинга/контакта или автоматического текста регистрации отправьте «-».`,
+      `Введите: ${formLabels(form)[form.field]}.${dateHint}\nДля пустого паркинга/контакта или автоматического текста регистрации отправьте «-».`,
       keyboard.text('Назад', button(session, 'back')).text('Отмена', button(session, 'cancel')),
     );
 
@@ -157,15 +162,33 @@ async function showForm(ctx: BotContext, session: AdminSession): Promise<void> {
   const settings = object(values[form.kind === 'venue' ? 'defaults' : 'settings'] ?? {});
   const lines: string[] = [];
 
+  const config = ['event', 'edit', 'venue', 'defaults'].includes(form.kind)
+    ? await eventDrafts.configuration(actor(session))
+    : { defaults: {}, venues: [] };
+  const hours = formHours(form, config.defaults, config.venues);
+
   for (const [field, label] of Object.entries(formLabels(form))) {
     const value =
       Object.prototype.hasOwnProperty.call(settingLabels, field) && form.kind !== 'defaults'
         ? settings[field]
         : values[field];
 
-    lines.push(
-      `${label}: ${value === undefined ? 'не задано / наследуется' : Array.isArray(value) ? value.join(', ') : typeof value === 'object' ? 'настроено' : String(value)}`,
-    );
+    const inheritedHours = field === 'startTime' || field === 'endTime' ? hours[field] : undefined;
+
+    const displayed =
+      value === undefined && inheritedHours
+        ? `${inheritedHours} (наследуется)`
+        : value === undefined && field === 'endDate' && typeof values.date === 'string'
+          ? `${values.date} (тот же день)`
+          : value === undefined
+            ? 'не задано / наследуется'
+            : Array.isArray(value)
+              ? value.join(', ')
+              : typeof value === 'object'
+                ? 'настроено'
+                : String(value);
+
+    lines.push(`${label}: ${displayed}`);
     keyboard.text(label, button(session, `field:${field}`)).row();
   }
 
@@ -176,7 +199,7 @@ async function showForm(ctx: BotContext, session: AdminSession): Promise<void> {
     .text('Сменить организацию', button(session, 'orgs'));
   await panel(
     ctx,
-    `Форма · ${form.kind === 'edit' ? 'изменение события' : form.kind === 'event' ? 'новое событие' : form.kind === 'venue' ? 'площадка' : form.kind === 'defaults' ? 'настройки' : 'администрирование'}\nДействует один час.\n${lines.join('\n')}`,
+    `Форма · ${form.kind === 'edit' ? 'изменение события' : form.kind === 'event' ? 'новое событие' : form.kind === 'venue' ? 'площадка' : form.kind === 'defaults' ? 'настройки' : 'администрирование'}\nДействует один час.${form.kind === 'event' || form.kind === 'edit' ? '\nВремя: America/Toronto. Окончание по умолчанию в тот же день.' : ''}\n${lines.join('\n')}`,
     keyboard,
   );
 }
@@ -800,6 +823,7 @@ async function dispatch(
     session = await adminSessions.change(session, {
       form: { ...form, values, field: null, draftId: undefined, reviewed: false },
     });
+    useSession(ctx, session);
     await showForm(ctx, session);
   } else if (action === 'admins') {
     await showAdmins(ctx, session);
@@ -1075,7 +1099,12 @@ export async function personalText(ctx: BotContext, next: () => Promise<void>): 
   }
 
   try {
-    const form = applyFormInput(ctx.adminSession.form, ctx.message.text);
+    const config =
+      ctx.adminSession.form.kind === 'event' || ctx.adminSession.form.kind === 'edit'
+        ? await eventDrafts.configuration(actor(ctx.adminSession))
+        : { defaults: {}, venues: [] };
+    const hours = formHours(ctx.adminSession.form, config.defaults, config.venues);
+    const form = applyFormInput(ctx.adminSession.form, ctx.message.text, hours);
     const session = await adminSessions.change(ctx.adminSession, { form });
 
     useSession(ctx, session);

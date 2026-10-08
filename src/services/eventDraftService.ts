@@ -27,6 +27,8 @@ import {
   parseSettings,
   parseVenue,
   resolveSettings,
+  resolveEventDate,
+  validateSchedule,
   torontoInstant,
   renderEvent,
   renderAnnouncement,
@@ -301,25 +303,22 @@ export class EventDraftService {
             ...object(data.settings ?? {}),
           }),
         );
-        const date = text(data.date ?? existing?.snapshot.date, 'date');
+        const date = resolveEventDate(text(data.date ?? existing?.snapshot.date, 'date'));
 
         const endDate =
           data.endDate === undefined
             ? data.date === undefined
               ? (existing?.snapshot.endDate ?? date)
               : date
-            : text(data.endDate, 'endDate');
+            : resolveEventDate(text(data.endDate, 'endDate'), date);
         const startsAt = torontoInstant(date, settings.startTime);
         const endsAt = torontoInstant(endDate, settings.endTime);
 
-        if (
-          (kind === 'event' && Date.parse(startsAt) <= Date.now()) ||
-          Date.parse(endsAt) <= Date.parse(startsAt)
-        ) {
-          throw new DraftInputError(
-            'Начало должно быть в будущем, конец — после начала. Для ночного события укажите endDate.',
-          );
-        }
+        validateSchedule(
+          startsAt,
+          endsAt,
+          !existing || Date.parse(existing.snapshot.startsAt) > Date.now(),
+        );
 
         const destinations = (
           await client.query<Destination>(
@@ -613,8 +612,8 @@ export class EventDraftService {
       } else {
         const { snapshot, registration, announcements } = payload.event;
 
-        if (payload.kind === 'event' && Date.parse(snapshot.startsAt) <= Date.now()) {
-          throw unavailable();
+        if (payload.kind === 'event') {
+          validateSchedule(snapshot.startsAt, snapshot.endsAt, true);
         }
 
         for (const saved of [registration, ...announcements]) {
@@ -639,8 +638,8 @@ export class EventDraftService {
 
         if (payload.kind === 'edit') {
           const event = (
-            await client.query<{ revision: number }>(
-              'SELECT revision FROM events WHERE id=$1 AND organisation_id=$2 FOR UPDATE',
+            await client.query<{ revision: number; starts_at: Date | null }>(
+              'SELECT revision,starts_at FROM events WHERE id=$1 AND organisation_id=$2 FOR UPDATE',
               [draft.target_event_id, actor.organisationId],
             )
           ).rows[0];
@@ -655,6 +654,12 @@ export class EventDraftService {
           if (!event || event.revision !== draft.event_revision) {
             throw unavailable();
           }
+
+          validateSchedule(
+            snapshot.startsAt,
+            snapshot.endsAt,
+            !event.starts_at || event.starts_at.getTime() > Date.now(),
+          );
 
           if (snapshot.settings.max < count) {
             throw new DraftInputError(

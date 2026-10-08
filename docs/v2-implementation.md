@@ -27,7 +27,8 @@ Use one focused commit per completed, verified step. Do not automatically push o
 - Menu follow-up complete: navigation reuses messages, persists the private panel and refreshes event-card mappings.
 - Checkpoint 8.4 implemented and locally verified: opt-in signup/announcement pins, durable recovery and separate status. Interactive live acceptance remains pending before AI.
 - Checkpoint 8.5 complete: deterministic readable messages, neutral default copy and labelled previews; legacy reviewed drafts/custom text preserved.
-- Next implementation: 8.6, then 8.7 and 8.8. Complete the remaining 8.4 live checks before starting AI; steps 1–8 and checkpoints 8.1–8.3 remain complete.
+- Checkpoint 8.6 complete: day-month dates resolve to persisted ISO dates, forms display effective venue hours and schedule validation protects preview/confirmation.
+- Next implementation: 8.7, then 8.8. Complete the remaining 8.4 live checks before starting AI; all completed checkpoint records remain intact.
 - Production database location, backups, credentials, and chat mappings have not been verified. Development setup is recorded below.
 
 ## Menu navigation follow-up — complete
@@ -136,9 +137,31 @@ development bot restarted. No test posts were sent; actual Telegram appearance a
 8.4's remaining live acceptance are still manual checks. No production changes,
 push or deployment. Checkpoint 8.6 is not started.
 
-### 8.6. Convenient dates and visible venue hours — pending
+### 8.6. Convenient dates and visible venue hours — complete
 
-Venue hours and core future/same-day/DST validation already exist. Add day-month input and clearly displayed resolved values; verify calendar, year rollover, past-time, precedence and confirmation boundaries.
+Commands and guided forms accept day-first DD.MM, DD/MM and DD-MM alongside ISO.
+Resolve to the nearest valid calendar occurrence today or later in Toronto, including
+year rollover and leap dates; persist the resolved ISO date in forms/drafts so restart
+or confirmation does not reinterpret it. End day/month resolves relative to the start;
+same-day remains the default and overnight events require explicit endDate. Forms show
+effective venue/organisation hours without creating explicit overrides. Venue selection
+preserves explicitly entered hours and remembers the current panel with the new session.
+Input and preview reject invalid calendar/DST values, reversed intervals and passed new
+starts; confirmation rechecks the interval/start before persistence. Future events cannot
+be moved into the past; already-started events can still be corrected. No migration,
+dependency, AI or publication-copy change.
+
+Verification: 211 unit tests across 21 suites; 103 integration tests on each of
+PostgreSQL 17 and 18; lint:fix, lint, types, build and diff checks passed. Covered Toronto
+midnight, accepted separators, explicit ISO dates, rollover/leap dates, relative overnight
+end dates, today before/at start, invalid hours/DST, inherited/explicit venue hours,
+correctable incomplete settings, rejected input without form persistence, snapshots,
+preview/confirmation crossing start, rejected past edits and started-event corrections.
+Updated date-input documentation and synced the latest approved 8.8 requirements while
+leaving that checkpoint pending. Restarted only the dedicated development bot and verified
+database initialisation and Telegram polling. Actual new date/hour UI acceptance remains
+a manual development check; 8.4's remaining live checks are unchanged. No production
+changes, push or deployment.
 
 ### 8.7. Contextual Back and transitions — pending
 
@@ -146,7 +169,7 @@ Edit panels for button navigation; send a fresh panel below typed inputs and ret
 
 ### 8.8. Approved club template and advanced defaults — pending
 
-Apply the newly approved club copy and scoped defaults after confirming the target organisation/capacity and Friday wording. Add dollar-prefixed fees, capitalised weekdays and advanced settings; remove technical capacity labels from public copy. Preserve completed 8.5 evidence, existing reviewed content and other organisations' settings. See the canonical plan for the supplied values and acceptance cases.
+Apply the approved club copy/defaults to the sole development organisation: $20 CAD, e-transfer, supplied email, minimum 12, maximum 25; remove the Friday sentence. Shared settings use organisation defaults with event overrides; venue defaults contain hours only, while address/parking/contact remain venue properties. Add dollar-prefixed fees, capitalised weekdays and advanced settings; remove technical capacity labels from public copy. Preserve completed 8.5 evidence, existing reviewed content and other organisations' settings. See the canonical plan for the supplied values and acceptance cases.
 
 ### 9. AI event creation and updates — pending
 

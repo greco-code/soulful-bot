@@ -158,6 +158,60 @@ it('never consumes group chatter or commands as form values', async () => {
   expect(adminSessions.change).not.toHaveBeenCalled();
 });
 
+it('displays effective venue hours after selection and retains explicit event hours', async () => {
+  jest.mocked(eventDrafts.configuration).mockResolvedValue({
+    defaults: { startTime: '17:00', endTime: '22:00' },
+    venues: [
+      {
+        id: 2,
+        name: 'Venue B',
+        aliases: [],
+        address: 'Test Road',
+        parking: '',
+        contact: '',
+        defaults: { startTime: '18:00', endTime: '23:00' },
+      },
+    ],
+    destinations: [],
+  });
+  jest.mocked(adminSessions.load).mockResolvedValue({
+    ...session,
+    form: { kind: 'event', field: null, values: { settings: { startTime: '19:00' } } },
+  });
+  const { ctx, telegram } = privateCallback(`ui:${session.token}:venuepick:2`);
+
+  await personalCallback(ctx);
+  expect(JSON.stringify(telegram.mock.calls)).toContain('Начало (HH:mm): 19:00');
+  expect(JSON.stringify(telegram.mock.calls)).toContain('Конец (HH:mm): 23:00 (наследуется)');
+  expect(ctx.adminSession?.form?.values.settings).toEqual({ startTime: '19:00' });
+});
+
+it('normalises dates before persisting and leaves rejected past input out of the form', async () => {
+  const clock = jest.spyOn(Date, 'now').mockReturnValue(Date.parse('2026-10-08T21:00:00Z'));
+
+  try {
+    jest.mocked(eventDrafts.configuration).mockResolvedValue({
+      defaults: { startTime: '17:00', endTime: '22:00' },
+      venues: [],
+      destinations: [],
+    });
+    const { ctx } = privateContext('11.10');
+
+    ctx.adminSession = { ...session, form: { kind: 'event', field: 'date', values: {} } };
+    await personalText(ctx, jest.fn());
+    expect(ctx.adminSession.form?.values.date).toBe('2026-10-11');
+    jest.mocked(adminSessions.change).mockClear();
+    const rejected = privateContext('8.10');
+
+    rejected.ctx.adminSession = { ...session, form: { kind: 'event', field: 'date', values: {} } };
+    await personalText(rejected.ctx, jest.fn());
+    expect(adminSessions.change).not.toHaveBeenCalled();
+    expect(JSON.stringify(rejected.telegram.mock.calls)).toContain('будущем');
+  } finally {
+    clock.mockRestore();
+  }
+});
+
 it('keeps invalid inputs out of durable forms and validates explicit external Telegram IDs', () => {
   expect(() => applyFormInput({ kind: 'event', field: 'max', values: {} }, '0')).toThrow();
   expect(() =>
