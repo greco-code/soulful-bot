@@ -13,7 +13,7 @@ This file is the canonical requirements and architecture plan. The Codex plan ca
 - **Organisations and roles:** App admins create organisations and appoint initial organisation admins. App admins and authorised organisation admins configure their destinations; organisation admins manage their club's admins, settings, venues, and events. Every operation enforces organisation boundaries.
 - **Destinations:** Register chats and optional topics with friendly names and purposes: registrations, announcements, admin interaction, or notifications. A destination may serve multiple purposes; there is no fixed number of chats. Support different topics in one group and multiple announcement/notification destinations. Verify bindings and required bot permissions. Public-group topics are not private; private history and notifications require an explicitly designated private destination.
 - **Venues and templates:** Save venue names/aliases, addresses, parking instructions, and contacts. Save usual hours, price/currency, payment instructions, minimum/maximum attendance, and message templates. Resolve values from explicit event input, then venue defaults, then organisation defaults. Payment-detail changes require explicit admin input and review.
-- **Easy event creation:** Requests such as “open an event for next Sunday at 90 Stadium Road” select saved information and prepare a preview showing exact dates, times, and destinations. Ask about missing or ambiguous details. Never invent instructions, contacts, or payment details. Snapshot resolved settings on each event. Render attendee lists separately; the illustrative message is not approved seed data.
+- **Easy event creation:** Requests such as “open an event for next Sunday at 90 Stadium Road” select saved information and prepare a preview showing exact dates, times, and destinations. Ask about missing or ambiguous details. Never invent instructions, contacts, or payment details. Snapshot resolved settings on each event. Render attendee lists separately. George approved the club defaults and template listed in 8.8; sample dates and attendees are not seed data.
 - **Signup publication and deletion:** Publish one registration post per event and prevent duplicate publication from retries or repeated confirmations. Admins may manually delete an unwanted post, including a potential duplicate. A later Telegram missing-message response is an expected condition: it must not crash the bot or cause automatic reposting. Retain database event/attendance/history records; Telegram deletion does not delete them. Do not rely on deletion notifications. Post recreation, replacement workflows, and announcement-link rewriting are outside scope. Permission, network, and uncertain-send errors still need explicit handling.
 - **Registration-open announcements:** After registration is published, send one new, customisable announcement per selected destination for that event, for example “Registration opened for Sunday”. A signup-post link is optional. Announcement text is configured separately from the signup post. Existing announcements and their links are not rewritten when a post is edited or manually deleted. A new event gets a new announcement; delivery retries must not duplicate it.
 - **Attendance and history:** Preserve registration, cancellation, guests, and manual additions/removals. Everyone counts towards capacity and the minimum. Enforce capacity transactionally. Record changes, actors, and timestamps without deleting history when attendance is removed. Do not claim to recover cancellations already deleted by v1.
@@ -50,7 +50,44 @@ Keep existing venue-specific start/end defaults and precedence (explicit event �
 
 ### 8.7 — Contextual Back navigation and smooth transitions
 
-Every nested screen has a contextual ← Назад; Home is the exception, and Меню is a separate shortcut. Preserve list page/search/past-view when returning from an event. History/status return to the event; event notifications/editing return to the event; organisation notifications return to Settings; venue edits return to the venue list. Field input returns to the form, preview returns to editable values, and Back preserves the active form. Cancel explicitly discards; organisation switch/expiry retain existing clearing rules. Distinguish pagination “Предыдущая” from contextual Back. Reuse the existing edited panel and prompt callback acknowledgement, with concise confirmations and organisation/screen labels. No artificial delays, animation or new menu framework. Verify nested navigation, retained values/search/page, toggles staying on-screen, stale/replayed callbacks, organisation isolation and restart.
+Every nested screen has a contextual ← Назад; Home is the exception, and Меню is a separate shortcut. Preserve list page/search/past-view when returning from an event. History/status return to the event; event notifications/editing return to the event; organisation notifications return to Settings; venue edits return to the venue list. Field input returns to the form, preview returns to editable values, and Back preserves the active form. Cancel explicitly discards; organisation switch/expiry retain existing clearing rules. Distinguish pagination “Предыдущая” from contextual Back. Edit the existing panel for button navigation. After a typed form reply or command, send the next panel below the input and retire the previous keyboard; retain user messages. Validation errors keep the correction prompt and navigation visible at the bottom. Persist the latest panel across restart, keep stale actions rejected, and place completion controls below durable receipts. This corrects 8.3's original reuse policy for typed input without undoing its completed implementation. Acknowledge callbacks promptly and use concise confirmations and organisation/screen labels. No artificial delays, animation or new menu framework. Verify nested navigation, typed valid/invalid input, retained values/search/page, toggles staying on-screen, stale/replayed callbacks, organisation isolation and restart.
+
+### 8.8 — Approved club template and unobtrusive defaults
+
+Follow-up requirements approved after the completed 8.5 checkpoint. Keep its completion and verification record intact. Use George's supplied “Записываемся!” layout for the intended club: 🕐 date and 12-hour interval (`6.00 pm - 11.00 pm`), 📍Адрес, 💰Стоимость $20 CAD, 🚗 parking, the friendly reminder about payment before receiving a table number, a separate “Email для перевода:” section, and the separately generated “Предварительный состав” and bold total. Capitalise a displayed weekday's first letter. Preserve the supplied Russian wording and blank-line grouping; interpolate actual dates, hours, address, parking, fee and payment details instead of embedding an example event or roster. Omit the technical minimum/maximum line from public signup copy; retain capacity controls and administrative visibility. Keep preview and publication identical, escaping and length checks intact, and existing reviewed drafts/posts unchanged.
+
+Approved club defaults: price 20, currency CAD, payment method e-transfer, payment email `soulfulmafiaclubtoronto@gmail.com`, minimum attendance 12. For the saved 90 Stadium Road venue, usual hours are 18:00–23:00 and parking text is “Паркинг в билдинге (пишите @George_vesper )”. Other venues retain their own hours/instructions; 17:00–22:00 is an example of a different venue's schedule, not an inferred venue mapping. Store these values only for the confirmed organisation/venue, not as global defaults for every tenant. Confirm the target organisation and maximum capacity before applying settings; the sample roster does not define capacity. Confirm whether the Friday requirement is informational text; deadline automation remains excluded.
+
+Approved wording/layout (bracketed fields describe dynamic values, not a new template syntax; the Friday sentence awaits clarification):
+
+```text
+Записываемся!
+
+🕐 [дата], [начало] - [окончание]
+
+📍Адрес: [адрес площадки]
+
+💰Стоимость $[стоимость] [валюта]
+
+🚗 [инструкции парковки площадки]
+
+Ну и friendly reminder: игровой номерок за столом можно получить только после оплаты игрового вечера в размере $[стоимость] [валюта] (e-transfer)
+
+Email для перевода:
+
+soulfulmafiaclubtoronto@gmail.com
+
+Игровой вечер состоится, если до вечера пятницы будет зарегистрировано [минимум] участников.
+
+Предварительный состав:
+[текущий состав с гостями]
+
+Всего участников: [текущее количество]
+```
+
+Normal event creation focuses on venue, date and resolved hours. Put price/currency/payment, attendance limits and template overrides under a clearly accessible “Дополнительные настройки” section with inherited values visible. Venue hours remain easy to find and edit. Resolve explicit event → venue → organisation values and preserve deliberate overrides. Test organisation isolation, inherited values, advanced-field editing, venue switches, dynamic fees in both price/reminder, capitalised weekdays, roster totals and legacy/custom copy.
+
+Research basis: [Telegram inline-keyboard guidance](https://core.telegram.org/bots/features#inline-keyboards) recommends editing during button navigation. Telegram also [supports deleting incoming private messages](https://core.telegram.org/bots/api#deletemessage), subject to limits. Fresh panels after typed input, without deleting the user's input, are our UX choice to keep the current action visible.
 
 ## Architecture and implementation sequence
 

@@ -27,7 +27,7 @@ Use one focused commit per completed, verified step. Do not automatically push o
 - Menu follow-up complete: navigation reuses messages, persists the private panel and refreshes event-card mappings.
 - Checkpoint 8.4 implemented and locally verified: opt-in signup/announcement pins, durable recovery and separate status. Interactive live acceptance remains pending before AI.
 - Checkpoint 8.5 complete: deterministic readable messages, neutral default copy and labelled previews; legacy reviewed drafts/custom text preserved.
-- Next implementation: 8.6, then 8.7. Complete the remaining 8.4 live checks before starting AI; steps 1–8 and checkpoints 8.1–8.3 remain complete.
+- Next implementation: 8.6, then 8.7 and 8.8. Complete the remaining 8.4 live checks before starting AI; steps 1–8 and checkpoints 8.1–8.3 remain complete.
 - Production database location, backups, credentials, and chat mappings have not been verified. Development setup is recorded below.
 
 ## Menu navigation follow-up — complete
@@ -142,7 +142,11 @@ Venue hours and core future/same-day/DST validation already exist. Add day-month
 
 ### 8.7. Contextual Back and transitions — pending
 
-Use existing message editing; add contextual returns preserving page/search/form state and compact screen labels. Verify stale callbacks, org isolation and restart. No new menu framework.
+Edit panels for button navigation; send a fresh panel below typed inputs and retire the old keyboard. Add contextual returns preserving page/search/form state and compact screen labels. Verify valid/invalid typed input, stale callbacks, org isolation and restart. No new menu framework.
+
+### 8.8. Approved club template and advanced defaults — pending
+
+Apply the newly approved club copy and scoped defaults after confirming the target organisation/capacity and Friday wording. Add dollar-prefixed fees, capitalised weekdays and advanced settings; remove technical capacity labels from public copy. Preserve completed 8.5 evidence, existing reviewed content and other organisations' settings. See the canonical plan for the supplied values and acceptance cases.
 
 ### 9. AI event creation and updates — pending
 
