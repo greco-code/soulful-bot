@@ -719,3 +719,55 @@ Group titles are learned from Telegram updates/binding; the configured destinati
 is the topic label. The bot does not enumerate topics or resolve arbitrary usernames.
 Apply with `yarn db:migrate` while the development bot is stopped, then `yarn startDev`.
 Personal-chat menus and guided editing remain checkpoint 8.3; pinning remains 8.4.
+
+
+## Personal-chat administration (checkpoint 8.3)
+
+Send `/start` or `/menu` directly to the bot. Organisation admins can select only
+organisations they manage; app admins can select all and create organisations.
+The private chat does not need a destination binding. A selected organisation is
+navigation state; services check current permissions on every action.
+
+The menu provides Events, Create event, Venues, Settings, Administrators and a guide
+to connect groups/topics. Use buttons to choose saved venues/destinations, change
+notification types/destinations and select known organisation members as admins.
+External admins can be added by numeric Telegram ID. Group connection still uses
+`/destination_bind` in the actual group/topic so Telegram permissions are checked.
+
+Create/edit forms use field buttons and short input prompts. **Back** retains values;
+**Cancel** clears the form. Each private user/chat has one active form, with a fixed
+one-hour expiry; `/menu` resumes it after restart. Switching organisation clears it.
+Old or other-user menu buttons are rejected. Venue/default/event content is shown in
+a preview and saved only after confirmation. Creation-time notification choices are
+part of that preview. Notification switches for existing events apply immediately;
+re-enabling does not replay historical alerts.
+
+Open an event card and choose **Изменить событие** to edit venue, date/end date,
+start/end time, price/currency/payment, min/max, template or full signup text.
+A full signup text replaces the generated event body; `-` restores generated text.
+The roster and signup buttons remain managed by the bot. Venue/default changes do
+not silently alter existing event snapshots. Reviewed edits atomically save the
+snapshot, body, timestamps and capacity and queue a roster refresh. Stale event
+revisions and a capacity below current attendance are rejected. Existing announcements
+remain unchanged; a deleted signup post is retained and not recreated.
+
+Existing commands remain available. Event draft, browsing/history and notification
+commands also work in the selected private organisation, for example:
+
+```text
+/event_edit {"eventId":1,"settings":{"price":25}}
+/event_preview {"venue":"Test Hall","date":"2026-10-11"}
+/notifications 1 {"minimum_reached":{"enabled":true}}
+```
+
+The bot loads the current revision when preparing command edits; admins do not need
+to supply internal version numbers. Reply-based `/event_id` lookup supports new menu
+previews after confirmation. Regular participants retain the existing group signup
+buttons; participant personal-chat profiles remain deferred.
+
+Migration `008_private_administration.sql` adds persistent private sessions, known
+user names, edit-draft references and replay-safe organisation creation. Existing
+migrations remain unchanged. Private source checks require the Telegram private chat
+and the actor's matching chat/user identity. Known-user selection stays scoped to the
+organisation; usernames are never resolved through arbitrary lookups. Pinning remains
+checkpoint 8.4.

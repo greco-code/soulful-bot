@@ -23,6 +23,7 @@ jest.mock('../src/services/organisations', () => ({
     resolve: jest.fn(),
     recordChatTitle: jest.fn(),
     canManage: jest.fn(),
+    isAppAdmin: jest.fn(),
     setAdmin: jest.fn(),
     create: jest.fn(),
     list: jest.fn(),
@@ -42,7 +43,13 @@ jest.mock('../src/services/attendance', () => ({
 }));
 
 jest.mock('../src/services/eventDrafts', () => ({
-  eventDrafts: { prepare: jest.fn(), confirm: jest.fn(), settings: jest.fn() },
+  eventDrafts: {
+    prepare: jest.fn(),
+    confirm: jest.fn(),
+    settings: jest.fn(),
+    configuration: jest.fn(),
+    editable: jest.fn(),
+  },
 }));
 
 jest.mock('../src/services/publications', () => ({
@@ -58,4 +65,8 @@ jest.mock('../src/services/eventDiscovery', () => ({
     lookup: jest.fn(),
     saveCard: jest.fn(),
   },
+}));
+
+jest.mock('../src/services/adminSessions', () => ({
+  adminSessions: { load: jest.fn(), change: jest.fn(), remember: jest.fn(), people: jest.fn() },
 }));

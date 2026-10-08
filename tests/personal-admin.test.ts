@@ -1,0 +1,371 @@
+import { NotificationService } from '../src/services/notificationService';
+import {
+  personalMenu,
+  personalCallback,
+  personalText,
+  personalEventCallback,
+} from '../src/commands/personalAdmin';
+import { applyFormInput } from '../src/commands/adminFormValues';
+import { adminSessions } from '../src/services/adminSessions';
+import type { AdminSession } from '../src/services/adminSessionService';
+import { eventDrafts } from '../src/services/eventDrafts';
+import { organisations } from '../src/services/organisations';
+import { eventDiscovery } from '../src/services/eventDiscovery';
+import { context, user } from './fixtures';
+import { DraftInputError } from '../src/services/eventDraftValues';
+
+const session: AdminSession = {
+  actor_id: '123',
+  chat_id: '123',
+  organisation_id: 1,
+  token: 'abcd1234abcd1234',
+  revision: 1,
+  form: null,
+  form_expires_at: null,
+};
+
+function privateContext(text = '/menu') {
+  return context({
+    update_id: 1,
+    message: {
+      message_id: 10,
+      date: 0,
+      chat: { id: 123, type: 'private', first_name: 'Test' },
+      from: user,
+      text,
+    },
+  });
+}
+
+function privateCallback(data: string) {
+  return context({
+    update_id: 1,
+    callback_query: {
+      id: 'cb',
+      from: user,
+      chat_instance: 'private',
+      data,
+      message: {
+        message_id: 10,
+        date: 0,
+        chat: { id: 123, type: 'private', first_name: 'Test' },
+        text: 'Menu',
+      },
+    },
+  });
+}
+
+beforeEach(() => {
+  jest.mocked(adminSessions.load).mockResolvedValue({ ...session });
+  jest.mocked(adminSessions.change).mockImplementation(async (old, patch) => ({
+    ...old,
+    organisation_id:
+      patch.organisationId === undefined ? old.organisation_id : patch.organisationId,
+    form: patch.form === undefined ? old.form : patch.form,
+    revision: old.revision + 1,
+    token: 'newtoken12345678',
+  }));
+  jest.mocked(organisations.list).mockResolvedValue([
+    { id: 1, name: 'Club A' },
+    { id: 2, name: 'Club B' },
+  ]);
+  jest.mocked(organisations.canManage).mockResolvedValue(true);
+  jest.mocked(organisations.isAppAdmin).mockResolvedValue(false);
+  jest.mocked(adminSessions.people).mockResolvedValue([]);
+  jest
+    .mocked(eventDrafts.configuration)
+    .mockResolvedValue({ defaults: {}, venues: [], destinations: [] });
+});
+
+it('shows organisation-labelled buttons and uses current access before showing a selected org', async () => {
+  const { ctx, telegram } = privateContext();
+
+  await personalMenu(ctx);
+  expect(JSON.stringify(telegram.mock.calls)).toContain('Club A');
+  expect(JSON.stringify(telegram.mock.calls)).toContain('Создать событие');
+  expect(ctx.adminActor).toEqual({
+    organisationId: 1,
+    actorId: 123,
+    chatId: 123,
+    topicId: 0,
+    privateChat: true,
+  });
+  expect(adminSessions.change).toHaveBeenCalledWith(expect.anything(), {});
+});
+
+it('clears revoked navigation state rather than showing an old form and offers only authorised orgs', async () => {
+  jest.mocked(organisations.canManage).mockResolvedValue(false);
+  jest.mocked(organisations.list).mockResolvedValue([]);
+  const { ctx, telegram } = privateContext();
+
+  await personalMenu(ctx);
+  expect(adminSessions.change).toHaveBeenCalledWith(expect.anything(), {
+    organisationId: null,
+    form: null,
+  });
+  expect(JSON.stringify(telegram.mock.calls)).toContain('Нет доступных организаций');
+  expect(JSON.stringify(telegram.mock.calls)).not.toContain('Создать событие');
+});
+
+it('rejects stale/unowned panel tokens before creating a form or committing a draft', async () => {
+  jest.mocked(adminSessions.load).mockRejectedValue(new DraftInputError('Меню устарело.'));
+  const { ctx, telegram } = privateCallback('ui:oldtoken:confirm');
+
+  await personalCallback(ctx);
+  expect(eventDrafts.confirm).not.toHaveBeenCalled();
+  expect(adminSessions.change).not.toHaveBeenCalled();
+  expect(telegram).toHaveBeenCalledWith(
+    expect.anything(),
+    'answerCallbackQuery',
+    expect.anything(),
+    undefined,
+  );
+});
+
+it('persists prompted input and invalidates the previously reviewed draft', async () => {
+  const { ctx } = privateContext('30');
+
+  ctx.adminSession = {
+    ...session,
+    form: {
+      kind: 'edit',
+      field: 'price',
+      values: { eventId: 7, revision: 2, settings: { max: 20 } },
+      draftId: 'old-preview',
+    },
+  };
+  const next = jest.fn();
+
+  await personalText(ctx, next);
+  expect(adminSessions.change).toHaveBeenCalledWith(expect.anything(), {
+    form: expect.objectContaining({
+      field: null,
+      draftId: undefined,
+      values: { eventId: 7, revision: 2, settings: { max: 20, price: 30 } },
+    }),
+  });
+  expect(next).not.toHaveBeenCalled();
+});
+
+it('never consumes group chatter or commands as form values', async () => {
+  const { ctx } = privateContext('/events');
+
+  ctx.adminSession = { ...session, form: { kind: 'event', field: 'date', values: {} } };
+  const next = jest.fn();
+
+  await personalText(ctx, next);
+  expect(next).toHaveBeenCalledTimes(1);
+  expect(adminSessions.change).not.toHaveBeenCalled();
+});
+
+it('keeps invalid inputs out of durable forms and validates explicit external Telegram IDs', () => {
+  expect(() => applyFormInput({ kind: 'event', field: 'max', values: {} }, '0')).toThrow();
+  expect(() =>
+    applyFormInput({ kind: 'admin_add', field: 'userId', values: {} }, '@someone'),
+  ).toThrow('числовой');
+  expect(applyFormInput({ kind: 'venue', field: 'parking', values: {} }, '-').values.parking).toBe(
+    '',
+  );
+  expect(
+    applyFormInput({ kind: 'venue', field: 'price', values: { defaults: { max: 20 } } }, '25')
+      .values.defaults,
+  ).toEqual({ max: 20, price: 25 });
+});
+
+it('opens edits only from owned, org-scoped event cards', async () => {
+  jest
+    .mocked(eventDiscovery.mapping)
+    .mockResolvedValue({ event_id: 7, draft_id: null, search: '' });
+  jest
+    .mocked(eventDrafts.editable)
+    .mockResolvedValue({ eventId: 7, revision: 3, date: '2099-10-04' });
+  const { ctx } = privateCallback('ev:edit:7');
+
+  await personalEventCallback(ctx);
+  expect(eventDiscovery.mapping).toHaveBeenCalledWith(
+    expect.objectContaining({ privateChat: true, organisationId: 1 }),
+    10,
+    true,
+  );
+  expect(adminSessions.change).toHaveBeenCalledWith(expect.anything(), {
+    form: expect.objectContaining({
+      kind: 'edit',
+      field: null,
+      values: { eventId: 7, revision: 3, date: '2099-10-04' },
+    }),
+    newForm: true,
+  });
+});
+
+it('creates a reviewed preview before showing a confirmation button', async () => {
+  jest.mocked(adminSessions.load).mockResolvedValue({
+    ...session,
+    form: { kind: 'event', field: null, values: { venue: 'High Park', date: '2099-10-04' } },
+  });
+  jest
+    .mocked(eventDrafts.prepare)
+    .mockResolvedValue({ id: 'draft-uuid', text: 'Reviewed synthetic event' });
+  const { ctx, telegram } = privateCallback(`ui:${session.token}:preview`);
+
+  await personalCallback(ctx);
+  expect(eventDrafts.prepare).toHaveBeenCalledWith(
+    expect.objectContaining({ privateChat: true, actorId: 123, organisationId: 1 }),
+    'event',
+    { venue: 'High Park', date: '2099-10-04' },
+  );
+  expect(JSON.stringify(telegram.mock.calls)).toContain('Подтвердить и опубликовать');
+  expect(adminSessions.change).toHaveBeenCalledWith(expect.anything(), {
+    form: expect.objectContaining({ draftId: 'draft-uuid' }),
+  });
+  expect(eventDrafts.confirm).not.toHaveBeenCalled();
+});
+
+it('selection changes cancel the previous form and stale panels cannot act in the next org', async () => {
+  const { ctx } = privateCallback(`ui:${session.token}:select:2`);
+
+  await personalCallback(ctx);
+  expect(adminSessions.change).toHaveBeenCalledWith(expect.anything(), {
+    organisationId: 2,
+    form: null,
+  });
+  expect(ctx.adminActor?.organisationId).toBe(2);
+});
+
+it('confirms event content only through the scoped draft service and does not republish announcements for edits', async () => {
+  jest.mocked(adminSessions.load).mockResolvedValue({
+    ...session,
+    form: {
+      kind: 'edit',
+      field: null,
+      values: { eventId: 7, revision: 3 },
+      draftId: 'reviewed-draft',
+    },
+  });
+  jest.mocked(eventDrafts.confirm).mockResolvedValue({ eventId: 7, edited: true });
+  jest.mocked(eventDiscovery.event).mockResolvedValue({
+    id: 7,
+    starts_at: null,
+    ends_at: null,
+    venue: null,
+    description: 'Edited event',
+    max_attendees: 12,
+    attendance: 3,
+    registration_deleted: false,
+  });
+  const { ctx } = privateCallback(`ui:${session.token}:confirm`);
+
+  await personalCallback(ctx);
+  expect(eventDrafts.confirm).toHaveBeenCalledWith(
+    expect.objectContaining({ privateChat: true, organisationId: 1, actorId: 123 }),
+    'reviewed-draft',
+  );
+  expect(adminSessions.change).toHaveBeenCalledWith(expect.anything(), { form: null });
+});
+
+it('requires reviewed administrator changes and keeps last-admin errors actionable', async () => {
+  jest.mocked(adminSessions.load).mockResolvedValue({
+    ...session,
+    form: { kind: 'admin_add', field: null, values: { userId: 456 } },
+  });
+  const first = privateCallback(`ui:${session.token}:confirm`);
+
+  await personalCallback(first.ctx);
+  expect(organisations.setAdmin).not.toHaveBeenCalled();
+  jest
+    .mocked(organisations.setAdmin)
+    .mockRejectedValue(new Error('Нельзя удалить последнего администратора организации'));
+  const last = privateCallback(`ui:${session.token}:remove:123`);
+
+  await personalCallback(last.ctx);
+  expect(JSON.stringify(last.telegram.mock.calls)).toContain('последнего администратора');
+});
+
+it('restores a form after restart and supports Back and Cancel without losing committed data', async () => {
+  jest.mocked(adminSessions.load).mockResolvedValue({
+    ...session,
+    form: { kind: 'event', field: 'date', values: { venue: 'High Park' } },
+  });
+  const menu = privateContext();
+
+  await personalMenu(menu.ctx);
+  expect(JSON.stringify(menu.telegram.mock.calls)).toContain('Введите: Дата');
+  const back = privateCallback(`ui:${session.token}:back`);
+
+  await personalCallback(back.ctx);
+  expect(adminSessions.change).toHaveBeenCalledWith(expect.anything(), {
+    form: expect.objectContaining({ field: null, values: { venue: 'High Park' } }),
+  });
+  const cancel = privateCallback(`ui:${session.token}:cancel`);
+
+  await personalCallback(cancel.ctx);
+  expect(adminSessions.change).toHaveBeenCalledWith(expect.anything(), { form: null });
+  expect(eventDrafts.confirm).not.toHaveBeenCalled();
+});
+
+it('keeps creation notification changes in the form until reviewed publication', async () => {
+  const configure = jest.spyOn(NotificationService.prototype, 'configure').mockResolvedValue({
+    defaults: {},
+    overrides: {},
+    effective: {
+      announcement: { enabled: true },
+      minimum_reached: { enabled: false },
+      below_minimum: { enabled: false },
+    },
+  });
+
+  try {
+    jest.mocked(adminSessions.load).mockResolvedValue({
+      ...session,
+      form: { kind: 'event', field: null, values: { venue: 'High Park', date: '2099-10-04' } },
+    });
+    const { ctx } = privateCallback(`ui:${session.token}:fnt:announcement`);
+
+    await personalCallback(ctx);
+    expect(adminSessions.change).toHaveBeenCalledWith(expect.anything(), {
+      form: expect.objectContaining({
+        values: expect.objectContaining({ notifications: { announcement: { enabled: false } } }),
+      }),
+    });
+    expect(configure.mock.calls.every((call) => call[2] === undefined)).toBe(true);
+    expect(eventDrafts.confirm).not.toHaveBeenCalled();
+  } finally {
+    configure.mockRestore();
+  }
+});
+
+it('uses scoped service toggles immediately and rejects foreign notification destinations', async () => {
+  const configure = jest.spyOn(NotificationService.prototype, 'configure').mockResolvedValue({
+    defaults: {},
+    overrides: {},
+    effective: {
+      announcement: { enabled: true },
+      minimum_reached: { enabled: false },
+      below_minimum: { enabled: false },
+    },
+  });
+
+  try {
+    const { ctx } = privateCallback(`ui:${session.token}:toggle:7:minimum_reached`);
+
+    await personalCallback(ctx);
+    expect(configure).toHaveBeenCalledWith(
+      expect.objectContaining({ actorId: 123, organisationId: 1, privateChat: true }),
+      7,
+      { minimum_reached: { enabled: true } },
+    );
+    configure.mockClear();
+    await personalCallback(privateCallback(`ui:${session.token}:nd:7:minimum_reached:999`).ctx);
+    expect(configure.mock.calls.every((call) => call[2] === undefined)).toBe(true);
+  } finally {
+    configure.mockRestore();
+  }
+});
+
+it('rejects inherited object keys as form fields', () => {
+  expect(() =>
+    applyFormInput({ kind: 'event', field: 'constructor', values: {} }, 'value'),
+  ).toThrow('Выберите поле');
+  expect(() =>
+    applyFormInput({ kind: 'defaults', field: '__proto__', values: {} }, 'value'),
+  ).toThrow('Выберите поле');
+});

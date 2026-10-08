@@ -1,3 +1,4 @@
+import { adminSessions } from '../services/adminSessions';
 import type { BotContext } from '../types';
 import { organisations } from '../services/organisations';
 import type { EventScope } from '../services/organisationService';
@@ -17,6 +18,31 @@ export async function resolveOrganisation(
   ctx: BotContext,
   next: () => Promise<void>,
 ): Promise<void> {
+  if (ctx.chat?.type === 'private' && ctx.from) {
+    const session = await adminSessions.load(ctx.from.id, ctx.chat.id);
+
+    ctx.adminSession = session;
+
+    if (session.organisation_id !== null) {
+      ctx.adminActor = {
+        organisationId: session.organisation_id,
+        actorId: ctx.from.id,
+        chatId: ctx.chat.id,
+        topicId: 0,
+        privateChat: true,
+      };
+    }
+
+    await adminSessions.remember(
+      ctx.from.id,
+      `${ctx.from.first_name} ${ctx.from.last_name || ''}`.trim(),
+      ctx.from.username,
+    );
+    await next();
+
+    return;
+  }
+
   // Ordinary conversation does not need database context or wake sleeping compute.
   if (
     !ctx.callbackQuery &&
@@ -42,6 +68,14 @@ export async function resolveOrganisation(
       await organisations.recordChatTitle(ctx.chat.id, topicId, ctx.chat.title);
       ctx.destination.chat_title = ctx.chat.title;
     }
+  }
+
+  if (ctx.destination && ctx.from) {
+    await adminSessions.remember(
+      ctx.from.id,
+      `${ctx.from.first_name} ${ctx.from.last_name || ''}`.trim(),
+      ctx.from.username,
+    );
   }
 
   await next();

@@ -178,3 +178,19 @@ it('reports denied publication without claiming the event was saved or exists', 
     undefined,
   );
 });
+
+it('loads the current revision for command edits instead of requiring admins to know internal versions', async () => {
+  const { ctx, telegram } = adminContext('/event_edit {"eventId":7,"settings":{"price":30}}');
+
+  jest.mocked(eventDrafts.editable).mockResolvedValue({ eventId: 7, revision: 4 });
+  jest
+    .mocked(eventDrafts.prepare)
+    .mockResolvedValue({ id: 'reviewed-edit', text: 'Edited event preview' });
+  await draftCommand(ctx);
+  expect(eventDrafts.prepare).toHaveBeenCalledWith(expect.anything(), 'edit', {
+    eventId: 7,
+    revision: 4,
+    settings: { price: 30 },
+  });
+  expect(JSON.stringify(telegram.mock.calls)).toContain('Подтвердить изменения');
+});

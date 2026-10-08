@@ -1,3 +1,4 @@
+import { personalSource, requireAdminSource } from './adminAccess';
 import { logger } from '../utils/logger';
 import { notificationConfiguration, notificationPolicy } from './notificationSettings';
 import { wakeDeliveries } from './deliveryWake';
@@ -137,13 +138,20 @@ export class PublicationService {
 
       if (
         !role.rowCount ||
-        ('actorId' in actor && !source) ||
+        ('actorId' in actor && !source && !personalSource(actor)) ||
         (eventId !== null && !event) ||
-        ('actorId' in actor && !source?.purposes.includes('admin') && !legacySource)
+        ('actorId' in actor &&
+          !personalSource(actor) &&
+          !source?.purposes.includes('admin') &&
+          !legacySource)
       ) {
         throw new DraftInputError(
           'Событие недоступно или нет прав администратора в этом чате/теме.',
         );
+      }
+
+      if ('actorId' in actor && actor.privateChat === true) {
+        await requireAdminSource(client, actor);
       }
 
       const result = await work(client, event, source);

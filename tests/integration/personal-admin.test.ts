@@ -1,0 +1,431 @@
+import { Pool } from 'pg';
+import { applyMigrations } from '../../src/db/migrations';
+import { OrganisationService } from '../../src/services/organisationService';
+import { AdminSessionService } from '../../src/services/adminSessionService';
+import { EventDraftService } from '../../src/services/eventDraftService';
+import { EventDiscoveryService } from '../../src/services/eventDiscoveryService';
+import { NotificationService } from '../../src/services/notificationService';
+import { PublicationService } from '../../src/services/publicationService';
+import type { DraftActor } from '../../src/services/eventDraftService';
+
+const port = Number(process.env.TEST_PG_PORT);
+
+if (
+  !/^soulful-test-[a-f0-9-]+$/.test(process.env.TEST_PG_CONTAINER || '') ||
+  !Number.isInteger(port) ||
+  port < 1 ||
+  port > 65535
+) {
+  throw new Error('Run through yarn test:integration');
+}
+
+const pool = new Pool({
+  host: '127.0.0.1',
+  port,
+  user: 'soulful_test',
+  password: 'disposable-test-only',
+  database: 'soulful_test',
+  ssl: false,
+});
+const organisations = new OrganisationService(pool);
+const drafts = new EventDraftService(pool);
+const sessions = new AdminSessionService(pool);
+const discovery = new EventDiscoveryService(pool);
+let actor: DraftActor;
+let other: number;
+let eventId: number;
+
+const settings = {
+  startTime: '17:00',
+  endTime: '22:00',
+  price: 20,
+  currency: 'CAD',
+  payment: 'Synthetic payment',
+  min: 2,
+  max: 20,
+};
+
+const venue = {
+  name: 'Test Hall',
+  address: '1 Test',
+  parking: 'Original parking',
+  contact: '',
+  aliases: [],
+  defaults: {},
+};
+
+beforeEach(async () => {
+  await pool.query('DROP SCHEMA public CASCADE; CREATE SCHEMA public');
+  await applyMigrations(pool);
+  await organisations.bootstrapAppAdmin(1);
+  const org = await organisations.create(1, 'Club A', 10);
+
+  other = await organisations.create(1, 'Club B', 20);
+  actor = { organisationId: org, actorId: 10, chatId: 10, topicId: 0, privateChat: true };
+  await organisations.bind(10, org, -1001, 5, 'Players', ['registrations'], false);
+  await organisations.bind(10, org, -1002, 2, 'News', ['announcements'], false);
+  await organisations.bind(10, org, -1003, 0, 'Admins', ['admin', 'notifications'], true);
+  await drafts.confirm(actor, (await drafts.prepare(actor, 'defaults', settings)).id);
+  await drafts.confirm(actor, (await drafts.prepare(actor, 'venue', venue)).id);
+  eventId = (
+    await drafts.confirm(
+      actor,
+      (await drafts.prepare(actor, 'event', { venue: 'Test Hall', date: '2099-10-04' })).id,
+    )
+  ).eventId!;
+});
+afterAll(() => pool.end());
+
+it('authorises personal operations without binding the private chat and does not trust org selection or a forged private flag', async () => {
+  expect(await discovery.list(actor)).toHaveLength(1);
+  expect(await discovery.history(actor, eventId)).toEqual([]);
+  await discovery.saveCard(actor, 77, eventId);
+  expect(await discovery.lookup(actor, 77)).toBe(eventId);
+  expect((await new PublicationService(pool).status(actor, eventId)).destinations).toHaveLength(2);
+  await expect(discovery.list({ ...actor, organisationId: other })).rejects.toThrow('Нет доступа');
+  await expect(drafts.settings({ ...actor, chatId: -1001 })).rejects.toThrow('admin');
+  await expect(drafts.settings({ ...actor, privateChat: undefined })).rejects.toThrow('admin');
+  await expect(drafts.settings({ ...actor, chatId: 20 })).rejects.toThrow('admin');
+  await expect(discovery.list({ ...actor, topicId: 5 })).rejects.toThrow('admin');
+  await organisations.bind(
+    10,
+    actor.organisationId,
+    10,
+    0,
+    'Legacy personal admin',
+    ['admin'],
+    true,
+  );
+  const spoofed = { ...actor, actorId: 1, chatId: 10 };
+
+  await expect(drafts.settings(spoofed)).rejects.toThrow('совпадать');
+  await expect(new PublicationService(pool).status(spoofed, eventId)).rejects.toThrow('совпадать');
+  expect(await discovery.list({ ...actor, actorId: 1, chatId: 1 })).toHaveLength(1);
+});
+
+it('persists selected org and one form through fresh service instances, expires forms and rejects stale token/source/version', async () => {
+  let session = await sessions.load(10, 10);
+
+  session = await sessions.change(session, { organisationId: actor.organisationId });
+  session = await sessions.change(session, {
+    form: { kind: 'event', field: 'date', values: { venue: 'Test Hall' } },
+    newForm: true,
+  });
+  const restarted = await new AdminSessionService(pool).load(10, 10, session.token);
+
+  expect(restarted.form?.values.venue).toBe('Test Hall');
+  expect(restarted.organisation_id).toBe(actor.organisationId);
+  await expect(sessions.load(20, 20, session.token)).rejects.toThrow('устарело');
+  await expect(sessions.load(10, 20)).rejects.toThrow('личном');
+  await expect(sessions.change(session, { organisationId: other, form: null })).rejects.toThrow(
+    'Нет доступа',
+  );
+
+  const moved = await sessions.change(session, {
+    form: { kind: 'defaults', field: null, values: {} },
+    newForm: true,
+  });
+
+  await expect(sessions.load(10, 10, session.token)).rejects.toThrow('устарело');
+  await expect(sessions.change(session, {})).rejects.toThrow('изменена');
+  await pool.query(
+    "UPDATE admin_sessions SET form_expires_at=CURRENT_TIMESTAMP-INTERVAL '1 second' WHERE actor_id=10",
+  );
+  expect((await sessions.load(10, 10)).form).toBeNull();
+  expect(moved.form?.kind).toBe('defaults');
+});
+
+it('rechecks revoked roles on drafts, forms, history and publication even with a stored selection', async () => {
+  let session = await sessions.load(10, 10);
+
+  session = await sessions.change(session, { organisationId: actor.organisationId });
+
+  const preview = await drafts.prepare(actor, 'edit', {
+    eventId,
+    revision: 0,
+    settings: { price: 25 },
+  });
+
+  await organisations.setAdmin(1, actor.organisationId, 11, true);
+  await organisations.setAdmin(1, actor.organisationId, 10, false);
+  await expect(sessions.change(session, {})).rejects.toThrow('Нет доступа');
+  await expect(drafts.confirm(actor, preview.id)).rejects.toThrow('Нет доступа');
+  await expect(discovery.history(actor, eventId)).rejects.toThrow('Нет доступа');
+  await expect(new PublicationService(pool).status(actor, eventId)).rejects.toThrow('недоступно');
+});
+
+it('applies reviewed edits atomically, preserves venue snapshot on unrelated changes and never rewrites old announcements', async () => {
+  await drafts.confirm(
+    actor,
+    (await drafts.prepare(actor, 'venue', { ...venue, parking: 'Changed venue later' })).id,
+  );
+
+  const announcement = (
+    await pool.query(
+      "SELECT body FROM event_publications WHERE event_id=$1 AND kind='announcement'",
+      [eventId],
+    )
+  ).rows[0].body;
+
+  const preview = await drafts.prepare(actor, 'edit', {
+    eventId,
+    revision: 0,
+    date: '2099-10-11',
+    settings: { price: 30, payment: 'New synthetic payment', min: 3, max: 15 },
+  });
+
+  await drafts.confirm(actor, preview.id);
+  const row = (await pool.query('SELECT * FROM events WHERE id=$1', [eventId])).rows[0];
+
+  expect(row.revision).toBe(1);
+  expect(row.max_attendees).toBe(15);
+  expect(row.snapshot.snapshot.settings.price).toBe(30);
+  expect(row.snapshot.snapshot.venue.parking).toBe('Original parking');
+  expect(row.description).toContain('New synthetic payment');
+  expect(row.starts_at.toISOString()).toBe(row.snapshot.snapshot.startsAt);
+  expect(row.roster_dirty).toBe(true);
+  expect(
+    (
+      await pool.query(
+        "SELECT body FROM event_publications WHERE event_id=$1 AND kind='announcement'",
+        [eventId],
+      )
+    ).rows[0].body,
+  ).toBe(announcement);
+  expect(
+    (
+      await pool.query(
+        "SELECT body FROM event_publications WHERE event_id=$1 AND kind='registration'",
+        [eventId],
+      )
+    ).rows[0].body,
+  ).toBe(row.description);
+  expect((await drafts.confirm(actor, preview.id)).edited).toBe(true);
+  expect(
+    (await pool.query('SELECT revision FROM events WHERE id=$1', [eventId])).rows[0].revision,
+  ).toBe(1);
+});
+
+it('rejects concurrent stale edit confirmations and capacity below current attendance without partial writes', async () => {
+  const first = await drafts.prepare(actor, 'edit', {
+    eventId,
+    revision: 0,
+    settings: { price: 25 },
+  });
+
+  const second = await drafts.prepare(actor, 'edit', {
+    eventId,
+    revision: 0,
+    settings: { price: 30 },
+  });
+
+  const outcomes = await Promise.allSettled([
+    drafts.confirm(actor, first.id),
+    drafts.confirm(actor, second.id),
+  ]);
+
+  expect(outcomes.filter((row) => row.status === 'fulfilled')).toHaveLength(1);
+
+  const revision = (await pool.query('SELECT revision FROM events WHERE id=$1', [eventId])).rows[0]
+    .revision;
+
+  const capacity = await drafts.prepare(actor, 'edit', {
+    eventId,
+    revision,
+    settings: { max: 2, min: 1 },
+  });
+
+  await pool.query("INSERT INTO attendees (event_id,name) VALUES ($1,'A'),($1,'B'),($1,'C')", [
+    eventId,
+  ]);
+  await expect(drafts.confirm(actor, capacity.id)).rejects.toThrow('меньше');
+  expect(
+    (await pool.query('SELECT max_attendees,revision FROM events WHERE id=$1', [eventId])).rows[0],
+  ).toEqual({ max_attendees: 20, revision });
+  await expect(
+    drafts.prepare(actor, 'edit', { eventId, revision, settings: { max: 2, min: 1 } }),
+  ).rejects.toThrow('меньше');
+});
+
+it('changes minimum without generating historical alerts, applies notification toggles immediately and checks selected destinations', async () => {
+  const notification = new NotificationService(pool);
+
+  await notification.configure(actor, eventId, { minimum_reached: { enabled: true } });
+
+  const revision = (await pool.query('SELECT revision FROM events WHERE id=$1', [eventId])).rows[0]
+    .revision;
+
+  await drafts.confirm(
+    actor,
+    (await drafts.prepare(actor, 'edit', { eventId, revision, settings: { min: 1 } })).id,
+  );
+  expect(
+    (await pool.query("SELECT count(*) FROM event_publications WHERE kind='minimum_reached'"))
+      .rows[0].count,
+  ).toBe('0');
+  await notification.configure(actor, eventId, { minimum_reached: { enabled: false } });
+  expect((await notification.configure(actor, eventId)).effective.minimum_reached.enabled).toBe(
+    false,
+  );
+  await expect(
+    notification.configure(actor, eventId, { minimum_reached: { destinationIds: [999] } }),
+  ).rejects.toThrow('Недопустимое');
+});
+
+it('edits all structured fields and custom text, handles deleted posts and scopes known people to their organisations', async () => {
+  await drafts.confirm(
+    actor,
+    (
+      await drafts.prepare(actor, 'venue', {
+        ...venue,
+        name: 'Other Hall',
+        address: '90 Test',
+        parking: 'New parking',
+      })
+    ).id,
+  );
+  await pool.query('UPDATE events SET registration_deleted=TRUE WHERE id=$1', [eventId]);
+  await drafts.confirm(
+    actor,
+    (
+      await drafts.prepare(actor, 'edit', {
+        eventId,
+        revision: 0,
+        venue: 'Other Hall',
+        date: '2099-10-11',
+        endDate: '2099-10-12',
+        settings: {
+          startTime: '18:00',
+          endTime: '02:00',
+          price: 50,
+          currency: 'CAD',
+          payment: 'Updated payment',
+          min: 4,
+          max: 30,
+        },
+        registrationText: 'Custom signup text',
+      })
+    ).id,
+  );
+  const row = (await pool.query('SELECT * FROM events WHERE id=$1', [eventId])).rows[0];
+
+  expect(row.description).toBe('Custom signup text');
+  expect(row.snapshot.snapshot.venue.parking).toBe('New parking');
+  expect(row.snapshot.snapshot.settings).toMatchObject({
+    startTime: '18:00',
+    endTime: '02:00',
+    min: 4,
+    max: 30,
+    price: 50,
+  });
+  expect(row.roster_dirty).toBe(false);
+  expect(row.registration_deleted).toBe(true);
+  await sessions.remember(10, 'Admin A', 'admin_a');
+  await sessions.remember(20, 'Admin B', 'admin_b');
+  expect((await sessions.people(actor)).map((user) => user.display_name)).toEqual(['Admin A']);
+});
+
+it('preserves legacy command edits when preparing full structured edits', async () => {
+  await pool.query(
+    'UPDATE events SET max_attendees=35,description=$2,revision=revision+1 WHERE id=$1',
+    [eventId, 'Manually revised text'],
+  );
+  const editable = await drafts.editable(actor, eventId);
+
+  expect(editable.settings).toMatchObject({ max: 35 });
+  expect(editable.registrationText).toBe('Manually revised text');
+  await drafts.confirm(
+    actor,
+    (await drafts.prepare(actor, 'edit', { eventId, revision: 1, settings: { price: 30 } })).id,
+  );
+
+  const row = (
+    await pool.query('SELECT description,max_attendees,snapshot FROM events WHERE id=$1', [eventId])
+  ).rows[0];
+
+  expect(row.description).toBe('Manually revised text');
+  expect(row.max_attendees).toBe(35);
+  expect(row.snapshot.snapshot.settings.max).toBe(35);
+});
+
+it('deduplicates organisation creation across retries and rejects reuse for a different request', async () => {
+  const key = '11111111-1111-4111-8111-111111111111';
+
+  const ids = await Promise.all([
+    organisations.create(1, 'New club', 30, key),
+    organisations.create(1, 'New club', 30, key),
+  ]);
+
+  expect(ids[0]).toBe(ids[1]);
+  await expect(organisations.create(1, 'Other club', 30, key)).rejects.toThrow('уже использована');
+  await expect(organisations.create(10, 'New club', 30, key)).rejects.toThrow('Нет доступа');
+  expect(
+    (await pool.query('SELECT count(*) FROM organisations WHERE creation_key=$1', [key])).rows[0]
+      .count,
+  ).toBe('1');
+});
+
+it('clears forms on organisation changes in the service and rejects writes after fixed form expiry', async () => {
+  await organisations.setAdmin(1, other, 10, true);
+  let session = await sessions.load(10, 10);
+
+  session = await sessions.change(session, { organisationId: actor.organisationId });
+  session = await sessions.change(session, {
+    form: { kind: 'event', field: 'date', values: { payment: 'Club A private input' } },
+    newForm: true,
+  });
+  const changed = await sessions.change(session, { organisationId: other });
+
+  expect(changed.form).toBeNull();
+
+  const active = await sessions.change(changed, {
+    form: { kind: 'event', field: 'date', values: {} },
+    newForm: true,
+  });
+
+  await pool.query(
+    "UPDATE admin_sessions SET form_expires_at=CURRENT_TIMESTAMP-INTERVAL '1 second' WHERE actor_id=10",
+  );
+  await expect(
+    sessions.change(active, {
+      form: { kind: 'event', field: null, values: { date: '2099-10-04' } },
+    }),
+  ).rejects.toThrow('Форма изменена');
+});
+
+it('resolves a button-selected venue by its scoped ID even when aliases are ambiguous', async () => {
+  await drafts.confirm(
+    actor,
+    (
+      await drafts.prepare(actor, 'venue', {
+        ...venue,
+        name: 'Other Hall',
+        aliases: ['Test Hall'],
+        parking: 'Other parking',
+      })
+    ).id,
+  );
+  await expect(
+    drafts.prepare(actor, 'event', { venue: 'Test Hall', date: '2099-10-11' }),
+  ).rejects.toThrow('неоднозначно');
+
+  const selected = (await drafts.configuration(actor)).venues.find(
+    (row) => row.name === 'Test Hall',
+  );
+
+  const result = await drafts.confirm(
+    actor,
+    (
+      await drafts.prepare(actor, 'event', {
+        venue: 'Test Hall',
+        venueId: selected!.id,
+        date: '2099-10-11',
+      })
+    ).id,
+  );
+
+  expect(
+    (await pool.query('SELECT snapshot FROM events WHERE id=$1', [result.eventId])).rows[0].snapshot
+      .snapshot.venue.parking,
+  ).toBe('Original parking');
+});

@@ -1,3 +1,4 @@
+import { requireAdminSource } from './adminAccess';
 import type { Pool } from 'pg';
 import type { DraftActor } from './eventDraftService';
 import { DraftInputError } from './eventDraftValues';
@@ -23,15 +24,7 @@ export class NotificationService {
         actor.organisationId,
       ]);
 
-      const allowed = await client.query(
-        `SELECT 1 FROM destinations WHERE organisation_id=$1 AND chat_id=$2 AND topic_id=$3 AND 'admin'=ANY(purposes)
-        AND (EXISTS(SELECT 1 FROM app_admins WHERE user_id=$4) OR EXISTS(SELECT 1 FROM organisation_admins WHERE organisation_id=$1 AND user_id=$4))`,
-        [actor.organisationId, actor.chatId, actor.topicId, actor.actorId],
-      );
-
-      if (!allowed.rowCount) {
-        throw new DraftInputError('Нет прав администратора в этом чате/теме.');
-      }
+      await requireAdminSource(client, actor);
 
       if (eventId !== null) {
         const event = await client.query(

@@ -21,7 +21,15 @@ export function eventLabel(
       minute: '2-digit',
     });
 
-  return `${date} — ${event.venue || 'Площадка не указана'} — ${time(event.starts_at)}–${time(event.ends_at)}`;
+  const sameDay =
+    event.starts_at.toLocaleDateString('en-CA', { timeZone: 'America/Toronto' }) ===
+    event.ends_at.toLocaleDateString('en-CA', { timeZone: 'America/Toronto' });
+
+  const end = sameDay
+    ? time(event.ends_at)
+    : `${event.ends_at.toLocaleDateString('ru-RU', { timeZone: 'America/Toronto', day: 'numeric', month: 'long' })}, ${time(event.ends_at)}`;
+
+  return `${date} — ${event.venue || 'Площадка не указана'} — ${time(event.starts_at)}–${end}`;
 }
 
 export function historyText(rows: HistoryOperation[]): string {

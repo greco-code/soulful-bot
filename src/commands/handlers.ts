@@ -1,3 +1,4 @@
+import { setupPersonalAdministration } from './personalAdmin';
 import { setupEventDiscovery } from './eventDiscovery';
 import { handleBotError } from '../utils/botErrors';
 import { notificationCommand } from './notifications';
@@ -29,13 +30,6 @@ import { resolveOrganisation, requireRegistrationDestination } from '../middlewa
 import { setupOrganisationCommands, organisationCommands, organisationHelp } from './organisations';
 import { logger } from '../utils';
 
-// Basic commands
-const startCommand = (ctx: Context) => {
-  ctx.reply(MessageText.Welcome, {
-    message_thread_id: ctx.message?.message_thread_id,
-  });
-};
-
 const helpCommand = async (ctx: BotContext) => {
   const userId = ctx.from?.id;
 
@@ -48,9 +42,11 @@ const helpCommand = async (ctx: BotContext) => {
     return;
   }
 
-  const isAdmin = ctx.destination
-    ? await organisations.canManage(userId, ctx.destination.organisation_id)
-    : false;
+  const organisationId = ctx.adminActor?.organisationId ?? ctx.destination?.organisation_id;
+
+  const isAdmin = organisationId
+    ? await organisations.canManage(userId, organisationId)
+    : await organisations.isAppAdmin(userId);
   const helpText = `${isAdmin ? MessageText.HelpAdmin : MessageText.Help}\n\n${organisationHelp}\n\n${draftHelp}`;
 
   await ctx.reply(helpText, {
@@ -62,13 +58,14 @@ const helpCommand = async (ctx: BotContext) => {
 export const setupBotCommands = (bot: Bot<Context>) => {
   bot.catch(handleBotError);
   bot.use(resolveOrganisation);
+  setupPersonalAdministration(bot);
   setupOrganisationCommands(bot);
   setupDraftCommands(bot);
   setupEventDiscovery(bot);
   bot.command('notifications', notificationCommand);
 
   // Basic commands
-  bot.command(Commands.Start, startCommand);
+
   bot.command(Commands.Help, helpCommand);
   bot.command(Commands.Event, requireAdmin, requireRegistrationDestination, eventCommand);
 
@@ -133,6 +130,7 @@ export const setupBotCommands = (bot: Bot<Context>) => {
         'cancellations',
         'event_id',
         'events',
+        'menu',
       ];
 
       // Only show unknown command if it's not in our registered commands (case-sensitive check)

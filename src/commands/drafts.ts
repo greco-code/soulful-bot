@@ -8,7 +8,7 @@ import type { Bot, Context } from 'grammy';
 import type { BotContext } from '../types';
 import { eventScope } from '../middleware/organisation';
 import { eventDrafts } from '../services/eventDrafts';
-import { DraftInputError } from '../services/eventDraftValues';
+import { DraftInputError, object, integer } from '../services/eventDraftValues';
 import type { DraftActor } from '../services/eventDraftService';
 import { logger } from '../utils/logger';
 
@@ -16,15 +16,20 @@ export const draftCommands = [
   'event_defaults',
   'venue_save',
   'event_preview',
+  'event_edit',
   'event_settings',
   'publish_event',
   'publication_status',
 ];
 
 export const draftHelp =
-  'В назначении admin: /event_settings — настройки и площадки; /event_defaults JSON — настройки; /venue_save JSON — площадка; /event_preview JSON — событие. Изменения сохраняются только кнопкой подтверждения. /notifications org или ID — настройки уведомлений; /publication_status ID — статус; /publish_event ID — повторить только неотправленное.';
+  'В личном чате: /menu — кнопки и формы. В назначении admin или выбранной организации: /event_edit JSON — изменения с проверкой (eventId и нужные поля); /event_settings — настройки и площадки; /event_defaults JSON — настройки; /venue_save JSON — площадка; /event_preview JSON — событие. Изменения сохраняются только кнопкой подтверждения. /notifications org или ID — настройки уведомлений; /publication_status ID — статус; /publish_event ID — повторить только неотправленное.';
 
 function actor(ctx: BotContext): DraftActor {
+  if (ctx.adminActor) {
+    return ctx.adminActor;
+  }
+
   const scope = eventScope(ctx);
 
   if (!scope || !ctx.from || !ctx.destination?.purposes.includes('admin')) {
@@ -37,9 +42,9 @@ function actor(ctx: BotContext): DraftActor {
 async function reply(
   ctx: BotContext,
   value: string,
-  options: { draftId?: string; publish?: boolean; eventId?: number } = {},
+  options: { draftId?: string; publish?: boolean; eventId?: number; eventPreview?: boolean } = {},
 ): Promise<void> {
-  const { draftId, publish, eventId } = options;
+  const { draftId, publish, eventId, eventPreview } = options;
   const message = ctx.message || ctx.callbackQuery?.message;
   const topic = message && 'message_thread_id' in message ? message.message_thread_id : undefined;
   const chunks = splitTelegramText(value);
@@ -50,7 +55,11 @@ async function reply(
       reply_markup:
         draftId && i === chunks.length - 1
           ? new InlineKeyboard().text(
-              publish ? 'Подтвердить и опубликовать' : 'Проверено — сохранить',
+              publish
+                ? 'Подтвердить и опубликовать'
+                : eventPreview
+                  ? 'Подтвердить изменения'
+                  : 'Проверено — сохранить',
               `draft:${draftId}`,
             )
           : eventId && i === chunks.length - 1
@@ -60,7 +69,7 @@ async function reply(
             : undefined,
     });
 
-    if (draftId && publish) {
+    if (draftId && (publish || eventPreview)) {
       await eventDiscovery.saveCard(actor(ctx), sent.message_id, null, draftId);
     } else if (eventId) {
       await eventDiscovery.saveCard(actor(ctx), sent.message_id, eventId);
@@ -121,10 +130,28 @@ export async function draftCommand(ctx: BotContext): Promise<void> {
     }
 
     const kind =
-      command === '/event_defaults' ? 'defaults' : command === '/venue_save' ? 'venue' : 'event';
+      command === '/event_defaults'
+        ? 'defaults'
+        : command === '/venue_save'
+          ? 'venue'
+          : command === '/event_edit'
+            ? 'edit'
+            : 'event';
+
+    if (kind === 'edit') {
+      const data = object(input);
+      const current = await eventDrafts.editable(user, integer(data.eventId, 'eventId'));
+
+      input = { ...data, revision: current.revision };
+    }
+
     const preview = await eventDrafts.prepare(user, kind, input);
 
-    await reply(ctx, preview.text, { draftId: preview.id, publish: kind === 'event' });
+    await reply(ctx, preview.text, {
+      draftId: preview.id,
+      publish: kind === 'event',
+      eventPreview: kind === 'event' || kind === 'edit',
+    });
   } catch (error) {
     await reply(ctx, failure(error));
   }
@@ -161,6 +188,10 @@ export async function draftCallback(ctx: BotContext): Promise<void> {
 
     if (result.eventId === null) {
       await reply(ctx, 'Настройки сохранены.');
+    } else if (result.edited) {
+      await reply(ctx, 'Изменения сохранены. Обновление регистрации поставлено в очередь.', {
+        eventId: result.eventId,
+      });
     } else {
       await publishEvent(ctx, actor(ctx), result.eventId);
     }

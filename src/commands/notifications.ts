@@ -9,7 +9,7 @@ const notifications = new NotificationService(pool);
 
 export async function notificationCommand(ctx: BotContext): Promise<void> {
   try {
-    const scope = eventScope(ctx);
+    const scope = ctx.adminActor ?? eventScope(ctx);
 
     if (!scope || !ctx.from) {
       throw new DraftInputError('Используйте настроенный чат/тему admin.');

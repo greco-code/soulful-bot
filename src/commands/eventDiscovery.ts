@@ -13,6 +13,10 @@ import { publicationReport } from '../services/publicationValues';
 import { logger } from '../utils/logger';
 
 function actor(ctx: BotContext): DraftActor {
+  if (ctx.adminActor) {
+    return ctx.adminActor;
+  }
+
   const scope = eventScope(ctx);
 
   if (!scope || !ctx.from) {
@@ -85,6 +89,13 @@ export async function showEvent(ctx: BotContext, id: number): Promise<void> {
     .text('История', `ev:history:${id}:0:0`)
     .text('Кто вышел', `ev:history:${id}:1:0`);
 
+  if (ctx.chat?.type === 'private') {
+    keyboard
+      .row()
+      .text('Изменить событие', `ev:edit:${id}`)
+      .text('Уведомления', `ev:notifications:${id}`);
+  }
+
   await send(
     ctx,
     `${eventLabel(row)}\nУчастников: ${row.attendance}/${row.max_attendees}\n${row.registration_deleted ? 'Пост регистрации удалён.\n' : ''}ID события: ${row.id}\n\n${row.description}`,
@@ -102,8 +113,8 @@ export async function showHistory(
   const user = actor(ctx);
 
   if (
-    !ctx.destination?.is_private ||
-    !ctx.destination.purposes.includes('admin') ||
+    (!user.privateChat &&
+      (!ctx.destination?.is_private || !ctx.destination.purposes.includes('admin'))) ||
     !(await organisations.canManage(user.actorId, user.organisationId))
   ) {
     throw new DraftInputError(

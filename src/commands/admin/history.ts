@@ -7,7 +7,7 @@ import { DraftInputError } from '../../services/eventDraftValues';
 
 export async function eventIdCommand(ctx: BotContext): Promise<void> {
   try {
-    const scope = eventScope(ctx);
+    const scope = ctx.adminActor ?? eventScope(ctx);
 
     if (!scope || !ctx.from) {
       throw new DraftInputError('Используйте настроенный чат/тему администраторов.');

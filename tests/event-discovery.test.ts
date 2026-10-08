@@ -149,3 +149,9 @@ it('summarises sent deliveries while destination details remain available', () =
   expect(publicationReport(status, true)).toContain('Test group — Players');
   expect(publicationReport(status, true)).not.toContain('тема 3');
 });
+
+it('labels an overnight event with the actual Toronto end date', () => {
+  expect(eventLabel({ ...card, ends_at: new Date('2099-10-05T06:00Z') })).toContain(
+    '5 октября, 02:00',
+  );
+});

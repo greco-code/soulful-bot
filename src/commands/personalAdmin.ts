@@ -1,0 +1,994 @@
+import { randomUUID } from 'node:crypto';
+import { InlineKeyboard } from 'grammy';
+import type { Bot, Context } from 'grammy';
+import type { BotContext } from '../types';
+import { adminSessions } from '../services/adminSessions';
+import type { AdminSession, AdminForm } from '../services/adminSessionService';
+import { organisations } from '../services/organisations';
+import { eventDrafts } from '../services/eventDrafts';
+import type { DraftActor } from '../services/eventDraftService';
+import { DraftInputError, object, text } from '../services/eventDraftValues';
+import { pool } from '../db/db';
+import { NotificationService } from '../services/notificationService';
+import {
+  notificationKinds,
+  notificationPolicy,
+  parseNotifications,
+} from '../services/notificationSettings';
+import { eventDiscovery } from '../services/eventDiscovery';
+import { showEvents, showEvent } from './eventDiscovery';
+import { publications } from '../services/publications';
+import { publicationReport } from '../services/publicationValues';
+import { splitTelegramText } from '../utils/splitTelegramText';
+import { logger } from '../utils/logger';
+import { MessageText } from '../const';
+import { formLabels, settingLabels, applyFormInput } from './adminFormValues';
+
+import type { NotificationKind } from '../services/notificationSettings';
+
+const notifications = new NotificationService(pool);
+
+const notificationLabels = {
+  announcement: 'Анонсы',
+  minimum_reached: 'Минимум набран',
+  below_minimum: 'Меньше минимума',
+};
+
+function source(ctx: BotContext): { actorId: number; chatId: number } {
+  if (ctx.chat?.type !== 'private' || !ctx.from || ctx.chat.id !== ctx.from.id) {
+    throw new DraftInputError('Используйте личный чат с ботом.');
+  }
+
+  return { actorId: ctx.from.id, chatId: ctx.chat.id };
+}
+
+function actor(session: AdminSession): DraftActor {
+  if (session.organisation_id === null) {
+    throw new DraftInputError('Сначала выберите организацию.');
+  }
+
+  return {
+    organisationId: session.organisation_id,
+    actorId: Number(session.actor_id),
+    chatId: Number(session.chat_id),
+    topicId: 0,
+    privateChat: true,
+  };
+}
+
+function useSession(ctx: BotContext, session: AdminSession): void {
+  ctx.adminSession = session;
+  ctx.adminActor = session.organisation_id === null ? undefined : actor(session);
+}
+
+function button(session: AdminSession, action: string): string {
+  return `ui:${session.token}:${action}`;
+}
+
+async function panel(
+  ctx: BotContext,
+  value: string,
+  keyboard: InlineKeyboard,
+  draftId?: string,
+): Promise<void> {
+  const chunks = splitTelegramText(value);
+
+  for (let i = 0; i < chunks.length; i++) {
+    const sent = await ctx.reply(chunks[i], {
+      reply_markup:
+        i === chunks.length - 1
+          ? InlineKeyboard.from(keyboard.inline_keyboard.filter((row) => row.length))
+          : undefined,
+    });
+
+    if (draftId && ctx.adminActor) {
+      await eventDiscovery.saveCard(ctx.adminActor, sent.message_id, null, draftId);
+    }
+  }
+}
+
+async function choices(ctx: BotContext, session: AdminSession): Promise<void> {
+  const list = await organisations.list(Number(session.actor_id));
+  const keyboard = new InlineKeyboard();
+
+  for (const org of list) {
+    keyboard.text(org.name, button(session, `select:${org.id}`)).row();
+  }
+
+  if (await organisations.isAppAdmin(Number(session.actor_id))) {
+    keyboard.text('Создать организацию', button(session, 'neworg')).row();
+  }
+
+  await panel(ctx, list.length ? 'Выберите организацию:' : 'Нет доступных организаций.', keyboard);
+}
+
+async function home(ctx: BotContext, session: AdminSession): Promise<void> {
+  if (session.organisation_id === null) {
+    await choices(ctx, session);
+
+    return;
+  }
+
+  const org = (await organisations.list(Number(session.actor_id))).find(
+    (row) => row.id === session.organisation_id,
+  );
+
+  if (!org) {
+    const next = await adminSessions.change(session, { organisationId: null, form: null });
+
+    useSession(ctx, next);
+    await choices(ctx, next);
+
+    return;
+  }
+
+  const keyboard = new InlineKeyboard()
+    .text('События', button(session, 'events'))
+    .text('Создать событие', button(session, 'new'))
+    .row()
+    .text('Площадки', button(session, 'venues'))
+    .text('Настройки', button(session, 'settings'))
+    .row()
+    .text('Администраторы', button(session, 'admins'))
+    .text('Подключить чат/тему', button(session, 'connect'))
+    .row()
+    .text('Сменить организацию', button(session, 'orgs'));
+
+  await panel(ctx, org.name, keyboard);
+}
+
+async function showForm(ctx: BotContext, session: AdminSession): Promise<void> {
+  const form = session.form;
+
+  if (!form) {
+    await home(ctx, session);
+
+    return;
+  }
+
+  const keyboard = new InlineKeyboard();
+
+  if (form.field) {
+    await panel(
+      ctx,
+      `Введите: ${formLabels(form)[form.field]}.\nДля пустого паркинга/контакта или автоматического текста регистрации отправьте «-».`,
+      keyboard.text('Назад', button(session, 'back')).text('Отмена', button(session, 'cancel')),
+    );
+
+    return;
+  }
+
+  const values = form.values;
+  const settings = object(values[form.kind === 'venue' ? 'defaults' : 'settings'] ?? {});
+  const lines: string[] = [];
+
+  for (const [field, label] of Object.entries(formLabels(form))) {
+    const value =
+      Object.prototype.hasOwnProperty.call(settingLabels, field) && form.kind !== 'defaults'
+        ? settings[field]
+        : values[field];
+
+    lines.push(
+      `${label}: ${value === undefined ? 'не задано / наследуется' : Array.isArray(value) ? value.join(', ') : typeof value === 'object' ? 'настроено' : String(value)}`,
+    );
+    keyboard.text(label, button(session, `field:${field}`)).row();
+  }
+
+  keyboard
+    .text('Проверить', button(session, 'preview'))
+    .row()
+    .text('Отмена', button(session, 'cancel'))
+    .text('Сменить организацию', button(session, 'orgs'));
+  await panel(
+    ctx,
+    `Форма · ${form.kind === 'edit' ? 'изменение события' : form.kind === 'event' ? 'новое событие' : form.kind === 'venue' ? 'площадка' : form.kind === 'defaults' ? 'настройки' : 'администрирование'}\nДействует один час.\n${lines.join('\n')}`,
+    keyboard,
+  );
+}
+
+async function startForm(
+  ctx: BotContext,
+  session: AdminSession,
+  kind: AdminForm['kind'],
+  values: Record<string, unknown> = {},
+): Promise<void> {
+  const next = await adminSessions.change(session, {
+    form: { id: randomUUID(), kind, field: null, values },
+    newForm: true,
+  });
+
+  useSession(ctx, next);
+  await showForm(ctx, next);
+}
+
+async function field(ctx: BotContext, session: AdminSession, name: string): Promise<void> {
+  const form = session.form;
+
+  if (!form || !Object.prototype.hasOwnProperty.call(formLabels(form), name)) {
+    throw new DraftInputError('Форма недоступна. Откройте /menu.');
+  }
+
+  if (name === 'notifications') {
+    await formNotifications(ctx, session);
+
+    return;
+  }
+
+  if (name === 'venue' || name === 'registrationId') {
+    const config = await eventDrafts.configuration(actor(session));
+    const keyboard = new InlineKeyboard();
+
+    if (name === 'venue') {
+      for (const venue of config.venues) {
+        keyboard.text(venue.name, button(session, `venuepick:${venue.id}`)).row();
+      }
+    } else {
+      for (const destination of config.destinations.filter((d) =>
+        d.purposes.includes('registrations'),
+      )) {
+        keyboard
+          .text(
+            `${destination.chat_title || ''} ${destination.name}`.trim(),
+            button(session, `destpick:${destination.id}`),
+          )
+          .row();
+      }
+    }
+
+    keyboard.text('Назад', button(session, 'back'));
+    await panel(
+      ctx,
+      name === 'venue' ? 'Выберите сохранённую площадку:' : 'Выберите чат/тему регистрации:',
+      keyboard,
+    );
+
+    return;
+  }
+
+  if (name === 'announcementLink') {
+    const holder =
+      form.kind === 'defaults'
+        ? form.values
+        : object(form.values[form.kind === 'venue' ? 'defaults' : 'settings'] ?? {});
+    const changed = { ...holder, announcementLink: !(holder.announcementLink ?? true) };
+
+    const values =
+      form.kind === 'defaults'
+        ? changed
+        : { ...form.values, [form.kind === 'venue' ? 'defaults' : 'settings']: changed };
+
+    const next = await adminSessions.change(session, {
+      form: { ...form, values, draftId: undefined },
+    });
+
+    await showForm(ctx, next);
+
+    return;
+  }
+
+  const next = await adminSessions.change(session, {
+    form: { ...form, field: name, draftId: undefined },
+  });
+
+  useSession(ctx, next);
+  await showForm(ctx, next);
+}
+
+async function showVenues(ctx: BotContext, session: AdminSession): Promise<void> {
+  const config = await eventDrafts.configuration(actor(session));
+  const keyboard = new InlineKeyboard();
+
+  for (const venue of config.venues) {
+    keyboard.text(venue.name, button(session, `venueform:${venue.id}`)).row();
+  }
+
+  await panel(
+    ctx,
+    'Сохранённые площадки:',
+    keyboard
+      .text('Добавить', button(session, 'newvenue'))
+      .row()
+      .text('Меню', button(session, 'home')),
+  );
+}
+
+async function showAdmins(ctx: BotContext, session: AdminSession): Promise<void> {
+  const user = actor(session);
+  const people = await adminSessions.people(user);
+  const ids = await organisations.admins(user.actorId, user.organisationId);
+  const keyboard = new InlineKeyboard();
+
+  for (const id of ids) {
+    const person = people.find((row) => row.user_id === id);
+
+    keyboard
+      .text(
+        `Удалить: ${person?.display_name || `Telegram ID ${id}`}`,
+        button(session, `askremove:${id}`),
+      )
+      .row();
+  }
+
+  for (const person of people.filter((row) => !row.admin)) {
+    keyboard
+      .text(
+        `Добавить: ${person.display_name}${person.username ? ` (@${person.username})` : ''}`,
+        button(session, `askadd:${person.user_id}`),
+      )
+      .row();
+  }
+
+  keyboard
+    .text('Добавить по Telegram ID', button(session, 'externaladmin'))
+    .row()
+    .text('Меню', button(session, 'home'));
+  await panel(ctx, 'Администраторы организации:', keyboard);
+}
+
+async function showNotifications(
+  ctx: BotContext,
+  session: AdminSession,
+  eventId: number | null,
+): Promise<void> {
+  const user = actor(session);
+  const config = await notifications.configure(user, eventId);
+  const keyboard = new InlineKeyboard();
+
+  for (const kind of notificationKinds) {
+    const policy = notificationPolicy(config.defaults, config.overrides, kind);
+
+    keyboard
+      .text(
+        `${notificationLabels[kind]}: ${policy.enabled ? 'вкл' : 'выкл'}`,
+        button(session, `toggle:${eventId ?? 0}:${kind}`),
+      )
+      .text('Куда', button(session, `notifydest:${eventId ?? 0}:${kind}`))
+      .row();
+  }
+
+  if (eventId !== null) {
+    keyboard.text('Наследовать настройки организации', button(session, `inherit:${eventId}`)).row();
+  }
+
+  await panel(
+    ctx,
+    `${eventId === null ? 'Уведомления организации' : 'Уведомления события'}\nПереключатели применяются сразу.`,
+    keyboard.text('Меню', button(session, 'home')),
+  );
+}
+
+async function formNotifications(
+  ctx: BotContext,
+  session: AdminSession,
+  kind?: NotificationKind,
+): Promise<void> {
+  const form = session.form;
+
+  if (!form || form.kind !== 'event') {
+    throw new DraftInputError('Форма события недоступна.');
+  }
+
+  const config = await notifications.configure(actor(session), null);
+  const overrides = parseNotifications(form.values.notifications ?? {});
+  const keyboard = new InlineKeyboard();
+
+  if (kind) {
+    const policy = notificationPolicy(config.defaults, overrides, kind);
+
+    const available = (await eventDrafts.configuration(actor(session))).destinations.filter(
+      (row) =>
+        row.purposes.includes(kind === 'announcement' ? 'announcements' : 'notifications') &&
+        (kind === 'announcement' || row.is_private),
+    );
+
+    for (const row of available) {
+      keyboard
+        .text(
+          `${!policy.destinationIds || policy.destinationIds.includes(row.id) ? '✓ ' : ''}${row.name}`,
+          button(session, `fnd:${kind}:${row.id}`),
+        )
+        .row();
+    }
+
+    keyboard.text('Назад', button(session, 'field:notifications'));
+  } else {
+    for (const type of notificationKinds) {
+      const policy = notificationPolicy(config.defaults, overrides, type);
+
+      keyboard
+        .text(
+          `${notificationLabels[type]}: ${policy.enabled ? 'вкл' : 'выкл'}`,
+          button(session, `fnt:${type}`),
+        )
+        .text('Куда', button(session, `fnwhere:${type}`))
+        .row();
+    }
+
+    keyboard.text('Назад', button(session, 'back'));
+  }
+
+  await panel(
+    ctx,
+    'Уведомления нового события. Изменения применятся после подтверждения публикации.',
+    keyboard,
+  );
+}
+
+async function changeFormNotification(
+  ctx: BotContext,
+  session: AdminSession,
+  action: string,
+  raw?: string,
+  destination?: string,
+): Promise<void> {
+  const kind = notificationKinds.find((value) => value === raw);
+  const form = session.form;
+
+  if (!kind || !form || form.kind !== 'event') {
+    throw new DraftInputError('Форма уведомлений недоступна.');
+  }
+
+  if (action === 'fnwhere') {
+    await formNotifications(ctx, session, kind);
+
+    return;
+  }
+
+  const config = await notifications.configure(actor(session), null);
+  const overrides = parseNotifications(form.values.notifications ?? {});
+  const policy = notificationPolicy(config.defaults, overrides, kind);
+
+  if (action === 'fnt') {
+    overrides[kind] = { ...overrides[kind], enabled: !policy.enabled };
+  } else {
+    const available = (await eventDrafts.configuration(actor(session))).destinations.filter(
+      (row) =>
+        row.purposes.includes(kind === 'announcement' ? 'announcements' : 'notifications') &&
+        (kind === 'announcement' || row.is_private),
+    );
+    const id = Number(destination);
+
+    if (!available.some((row) => row.id === id)) {
+      throw new DraftInputError('Назначение недоступно.');
+    }
+
+    const ids = policy.destinationIds ?? available.map((row) => row.id);
+
+    overrides[kind] = {
+      ...overrides[kind],
+      destinationIds: ids.includes(id) ? ids.filter((value) => value !== id) : [...ids, id],
+    };
+  }
+
+  session = await adminSessions.change(session, {
+    form: { ...form, values: { ...form.values, notifications: overrides }, draftId: undefined },
+  });
+  useSession(ctx, session);
+  await formNotifications(ctx, session, action === 'fnd' ? kind : undefined);
+}
+
+async function preview(ctx: BotContext, session: AdminSession): Promise<void> {
+  const form = session.form;
+
+  if (!form) {
+    throw new DraftInputError('Нет активной формы.');
+  }
+
+  if (form.kind === 'admin_add' || form.kind === 'org_create') {
+    const userId = Number(form.kind === 'admin_add' ? form.values.userId : form.values.adminId);
+
+    const known =
+      session.organisation_id === null
+        ? undefined
+        : (await adminSessions.people(actor(session))).find(
+            (person) => Number(person.user_id) === userId,
+          );
+
+    const labelName = known
+      ? `${known.display_name}${known.username ? ` (@${known.username})` : ''}`
+      : userId === ctx.from?.id
+        ? `${ctx.from.first_name} ${ctx.from.last_name || ''}`.trim()
+        : `Telegram ID ${userId}`;
+
+    const label =
+      form.kind === 'admin_add'
+        ? `Добавить администратора: ${labelName}`
+        : `Создать организацию: ${text(form.values.name, 'название', 100)}\nПервый администратор: ${labelName}`;
+
+    session = await adminSessions.change(session, { form: { ...form, reviewed: true } });
+    useSession(ctx, session);
+    await panel(
+      ctx,
+      label,
+      new InlineKeyboard()
+        .text('Подтвердить', button(session, 'confirm'))
+        .text('Назад', button(session, 'back')),
+    );
+
+    return;
+  }
+
+  const result = await eventDrafts.prepare(actor(session), form.kind, form.values);
+
+  const next = await adminSessions.change(session, {
+    form: { ...form, field: null, draftId: result.id },
+  });
+
+  useSession(ctx, next);
+  await panel(
+    ctx,
+    result.text,
+    new InlineKeyboard()
+      .text(
+        form.kind === 'event' ? 'Подтвердить и опубликовать' : 'Подтвердить',
+        button(next, 'confirm'),
+      )
+      .text('Назад', button(next, 'back'))
+      .text('Отмена', button(next, 'cancel')),
+    result.id,
+  );
+}
+
+async function confirm(ctx: BotContext, session: AdminSession): Promise<void> {
+  const form = session.form;
+
+  if (!form) {
+    throw new DraftInputError('Нет активной формы.');
+  }
+
+  if ((form.kind === 'org_create' || form.kind === 'admin_add') && !form.reviewed) {
+    throw new DraftInputError('Сначала проверьте изменения.');
+  }
+
+  if (form.kind === 'org_create') {
+    if (!form.id) {
+      throw new DraftInputError('Форма недоступна. Начните создание заново.');
+    }
+
+    const id = await organisations.create(
+      Number(session.actor_id),
+      text(form.values.name, 'название', 100),
+      Number(form.values.adminId),
+      form.id,
+    );
+
+    session = await adminSessions.change(session, { organisationId: id, form: null });
+  } else if (form.kind === 'admin_add') {
+    const user = actor(session);
+
+    await organisations.setAdmin(
+      user.actorId,
+      user.organisationId,
+      Number(form.values.userId),
+      true,
+    );
+    session = await adminSessions.change(session, { form: null });
+  } else {
+    if (!form.draftId) {
+      throw new DraftInputError('Сначала проверьте preview.');
+    }
+
+    const user = actor(session);
+    const result = await eventDrafts.confirm(user, form.draftId);
+
+    session = await adminSessions.change(session, { form: null });
+    useSession(ctx, session);
+
+    if (result.eventId !== null) {
+      if (form.kind === 'event') {
+        await ctx.reply(
+          publicationReport(await publications.publish(user, result.eventId, ctx.api)),
+        );
+      } else {
+        await ctx.reply('Изменения сохранены. Обновление поста поставлено в очередь.');
+      }
+
+      await showEvent(ctx, result.eventId);
+    } else {
+      await ctx.reply('Настройки сохранены.');
+    }
+  }
+
+  useSession(ctx, session);
+  await home(ctx, session);
+}
+
+async function dispatch(
+  ctx: BotContext,
+  session: AdminSession,
+  action: string,
+  value?: string,
+  extra?: string,
+): Promise<void> {
+  useSession(ctx, session);
+  const form = session.form;
+
+  if (action === 'home' || action === 'cancel') {
+    session = await adminSessions.change(session, { form: null });
+    useSession(ctx, session);
+    await home(ctx, session);
+  } else if (action === 'orgs') {
+    await choices(ctx, session);
+  } else if (action === 'select') {
+    session = await adminSessions.change(session, { organisationId: Number(value), form: null });
+    useSession(ctx, session);
+    await home(ctx, session);
+  } else if (action === 'events') {
+    await showEvents(ctx);
+  } else if (action === 'new') {
+    await startForm(ctx, session, 'event');
+  } else if (action === 'neworg') {
+    if (!(await organisations.isAppAdmin(Number(session.actor_id)))) {
+      throw new DraftInputError('Нет доступа.');
+    }
+
+    await startForm(ctx, session, 'org_create', { adminId: Number(session.actor_id) });
+  } else if (action === 'newvenue') {
+    await startForm(ctx, session, 'venue', { aliases: [], parking: '', contact: '', defaults: {} });
+  } else if (action === 'venues') {
+    await showVenues(ctx, session);
+  } else if (action === 'venueform') {
+    const venue = (await eventDrafts.configuration(actor(session))).venues.find(
+      (row) => row.id === Number(value),
+    );
+
+    if (!venue) {
+      throw new DraftInputError('Площадка недоступна.');
+    }
+
+    const { id: _id, ...values } = venue;
+
+    await startForm(ctx, session, 'venue', values);
+  } else if (action === 'settings') {
+    await panel(
+      ctx,
+      'Настройки организации:',
+      new InlineKeyboard()
+        .text('Параметры событий', button(session, 'defaults'))
+        .row()
+        .text('Уведомления', button(session, 'notifications:0'))
+        .row()
+        .text('Меню', button(session, 'home')),
+    );
+  } else if (action === 'defaults') {
+    await startForm(ctx, session, 'defaults', {
+      ...(await eventDrafts.configuration(actor(session))).defaults,
+    });
+  } else if (action === 'fnt' || action === 'fnd' || action === 'fnwhere') {
+    await changeFormNotification(ctx, session, action, value, extra);
+  } else if (action === 'field') {
+    await field(ctx, session, value || '');
+  } else if (action === 'back') {
+    if (!form) {
+      await home(ctx, session);
+    } else {
+      session = await adminSessions.change(session, {
+        form: { ...form, field: null, draftId: undefined, reviewed: false },
+      });
+      await showForm(ctx, session);
+    }
+  } else if (action === 'preview') {
+    await preview(ctx, session);
+  } else if (action === 'confirm') {
+    await confirm(ctx, session);
+  } else if (action === 'venuepick' || action === 'destpick') {
+    if (!form) {
+      throw new DraftInputError('Нет активной формы.');
+    }
+
+    const config = await eventDrafts.configuration(actor(session));
+    const values = { ...form.values };
+
+    if (action === 'venuepick') {
+      const venue = config.venues.find((row) => row.id === Number(value));
+
+      if (!venue) {
+        throw new DraftInputError('Площадка недоступна.');
+      }
+
+      values.venue = venue.name;
+      values.venueId = venue.id;
+    } else {
+      if (
+        !config.destinations.some(
+          (row) => row.id === Number(value) && row.purposes.includes('registrations'),
+        )
+      ) {
+        throw new DraftInputError('Назначение недоступно.');
+      }
+
+      values.registrationId = Number(value);
+    }
+
+    session = await adminSessions.change(session, {
+      form: { ...form, values, field: null, draftId: undefined, reviewed: false },
+    });
+    await showForm(ctx, session);
+  } else if (action === 'admins') {
+    await showAdmins(ctx, session);
+  } else if (action === 'externaladmin') {
+    await startForm(ctx, session, 'admin_add');
+  } else if (action === 'askadd') {
+    const people = await adminSessions.people(actor(session));
+
+    if (!people.some((row) => row.user_id === value)) {
+      throw new DraftInputError('Пользователь недоступен.');
+    }
+
+    await startForm(ctx, session, 'admin_add', { userId: Number(value) });
+  } else if (action === 'askremove') {
+    const user = actor(session);
+
+    if (!(await organisations.admins(user.actorId, user.organisationId)).includes(value || '')) {
+      throw new DraftInputError('Администратор недоступен.');
+    }
+
+    const name =
+      (await adminSessions.people(user)).find((row) => row.user_id === value)?.display_name ||
+      `Telegram ID ${value}`;
+
+    await panel(
+      ctx,
+      `Удалить администратора ${name}?`,
+      new InlineKeyboard()
+        .text('Удалить', button(session, `remove:${value}`))
+        .text('Назад', button(session, 'admins')),
+    );
+  } else if (action === 'remove') {
+    const user = actor(session);
+
+    await organisations.setAdmin(user.actorId, user.organisationId, Number(value), false);
+    await ctx.reply('Администратор удалён.');
+
+    if (!(await organisations.canManage(user.actorId, user.organisationId))) {
+      session = await adminSessions.change(session, { organisationId: null, form: null });
+      useSession(ctx, session);
+      await choices(ctx, session);
+    } else {
+      await showAdmins(ctx, session);
+    }
+  } else if (action === 'connect') {
+    await panel(
+      ctx,
+      `Перейдите в нужную группу и тему. Добавьте бота администратором и выполните:\n/destination_bind ${session.organisation_id} private|public registrations,announcements,admin,notifications Название\nВыберите нужные роли через запятую. Для notifications требуется приватная группа. Команда проверит ваши права и права бота.`,
+      new InlineKeyboard().text('Меню', button(session, 'home')),
+    );
+  } else if (action === 'notifications') {
+    await showNotifications(ctx, session, Number(value) || null);
+  } else if (action === 'toggle' || action === 'notifydest') {
+    const eventId = Number(value) || null;
+
+    const kind = notificationKinds.find((kind) => kind === extra);
+
+    if (!kind) {
+      throw new DraftInputError('Некорректный тип уведомления.');
+    }
+
+    const config = await notifications.configure(actor(session), eventId);
+    const policy = notificationPolicy(config.defaults, config.overrides, kind);
+
+    if (action === 'toggle') {
+      await notifications.configure(actor(session), eventId, {
+        [kind]: { enabled: !policy.enabled },
+      });
+      await showNotifications(ctx, session, eventId);
+    } else {
+      const destinations = (await eventDrafts.configuration(actor(session))).destinations.filter(
+        (row) =>
+          row.purposes.includes(kind === 'announcement' ? 'announcements' : 'notifications') &&
+          (kind === 'announcement' || row.is_private),
+      );
+      const keyboard = new InlineKeyboard();
+
+      for (const row of destinations) {
+        keyboard
+          .text(
+            `${!policy.destinationIds || policy.destinationIds.includes(row.id) ? '✓ ' : ''}${row.name}`,
+            button(session, `nd:${value}:${kind}:${row.id}`),
+          )
+          .row();
+      }
+
+      await panel(
+        ctx,
+        `Куда отправлять: ${notificationLabels[kind]}`,
+        keyboard.text('Назад', button(session, `notifications:${value}`)),
+      );
+    }
+  } else if (action === 'inherit') {
+    await notifications.configure(
+      actor(session),
+      Number(value),
+      Object.fromEntries(notificationKinds.map((kind) => [kind, {}])),
+    );
+    await showNotifications(ctx, session, Number(value));
+  } else {
+    throw new DraftInputError('Некорректное действие.');
+  }
+}
+
+async function failure(ctx: BotContext, error: unknown): Promise<void> {
+  const known =
+    error instanceof Error &&
+    [
+      'Нельзя удалить последнего администратора организации',
+      'Нет доступа',
+      'Некорректный ID',
+    ].includes(error.message);
+
+  (error instanceof DraftInputError || known ? logger.warn : logger.error)(
+    'Personal administration request rejected or failed',
+    {
+      error,
+      operation: 'personal_administration',
+      updateId: ctx.update.update_id,
+      organisationId: ctx.adminActor?.organisationId,
+      userId: ctx.from?.id,
+    },
+  );
+
+  await ctx.reply(
+    error instanceof DraftInputError || known
+      ? error.message
+      : 'Не удалось выполнить действие. Откройте /menu и проверьте состояние.',
+  );
+}
+
+export async function personalMenu(ctx: BotContext): Promise<void> {
+  if (ctx.chat?.type !== 'private') {
+    await ctx.reply(MessageText.Welcome, { message_thread_id: ctx.message?.message_thread_id });
+
+    return;
+  }
+
+  try {
+    const user = source(ctx);
+    let session = await adminSessions.load(user.actorId, user.chatId);
+
+    if (
+      session.organisation_id !== null &&
+      !(await organisations.canManage(user.actorId, session.organisation_id))
+    ) {
+      session = await adminSessions.change(session, { organisationId: null, form: null });
+    }
+
+    session = await adminSessions.change(session, {});
+    useSession(ctx, session);
+
+    if (session.form) {
+      await showForm(ctx, session);
+    } else {
+      await home(ctx, session);
+    }
+  } catch (error) {
+    await failure(ctx, error);
+  }
+}
+
+export async function personalCallback(ctx: BotContext): Promise<void> {
+  try {
+    const user = source(ctx);
+    const [, token, action, value, extra, last] = ctx.callbackQuery?.data?.split(':') || [];
+    let session = await adminSessions.load(user.actorId, user.chatId, token);
+
+    // Claim this panel before any side effect; concurrent or replayed buttons become stale.
+    session = await adminSessions.change(session, {});
+    useSession(ctx, session);
+
+    if (action === 'nd') {
+      const kind = notificationKinds.find((kind) => kind === extra);
+
+      if (!kind || !last) {
+        throw new DraftInputError('Некорректный тип уведомления или назначение.');
+      }
+
+      const eventId = Number(value) || null;
+      const config = await notifications.configure(actor(session), eventId);
+      const policy = notificationPolicy(config.defaults, config.overrides, kind);
+
+      const available = (await eventDrafts.configuration(actor(session))).destinations.filter(
+        (row) =>
+          row.purposes.includes(kind === 'announcement' ? 'announcements' : 'notifications') &&
+          (kind === 'announcement' || row.is_private),
+      );
+      const id = Number(last);
+
+      if (!available.some((row) => row.id === id)) {
+        throw new DraftInputError('Назначение недоступно.');
+      }
+
+      const ids = policy.destinationIds ?? available.map((row) => row.id);
+
+      await notifications.configure(actor(session), eventId, {
+        [kind]: {
+          destinationIds: ids.includes(id) ? ids.filter((item) => item !== id) : [...ids, id],
+        },
+      });
+      await dispatch(ctx, session, 'notifydest', value, kind);
+    } else {
+      await dispatch(ctx, session, action, value, extra);
+    }
+  } catch (error) {
+    await failure(ctx, error);
+  } finally {
+    await ctx.answerCallbackQuery().catch((error) =>
+      logger.warn('Personal menu acknowledgement failed', {
+        error,
+        operation: 'personal_acknowledgement',
+      }),
+    );
+  }
+}
+
+export async function personalEventCallback(ctx: BotContext): Promise<void> {
+  try {
+    const user = source(ctx);
+    let session = await adminSessions.load(user.actorId, user.chatId);
+
+    useSession(ctx, session);
+
+    const mapping = await eventDiscovery.mapping(
+      actor(session),
+      ctx.callbackQuery?.message?.message_id || 0,
+      true,
+    );
+
+    if (!mapping) {
+      throw new DraftInputError('Карточка недоступна. Откройте /events.');
+    }
+
+    const [, action, id] = ctx.callbackQuery?.data?.split(':') || [];
+
+    if (mapping.event_id !== Number(id)) {
+      throw new DraftInputError('Событие недоступно.');
+    }
+
+    session = await adminSessions.change(session, {});
+    useSession(ctx, session);
+
+    if (action === 'edit') {
+      await startForm(ctx, session, 'edit', await eventDrafts.editable(actor(session), Number(id)));
+    } else {
+      await showNotifications(ctx, session, Number(id));
+    }
+  } catch (error) {
+    await failure(ctx, error);
+  } finally {
+    await ctx.answerCallbackQuery().catch((error) =>
+      logger.warn('Personal event acknowledgement failed', {
+        error,
+        operation: 'personal_acknowledgement',
+      }),
+    );
+  }
+}
+
+export async function personalText(ctx: BotContext, next: () => Promise<void>): Promise<void> {
+  if (
+    ctx.chat?.type !== 'private' ||
+    !ctx.adminSession?.form?.field ||
+    !ctx.message?.text ||
+    ctx.message.text.startsWith('/')
+  ) {
+    await next();
+
+    return;
+  }
+
+  try {
+    const form = applyFormInput(ctx.adminSession.form, ctx.message.text);
+    const session = await adminSessions.change(ctx.adminSession, { form });
+
+    useSession(ctx, session);
+    await showForm(ctx, session);
+  } catch (error) {
+    await failure(ctx, error);
+  }
+}
+
+export function setupPersonalAdministration(bot: Bot<Context>): void {
+  bot.command(['start', 'menu'], personalMenu);
+  bot.callbackQuery(/^ui:/, personalCallback);
+  bot.callbackQuery(/^ev:(edit|notifications):/, personalEventCallback);
+  bot.on('message:text', personalText);
+}

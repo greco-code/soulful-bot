@@ -20,6 +20,8 @@ const applicationReasons = new Map(
   Object.entries({
     'Access denied': 'Access denied',
     'Нет доступа': 'Organisation access denied',
+    'Нельзя удалить последнего администратора организации':
+      'Cannot remove the last organisation administrator',
     'Event unavailable': 'Event unavailable in the requested scope',
     'Capacity is below attendance': 'Requested capacity is below current attendance',
     'Invalid capacity': 'Invalid capacity',

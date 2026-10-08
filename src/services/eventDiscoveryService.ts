@@ -1,3 +1,4 @@
+import { requireAdminSource } from './adminAccess';
 import type { Pool, PoolClient } from 'pg';
 import type { DraftActor } from './eventDraftService';
 import { DraftInputError } from './eventDraftValues';
@@ -50,22 +51,11 @@ export class EventDiscoveryService {
         actor.organisationId,
       ]);
 
-      const role = await client.query(
-        `SELECT 1 WHERE EXISTS (SELECT 1 FROM app_admins WHERE user_id=$1)
-        OR EXISTS (SELECT 1 FROM organisation_admins WHERE user_id=$1 AND organisation_id=$2)`,
-        [actor.actorId, actor.organisationId],
-      );
-
-      const source = await client.query(
-        `SELECT 1 FROM destinations WHERE organisation_id=$1 AND chat_id=$2 AND topic_id=$3
-        AND ('admin'=ANY(purposes) OR ($5::BOOLEAN AND 'registrations'=ANY(purposes)))
-        AND (NOT $4::BOOLEAN OR is_private) FOR SHARE`,
-        [actor.organisationId, actor.chatId, actor.topicId, privateOnly, signupAllowed],
-      );
-
-      if (!org.rowCount || !role.rowCount || !source.rowCount) {
-        throw new DraftInputError('Нет доступа к событиям в этом чате/теме.');
+      if (!org.rowCount) {
+        throw new DraftInputError('Организация недоступна.');
       }
+
+      await requireAdminSource(client, actor, privateOnly, signupAllowed);
 
       const result = await work(client);
 

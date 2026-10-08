@@ -1,3 +1,5 @@
+import { createHash } from 'node:crypto';
+import { DraftInputError } from './eventDraftValues';
 import type { Pool, PoolClient } from 'pg';
 
 export const purposes = ['registrations', 'announcements', 'admin', 'notifications'] as const;
@@ -51,6 +53,11 @@ export class OrganisationService {
     ]);
   }
 
+  async isAppAdmin(userId: number): Promise<boolean> {
+    return !!(await this.pool.query('SELECT 1 FROM app_admins WHERE user_id=$1', [userId]))
+      .rowCount;
+  }
+
   async canManage(userId: number, organisationId: number): Promise<boolean> {
     const result = await this.pool.query(
       `SELECT 1 FROM organisations WHERE id = $2 AND (
@@ -100,7 +107,12 @@ export class OrganisationService {
     }
   }
 
-  async create(actor: number, name: string, initialAdmin: number): Promise<number> {
+  async create(
+    actor: number,
+    name: string,
+    initialAdmin: number,
+    creationKey?: string,
+  ): Promise<number> {
     name = nameValue(name);
     positiveId(String(initialAdmin));
 
@@ -114,9 +126,40 @@ export class OrganisationService {
         throw new Error('Нет доступа');
       }
 
+      const fingerprint = createHash('sha256')
+        .update(JSON.stringify([actor, name, initialAdmin]))
+        .digest('hex');
+
+      if (creationKey) {
+        if (!/^[a-f0-9-]{36}$/.test(creationKey)) {
+          throw new DraftInputError('Форма организации недоступна.');
+        }
+
+        await client.query('SELECT pg_advisory_xact_lock(hashtextextended($1,0))', [
+          `org-create:${creationKey}`,
+        ]);
+
+        const previous = (
+          await client.query<{ id: number; creation_fingerprint: string }>(
+            'SELECT id,creation_fingerprint FROM organisations WHERE creation_key=$1',
+            [creationKey],
+          )
+        ).rows[0];
+
+        if (previous) {
+          if (previous.creation_fingerprint !== fingerprint) {
+            throw new DraftInputError(
+              'Форма уже использована. Выберите созданную организацию через /menu.',
+            );
+          }
+
+          return previous.id;
+        }
+      }
+
       const { rows } = await client.query<{ id: number }>(
-        'INSERT INTO organisations (name) VALUES ($1) RETURNING id',
-        [name],
+        'INSERT INTO organisations (name,creation_key,creation_fingerprint) VALUES ($1,$2,$3) RETURNING id',
+        [name, creationKey ?? null, creationKey ? fingerprint : null],
       );
 
       await client.query(
