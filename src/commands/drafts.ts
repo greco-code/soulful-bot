@@ -8,7 +8,6 @@ import { eventScope } from '../middleware/organisation';
 import { eventDrafts } from '../services/eventDrafts';
 import { DraftInputError } from '../services/eventDraftValues';
 import type { DraftActor } from '../services/eventDraftService';
-import { rateLimitCallbacks } from '../middleware/rateLimit';
 import { logger } from '../utils/logger';
 
 export const draftCommands = [
@@ -72,10 +71,12 @@ async function reply(
 
 function failure(error: unknown): string {
   if (error instanceof DraftInputError) {
+    logger.warn('Draft request rejected', { error, operation: 'draft_request' });
+
     return error.message;
   }
 
-  logger.error('Draft operation failed'); // Do not log user/payment payloads or database error details.
+  logger.error('Draft operation failed', error); // Do not log user/payment payloads or database error details.
 
   return 'Не удалось сохранить изменения. Попробуйте снова.';
 }
@@ -140,7 +141,12 @@ async function publishEvent(ctx: BotContext, user: DraftActor, eventId: number):
       return;
     }
 
-    logger.warn('Publication result unavailable', { eventId });
+    logger.error('Publication result unavailable; inspect saved status before retrying', {
+      error,
+      eventId,
+      operation: 'publication',
+      retryable: false,
+    });
     await reply(
       ctx,
       `Результат публикации события ${eventId} не подтверждён. Проверьте /publication_status ${eventId} перед повтором.`,
@@ -164,7 +170,10 @@ export async function draftCallback(ctx: BotContext): Promise<void> {
   try {
     await ctx.answerCallbackQuery();
   } catch {
-    logger.warn('Draft callback acknowledgement failed');
+    logger.warn('Draft callback acknowledgement failed', {
+      operation: 'draft_acknowledgement',
+      updateId: ctx.update.update_id,
+    });
   }
 }
 
@@ -173,5 +182,5 @@ export function setupDraftCommands(bot: Bot<Context>): void {
     bot.command(command, draftCommand);
   }
 
-  bot.callbackQuery(/^draft:/, rateLimitCallbacks, draftCallback);
+  bot.callbackQuery(/^draft:/, draftCallback);
 }

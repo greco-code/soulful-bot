@@ -161,7 +161,17 @@ export async function refreshRoster(
         }
 
         await db.query('COMMIT');
-        logger.error('Registration message refresh failed');
+        logger.error('Registration message refresh failed', {
+          error,
+          operation: 'roster_edit',
+          eventId,
+          organisationId,
+          chatId,
+          messageId,
+          attempt: attempts,
+          retryable: !terminal && attempts < 5,
+          retryAfter: Math.max(1, failure.retryAfter, Math.min(300, 2 ** attempts)),
+        });
 
         return;
       }

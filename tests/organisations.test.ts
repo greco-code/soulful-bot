@@ -153,7 +153,8 @@ it('explains missing topic permissions and logs the actionable reason', async ()
     message_thread_id: 5,
   });
   expect(logger.warn).toHaveBeenCalledWith(
-    'Organisation setup failed: Для темы боту нужны права управления темами',
+    'Organisation setup rejected: Bot lacks manage-topic permission',
+    expect.objectContaining({ operation: 'organisation_setup' }),
   );
 });
 
@@ -167,7 +168,8 @@ it('does not expose database credentials or raw exception details in replies or 
 
   await organisationCommand(ctx);
   expect(JSON.stringify(reply.mock.calls)).not.toContain('secret-password');
-  expect(logger.warn).toHaveBeenCalledWith(
+  expect(logger.error).toHaveBeenCalledWith(
     'Organisation setup failed: Database or setup operation failed',
+    expect.objectContaining({ error: expect.any(Error) }),
   );
 });

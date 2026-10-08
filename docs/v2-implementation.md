@@ -20,7 +20,9 @@ Use one focused commit per completed, verified step. Do not automatically push o
 - Step 6 complete: saved venues/defaults, reviewed settings changes, structured event snapshots, and scoped draft confirmation.
 - Step 7 complete: transactional publication records, immediate signup/announcement sends, safe retries, and graceful manual-deletion handling.
 - Step 8 complete: organisation/event notification preferences, atomic threshold alerts, startup/wakeup delivery recovery, and serialised persistent roster refreshes.
-- Current: pre-AI development checkpoint. Development Neon and bot connections verified; test-chat bindings and live event scenarios remain pending. Step 9 starts after this checkpoint.
+- Development checkpoint: George confirmed bindings, publication, attendance/capacity/guests, alerts/toggles, restart, duplicate prevention and retained history. Live missing-message edits and explicit non-admin checks remain pending.
+- Checkpoint 8.1 complete: English sanitised diagnostics, central update error handling, application cooldown removal and focused schema assessment; PostgreSQL 17/18 regressions verified.
+- Next: checkpoint 8.2. Steps 1–8 remain complete; 8.2–8.4 precede AI.
 - Production database location, backups, credentials, and chat mappings have not been verified. Development setup is recorded below.
 
 ## Steps
@@ -66,6 +68,22 @@ Publish one registration post per event, then a new customisable “Registration
 
 Implement notification toggles, destination selection, per-event overrides, minimum-crossing alerts, and persisted delivery retries. Verify restart recovery and rate limits without continuous idle polling of Neon or blind retries of uncertain sends.
 
+### 8.1. Logging, cooldown removal and schema assessment — complete
+
+English sanitised diagnostics, useful context/metadata, no file colour codes, central bot error handling, removal of the message/button cooldown, and focused schema/query assessment. Keep replay/capacity/delivery safeguards and PostgreSQL 17 coverage; also verify PostgreSQL 18 compatibility. Record findings here; implement additive schema/UI changes in later checkpoints.
+
+### 8.2. Event discovery, cards/history and additive schema changes — pending
+
+Implement the canonical plan's event browsing, readable names/history, card/preview mappings, scoped event lookup and required additive database changes.
+
+### 8.3. Personal-chat administration and guided forms — pending
+
+Implement organisation selection, secure private-chat actions, button navigation and persistent reviewed creation/edit forms using existing application services.
+
+### 8.4. Opt-in pinning and live validation — pending
+
+Implement durable silent signup/announcement pins with permissions and per-org/event settings. Complete remaining and new live development scenarios.
+
 ### 9. AI event creation and updates — pending
 
 Add the official Gemini SDK and schema validation. Interpret authorised English/Russian requests into existing application actions with scoped context and confirmation. Test adversarial input, ambiguous dates/venues, stale confirmations, and free-quota failures using fixed model responses.
@@ -87,6 +105,8 @@ Use the rehearsed maintenance procedure to migrate the latest data and switch th
 Deadline automation, delayed publication, recurring events, scheduled reminders, and waitlists. Immediate publication after confirmation is the first-release baseline; delayed publication requires a separate scope decision.
 
 ## Verification log
+
+- 2026-10-08: checkpoint 8.1 complete. Synced the approved 8.1–8.4 requirements into the canonical plan and execution checklist, preserving completed steps 1–8 and recording George's confirmed live development results separately from remaining checks. Removed the one-second message/two-second callback middleware and shared timestamp state; ordinary messages no longer consume a cooldown. Central bot error handling logs context and attempts one safe acknowledgement/reply without rerunning handlers. Logging now preserves allow-listed metadata and English reason labels for known application/database/Telegram errors, sanitised stack locations for unexpected failures, and retry/outcome context at delivery boundaries; unfiltered errors, SQL detail, credentials, payment text and updates are excluded. Fixed the remaining global colour formatter so new file logs have no ANSI codes. Setup validation logs remain warnings; startup/polling logging reports actual startup rather than shutdown. Unknown command/invalid user-ID logs no longer interpolate user input. Recorded schema findings below; no migrations, database data or dependencies changed. `yarn lint`, 150 unit tests across 16 suites, type checks, build and diff checks passed. The full 67-test PostgreSQL integration suite passed separately on disposable PostgreSQL 17 and 18, including migrations, replay/concurrency, publication/notification transactions and backup/restore. Added regression coverage for rapid commands/buttons, unchanged update keys, central error notification failure, metadata retention, English validation reasons and secret redaction. PostgreSQL 18 runner uses its required data-directory mount; default remains 17. Updated runtime/logging/testing documentation. No production changes, push or deployment; manual validation of new rapid interactions remains pending. Checkpoint 8.2 is not started.
 
 - 2026-10-08: development binding diagnostics fix. Setup validation errors were replaced with one generic reply and never logged, preventing diagnosis of the failed live binding commands. Known validation failures now return actionable text and write a warning; unknown database/Telegram details remain withheld (only numeric Telegram error codes logged). File logs no longer contain new ANSI colour codes. Added actionable-error and secret-redaction regressions; 143 unit tests, lint, types and build passed. No database logic changed; integration suite was not repeated. Live binding cause still requires a retried command with these diagnostics.
 
@@ -122,3 +142,40 @@ These are source-review findings, not accepted behaviour or claims established b
 - The previously recorded publication recovery and roster ordering defects are covered by step 8. Manual development-chat validation remains pending; local tests use mocked Telegram.
 
 Real PostgreSQL coverage now verifies migrations, organisation isolation, attendance concurrency, history, and current constraints. Venue/draft behaviour is covered in step 6 and publication/deletion behaviour in step 7. Notification and automatic delivery-recovery behaviour is covered in step 8; live provider behaviour remains unverified.
+
+
+## Checkpoint 8.1 schema assessment
+
+Reviewed migrations 001–006 and actual attendance, draft, publication, notification,
+history and recovery queries. The existing normalised ownership/attendance tables,
+composite organisation foreign keys, guest-host constraint, event/update uniqueness,
+retained audit rows and atomic delivery intents are appropriate for the expected small
+workload. JSONB defaults/snapshots are appropriate for flexible settings; no speculative
+GIN indexes, queues or schema rewrite are warranted. This is a correctness/query review,
+not a high-load benchmark.
+
+- **8.2:** publication `destination_id` and its organisation/chat/topic currently have
+  separate foreign keys, allowing inconsistent destination tuples at the database level.
+  Existing services validate ownership, but add one composite destination constraint.
+- **8.2:** event dates exist only inside snapshots. Add typed start/end timestamps and
+  an organisation/date index with browsing, backfilling only explicit stored instants.
+  Keep legacy events without structured dates discoverable without guessing.
+- **8.2:** audit operations retain actor IDs but not actor display snapshots; destinations
+  retain configured labels but not group titles. Add the agreed names and event-card
+  message mappings with the corresponding UI queries. History's existing scoped index
+  and event/update uniqueness already support current lookups; adjust history indexes
+  only for the new operation-based pagination.
+- **8.3:** no personal-chat organisation/form state exists. Add bounded actor/chat-scoped
+  state; do not overload destination bindings or mistake selected organisation for access.
+- **8.4:** pin outcome/retry intent needs persistence alongside successful publication;
+  it must never cause another send. Use the existing worker, not a new queue framework.
+- **Migration rehearsal:** legacy event IDs use INTEGER while attendee references use
+  BIGINT; legacy `created_at` has no timezone. These are not urgent low-load defects.
+  Preserve compatibility and establish original timestamp semantics before conversion.
+  Validate the existing NOT VALID capacity constraint after checking dirty legacy rows.
+- Organisation/event locks intentionally serialise relevant mutations, including the
+  bounded roster edit. This is acceptable for the current workload; do not introduce
+  speculative distributed locks or remove authorisation/capacity protections.
+- Current retry/event scans are acceptable at this volume. Evaluate a partial dirty-roster
+  index and expired-draft retention when measured query volume or an actual cleanup
+  operation warrants them; do not add timers that poll an idle Neon database.

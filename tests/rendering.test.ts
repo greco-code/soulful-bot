@@ -171,7 +171,10 @@ it('does not mark a post deleted for permission failures', async () => {
     expect.stringContaining('registration_deleted=TRUE'),
     expect.anything(),
   );
-  expect(logger.error).toHaveBeenCalledWith('Registration message refresh failed');
+  expect(logger.error).toHaveBeenCalledWith(
+    'Registration message refresh failed',
+    expect.objectContaining({ eventId: 7, retryable: false }),
+  );
 });
 it('skips later refreshes of a post already known to be deleted', async () => {
   database.query.mockReset();

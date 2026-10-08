@@ -1,23 +1,29 @@
 import { createLogger, format, transports } from 'winston';
+import { formatLogLine, logDetails } from './logDetails';
 
-const { combine, timestamp, printf, colorize } = format;
-
-// Custom log format
-const customFormat = printf(({ level, message, timestamp }) => {
-  return `${timestamp} [${level}]: ${message}`;
-});
-
-// Create the logger
-export const logger = createLogger({
-  level: 'info', // You can set the logging level (info, warn, error, debug, etc.)
-  format: combine(
-    colorize(), // Adds color to the console logs
-    timestamp(), // Adds a timestamp to each log
-    customFormat, // Uses the custom format
+const sink = createLogger({
+  level: 'info',
+  format: format.combine(
+    format.timestamp(),
+    format.printf(({ level, message, timestamp, details }) =>
+      formatLogLine(timestamp, level, message, details),
+    ),
   ),
   transports: [
-    new transports.Console({ format: colorize({ all: true }) }), // Log to the console
-    new transports.File({ filename: 'logs/error.log', level: 'error' }), // Log errors to a file
-    new transports.File({ filename: 'logs/combined.log' }), // Log everything to a file
+    new transports.Console({ format: format.colorize({ all: true }) }),
+    new transports.File({ filename: 'logs/error.log', level: 'error' }),
+    new transports.File({ filename: 'logs/combined.log' }),
   ],
 });
+
+// Callers supply English operation messages, never user input or raw exception text.
+export const logger = {
+  info: (message: string, ...details: unknown[]) =>
+    sink.info(message, { details: logDetails(details) }),
+  warn: (message: string, ...details: unknown[]) =>
+    sink.warn(message, { details: logDetails(details) }),
+  error: (message: string, ...details: unknown[]) =>
+    sink.error(message, { details: logDetails(details) }),
+  debug: (message: string, ...details: unknown[]) =>
+    sink.debug(message, { details: logDetails(details) }),
+};

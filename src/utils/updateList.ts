@@ -17,8 +17,15 @@ export const updateAttendeeList = async (
 
   try {
     await refreshRoster(db, ctx.api, eventId, ctx.destination.organisation_id, chatId, messageId);
-  } catch {
-    logger.error('Error refreshing attendees');
+  } catch (error) {
+    logger.error('Attendee refresh failed; pending work is retained', {
+      error,
+      eventId,
+      organisationId: ctx.destination.organisation_id,
+      chatId,
+      messageId,
+      operation: 'roster_refresh',
+    });
   } finally {
     db.release();
   }

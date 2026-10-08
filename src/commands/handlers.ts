@@ -1,3 +1,4 @@
+import { handleBotError } from '../utils/botErrors';
 import { notificationCommand } from './notifications';
 import { setupDraftCommands, draftCommands, draftHelp } from './drafts';
 import { attendanceHistoryCommand, eventIdCommand } from './admin/history';
@@ -19,8 +20,6 @@ import {
   validateEventMessage,
   validatePlayerName,
   validateNotificationText,
-  rateLimitCommands,
-  rateLimitCallbacks,
 } from '../middleware';
 import { Commands, EventTypes, MessageText } from '../const';
 import { organisations } from '../services/organisations';
@@ -60,8 +59,7 @@ const helpCommand = async (ctx: BotContext) => {
 };
 
 export const setupBotCommands = (bot: Bot<Context>) => {
-  // Apply rate limiting to all commands globally
-  bot.use(rateLimitCommands);
+  bot.catch(handleBotError);
   bot.use(resolveOrganisation);
   setupOrganisationCommands(bot);
   setupDraftCommands(bot);
@@ -108,8 +106,8 @@ export const setupBotCommands = (bot: Bot<Context>) => {
     notifyAllCommand,
   );
 
-  // Callback queries with rate limiting
-  bot.on(EventTypes.CallbackQueryData, rateLimitCallbacks, handleCallbackQuery);
+  // Attendance callbacks retain transactional replay protection.
+  bot.on(EventTypes.CallbackQueryData, handleCallbackQuery);
 
   // Handle unknown commands (must be last, after all command handlers)
   // Only catch messages that are actual commands (have command entities) but weren't handled by Grammy
@@ -136,7 +134,11 @@ export const setupBotCommands = (bot: Bot<Context>) => {
 
       // Only show unknown command if it's not in our registered commands (case-sensitive check)
       if (!registeredCommands.includes(commandName as Commands)) {
-        logger.warn(`Unknown command received: ${text} from user ${ctx.from?.id}`);
+        logger.warn('Unknown bot command received', {
+          userId: ctx.from?.id,
+          updateId: ctx.update.update_id,
+          operation: 'command_dispatch',
+        });
         await ctx.reply(MessageText.UnknownCommand, {
           message_thread_id: ctx.message?.message_thread_id,
         });

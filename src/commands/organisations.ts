@@ -183,14 +183,39 @@ export async function organisationCommand(ctx: Context): Promise<void> {
     }
   } catch (error) {
     // Only our own validation text and numeric Telegram codes are safe to expose.
+    const validationReasons: Record<string, string> = {
+      'Некорректное назначение': 'Invalid destination parameters',
+      'Нет доступа': 'Organisation access denied',
+      'Назначайте группы, темы или личный чат с ботом': 'Unsupported channel destination',
+      'Приватность чата не соответствует назначению': 'Chat privacy does not match the destination',
+      'Пользователь и бот должны быть администраторами чата':
+        'User and bot must be chat administrators',
+      'Боту нужны права удаления сообщений': 'Bot lacks delete-message permission',
+      'Для темы боту нужны права управления темами': 'Bot lacks manage-topic permission',
+    };
+
     const reason =
       error instanceof SetupInputError
-        ? error.message
+        ? validationReasons[error.message] || 'Invalid setup input'
         : error instanceof GrammyError
           ? `Telegram API error ${error.error_code}`
           : 'Database or setup operation failed';
 
-    logger.warn(`Organisation setup failed: ${reason}`);
+    if (error instanceof SetupInputError) {
+      logger.warn(`Organisation setup rejected: ${reason}`, {
+        operation: 'organisation_setup',
+        updateId: ctx.update.update_id,
+        userId: actor,
+      });
+    } else {
+      logger.error(`Organisation setup failed: ${reason}`, {
+        error,
+        operation: 'organisation_setup',
+        updateId: ctx.update.update_id,
+        userId: actor,
+      });
+    }
+
     await reply(
       error instanceof SetupInputError
         ? error.message

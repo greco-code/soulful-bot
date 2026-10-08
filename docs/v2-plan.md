@@ -1,6 +1,6 @@
 # Soulful Bot v2 implementation roadmap
 
-Status: agreed scope; implementation in progress (see the implementation checklist). Updated 2026-10-05.
+Status: agreed scope; implementation in progress (see the implementation checklist). Updated 2026-10-08.
 
 ## Summary and source of truth
 
@@ -18,7 +18,27 @@ This file is the canonical requirements and architecture plan. The Codex plan ca
 - **Registration-open announcements:** After registration is published, send one new, customisable announcement per selected destination for that event, for example “Registration opened for Sunday”. A signup-post link is optional. Announcement text is configured separately from the signup post. Existing announcements and their links are not rewritten when a post is edited or manually deleted. A new event gets a new announcement; delivery retries must not duplicate it.
 - **Attendance and history:** Preserve registration, cancellation, guests, and manual additions/removals. Everyone counts towards capacity and the minimum. Enforce capacity transactionally. Record changes, actors, and timestamps without deleting history when attendance is removed. Do not claim to recover cancellations already deleted by v1.
 - **Notifications:** Configure announcement/alert types, destinations, and enabled state through organisation defaults and per-event overrides. Include minimum reached and below-minimum alerts with the count and relevant change. Suppress duplicate/unchanged-state alerts. Disabling a type cancels unsent deliveries; re-enabling does not replay historical alerts.
-- **Defaults and exclusions:** Russian output, English/Russian admin requests, and America/Toronto timezone. Immediate publication after confirmation. No deadline automation or deadline-based cancellation. Delayed publication, recurring events, scheduled reminders, and waitlists are deferred.
+- **Defaults and exclusions:** Russian output, English/Russian admin requests, and America/Toronto timezone. Immediate publication after confirmation. No deadline automation or deadline-based cancellation. Delayed publication, recurring events, scheduled reminders, waitlists, and participant personal-chat profiles are deferred.
+
+## Approved administration improvements before AI
+
+Steps 1–8 remain complete. Implement one checkpoint per run, verify it and commit before continuing.
+
+### 8.1 — Logging, cooldown removal and schema assessment
+
+Use English operational diagnostics with operation, outcome, safe error code/reason, organisation/event/update context and retry behaviour. Preserve structured metadata; exclude secrets, payment instructions, raw updates and unfiltered external errors. Remove message/button cooldowns, retain replay/capacity protection and Telegram delivery rate limits, and install central bot error handling. Assess schemas against real queries and identify additive changes for browsing, actor names, personal-chat state and pin recovery. Preserve migrations 001–006. Keep PostgreSQL 17 coverage and certify existing PostgreSQL 18 development compatibility without changing production.
+
+### 8.2 — Event discovery, cards/history and additive schema changes
+
+Add queryable event timestamps/revision and organisation/date indexes; backfill structured snapshots without guessing legacy dates. Tighten publication destination consistency and capture actor display names/usernames plus group titles/configured topic labels. List ten events per page, upcoming first with a separate past view; search by date/venue with selection for ambiguity. Identify events by Toronto date, venue and time; keep an ID in details for support/command fallback. History groups whole operations, newest first, ten operations per page with navigation/filter buttons. Preserve historical names and use neutral labels when actor names are unavailable. Persist event-card/confirmed-preview mappings. In admin chats, `/event_id` resolves a known replied-to card/confirmed preview or opens selection without a reply; retain signup-post lookup. Delivery status shows a summary with destination details.
+
+### 8.3 — Personal-chat administration and guided forms
+
+Organisation admins select only organisations they manage; app admins can select all. Regular users retain signup buttons. Provide `/start` and `/menu` with organisation selection, Events, Venues, Settings and organisation administration. Persist selected organisation and one active form per user/private chat, with Back/Cancel and one-hour expiry; forms survive restart. Selection is navigation state, never permission. Support private-chat authorisation independently of destination bindings; recheck actor/source/organisation/ownership on every action and bind callbacks to the relevant actor/chat/organisation/event/draft. Group administration still requires an approved admin destination. Use buttons for selections/toggles and short text prompts for values; keep commands. Creation uses reviewed publication previews. Editing supports venue, date/time, price/payment, min/max, signup text and notification preferences; confirm event-content changes, reject stale revisions/capacity below attendance and update snapshot/rendered text/capacity together. Minimum changes do not replay historical alerts; notification toggles apply immediately. Organisation/admin controls select known users where possible, with numeric-ID fallback for external users; never promise arbitrary username resolution. Destination connection guides the admin to the intended chat/topic and existing permission-checked binding.
+
+### 8.4 — Opt-in pinning and live validation
+
+Organisation defaults and event overrides independently enable signup/announcement pinning, off by default. Persist pin intent after successful publication and recover it with the existing worker. Pin silently, recheck destination/pin permission, and report failures without resending posts. Disabling cancels pending pins and does not automatically unpin. Complete live missing-message edits, non-admin denial, multi-organisation menus/forms, history pagination, pin permission and restart scenarios before AI.
 
 ## Architecture and implementation sequence
 

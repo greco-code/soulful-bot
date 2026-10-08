@@ -98,7 +98,7 @@ reviewed corrective migration. The baseline adopts the legacy tables and preserv
 IDs/data, including adding the old optional guest column; v2 constraints arrive
 with their corresponding feature steps.
 
-For Neon later: create a PostgreSQL 17 **development branch** with synthetic data,
+For Neon: use a PostgreSQL 17 or 18 **development branch** with synthetic data,
 copy its direct (unpooled) connection string into `DATABASE_URL`, and set
 `DEV_DATABASE_HOST` to that URL's hostname. Keep `sslmode=require`; our connection
 configuration verifies certificates. Run `yarn db:migrate` before the development
@@ -214,7 +214,7 @@ docker exec -i soulful-postgres-dev pg_restore -U DEV_USER -d EMPTY_RESTORE_DB -
 
 Restore into a new empty database, not the source. Verify the source/destination
 records, constraints, next generated IDs, and migration history before treating a
-backup as usable. Use PostgreSQL 17 client tools for this PostgreSQL 17 setup.
+backup as usable. Use client tools matching the database server version; the integration suite verifies both PostgreSQL 17 and 18.
 Backups are ignored by Git and Docker builds; store real backups securely outside
 the repository. This verifies local tooling, not a production backup or a live
 cutover rehearsal. Native options are documented in
@@ -660,3 +660,40 @@ destination cancels its unsent records; re-enabling never replays cancelled/hist
 alerts. Already started sends cannot be recalled. Delivery rechecks current bindings,
 privacy and settings. Routine tests use mocked Telegram; live validation still requires
 an approved development token and chats.
+
+
+## Development diagnostics and checkpoint 8.1
+
+There is no application delay between commands or signup button clicks. Ordinary
+messages do not consume a cooldown. Transactional update replay protection, capacity
+constraints and Telegram delivery `retry_after` handling remain enabled.
+
+Local logs are `logs/combined.log` and `logs/error.log`; follow with
+`tail -f logs/combined.log`. New file entries have no colour codes. Logs use English
+operation messages plus allow-listed context (organisation/event/update IDs, safe
+error codes, outcome and retry information). Known validation failures are warnings;
+unexpected failures are errors. Raw exception messages, SQL detail, payment text,
+credentials and Telegram update payloads are not logged. Unexpected failures retain
+safe source/build/library stack locations. Keep new log messages static or based on
+known application reason labels; never interpolate user text or raw error messages.
+
+Example file entry:
+
+```text
+2026-10-08T20:00:00.000Z [error]: Registration message refresh failed | {"eventId":1,"operation":"roster_edit","errorCode":"telegram_403","reason":"Telegram permission denied","retryable":false}
+```
+
+A central bot error handler logs failed updates and attempts a generic Russian
+reply/acknowledgement once; it never reruns a handler whose side effects may have
+already committed. `Telegram bot polling started` is logged on actual polling startup.
+
+Run database regressions against disposable synthetic PostgreSQL instances:
+
+```bash
+yarn test:integration
+TEST_PG_VERSION=18 yarn test:integration
+```
+
+The default is PostgreSQL 17. PostgreSQL 18 matches the existing Neon development
+version; neither command reads `.env.dev` or modifies Neon. Schema assessment and
+later additive changes are tracked in `docs/v2-implementation.md`.

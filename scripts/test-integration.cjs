@@ -4,14 +4,17 @@ const { randomUUID } = require('node:crypto');
 const container = `soulful-test-${randomUUID()}`;
 const docker = args => execFileSync('docker', args, { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }).trim();
 
+const version = process.env.TEST_PG_VERSION || '17';
+if (!['17', '18'].includes(version)) throw new Error('TEST_PG_VERSION must be 17 or 18');
+
 async function main() {
   let created = false;
   try {
     docker(['run', '--detach', '--rm', '--name', container,
       '--label', 'soulful.disposable-test=true',
-      '--tmpfs', '/var/lib/postgresql/data', '--publish', '127.0.0.1::5432',
+      '--tmpfs', version === '18' ? '/var/lib/postgresql' : '/var/lib/postgresql/data', '--publish', '127.0.0.1::5432',
       '--env', 'POSTGRES_USER=soulful_test', '--env', 'POSTGRES_PASSWORD=disposable-test-only',
-      '--env', 'POSTGRES_DB=soulful_test', 'postgres:17-alpine']);
+      '--env', 'POSTGRES_DB=soulful_test', `postgres:${version}-alpine`]);
     created = true;
     const mapping = docker(['port', container, '5432/tcp']);
     const match = /^127\.0\.0\.1:(\d+)$/.exec(mapping);

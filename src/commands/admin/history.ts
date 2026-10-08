@@ -1,3 +1,4 @@
+import { logger } from '../../utils/logger';
 import { BotContext } from '../../types';
 import { attendance } from '../../services/attendance';
 import { positiveId } from '../../services/organisationService';
@@ -99,7 +100,13 @@ export async function attendanceHistoryCommand(ctx: BotContext): Promise<void> {
     }
 
     await ctx.reply(text, { message_thread_id: ctx.message?.message_thread_id });
-  } catch {
+  } catch (error) {
+    logger.warn('Attendance history request rejected or failed', {
+      error,
+      operation: 'attendance_history',
+      updateId: ctx.update.update_id,
+      organisationId: destination.organisation_id,
+    });
     await ctx.reply('Не удалось получить историю. Проверьте доступ и ID события.', {
       message_thread_id: ctx.message?.message_thread_id,
     });

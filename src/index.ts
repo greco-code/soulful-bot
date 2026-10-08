@@ -41,8 +41,12 @@ process.on('uncaughtException', (error) => {
 });
 
 // Handle unhandled promise rejections
-process.on('unhandledRejection', (reason, promise) => {
-  logger.error('Unhandled Rejection at:', promise, 'reason:', reason);
+process.on('unhandledRejection', (reason) => {
+  logger.error('Unhandled promise rejection', {
+    error: reason,
+    operation: 'process',
+    outcome: 'fatal',
+  });
   process.exit(1);
 });
 
@@ -55,10 +59,18 @@ initDb()
     setDeliveryWake(deliveries.wake);
     deliveries.wake();
 
-    await bot.start();
-    logger.info('Bot started successfully');
+    await bot.start({
+      onStart: () => {
+        logger.info('Telegram bot polling started');
+      },
+    });
   })
   .catch((err) => {
-    logger.error('Failed to initialize database:', err);
+    logger.error('Bot startup or polling failed', {
+      error: err,
+      operation: 'bot_run',
+      outcome: 'fatal',
+      retryable: false,
+    });
     process.exit(1);
   });

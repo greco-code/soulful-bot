@@ -97,8 +97,13 @@ export class DeliveryWorker {
 
         this.timer = setTimeout(this.wake, Math.min(delay, 2147483647));
       }
-    } catch {
-      logger.error('Delivery recovery failed; pending work is retained');
+    } catch (error) {
+      logger.error('Delivery recovery failed; pending work is retained', {
+        error,
+        operation: 'delivery_recovery',
+        attempt: this.failures + 1,
+        retryable: this.failures < 5,
+      });
 
       // Bound infrastructure retries; a new mutation or restart can wake recovery again.
       if (++this.failures <= 5 && !this.stopped) {

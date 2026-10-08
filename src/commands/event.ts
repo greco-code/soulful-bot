@@ -63,7 +63,15 @@ export const eventCommand = async (ctx: BotContext) => {
     const result = await publications.publish(actor, eventId, ctx.api);
 
     await ctx.reply(publicationReport(result), { message_thread_id: scope.topicId || undefined });
-  } catch {
+  } catch (error) {
+    logger.error('Event creation or publication failed; inspect saved status before retrying', {
+      error,
+      operation: 'legacy_event',
+      organisationId: scope.organisationId,
+      eventId,
+      updateId: ctx.update.update_id,
+      retryable: false,
+    });
     await ctx.reply(
       eventId
         ? `Событие ${eventId} сохранено. Проверьте /publication_status ${eventId} в чате admin перед повтором.`

@@ -1,3 +1,4 @@
+import { logger } from '../utils/logger';
 import { notificationConfiguration, notificationPolicy } from './notificationSettings';
 import { wakeDeliveries } from './deliveryWake';
 import type { Api } from 'grammy';
@@ -405,6 +406,18 @@ export class PublicationService {
         }
       } catch (error) {
         const failure = classifySendError(error);
+
+        logger.warn('Publication send did not complete', {
+          error,
+          operation: 'publication_send',
+          eventId,
+          organisationId: actor.organisationId,
+          publicationId: publication.id,
+          chatId: publication.chat_id,
+          outcome: failure.state,
+          retryable: failure.code === 'telegram_429',
+          retryAfter: failure.retryAfter,
+        });
 
         if (failure.code === 'telegram_429') {
           await this.pool.query(

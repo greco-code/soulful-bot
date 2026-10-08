@@ -1,3 +1,4 @@
+import { logger } from '../utils/logger';
 import type { BotContext } from '../types';
 import { pool } from '../db/db';
 import { NotificationService } from '../services/notificationService';
@@ -45,6 +46,12 @@ export async function notificationCommand(ctx: BotContext): Promise<void> {
       });
     }
   } catch (error) {
+    logger.warn('Notification configuration rejected or failed', {
+      error,
+      operation: 'notification_configuration',
+      updateId: ctx.update.update_id,
+      organisationId: ctx.destination?.organisation_id,
+    });
     await ctx.reply(
       error instanceof DraftInputError
         ? error.message
