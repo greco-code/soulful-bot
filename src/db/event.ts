@@ -64,7 +64,7 @@ export const updateEventDescription = async (
     logger.info(`Updating event description for event ID: ${eventId}`);
 
     const result = await client.query(
-      'UPDATE events SET description = $1, roster_dirty=TRUE, roster_retry_at=NULL, roster_attempts=0 WHERE id = $2 AND organisation_id = $3 RETURNING id',
+      'UPDATE events SET description = $1, revision=revision+1, roster_dirty=TRUE, roster_retry_at=NULL, roster_attempts=0 WHERE id = $2 AND organisation_id = $3 RETURNING id',
       [description, eventId, organisationId],
     );
 

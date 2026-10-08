@@ -50,9 +50,13 @@ export const message = {
 
 export function context(update: Update) {
   const api = new Api('999:test-only');
-  const telegram = jest.fn(async () => ({ ok: true as const, result: true }));
 
-  // These tests inspect outgoing payloads; successful results are not consumed.
+  const telegram = jest.fn(async () => ({
+    ok: true as const,
+    result: { ...message, from: botInfo, message_id: 99 },
+  }));
+
+  // Synthetic bot replies support persistent message mappings without network access.
   api.config.use(telegram as Transformer);
   const ctx: BotContext = new Context(update, api, botInfo);
 

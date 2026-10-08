@@ -66,7 +66,7 @@ export async function queuePublications(
           org,
           eventId,
           destination.id,
-          destination.name,
+          `${destination.chat_title ? `${destination.chat_title} — ` : ''}${destination.name}`,
           destination.chat_id,
           destination.topic_id,
           kind,

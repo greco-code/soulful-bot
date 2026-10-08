@@ -64,8 +64,7 @@ export interface Preview {
 const unavailable = () =>
   new DraftInputError('Черновик недоступен, устарел или уже подтверждён. Создайте новый preview.');
 
-const destinationLabel = (d: Destination) =>
-  `${d.name} (ID ${d.id}; чат ${d.chat_id}; тема ${d.topic_id})`;
+const destinationLabel = (d: Destination) => `${d.chat_title ? `${d.chat_title} — ` : ''}${d.name}`;
 
 export class EventDraftService {
   constructor(private readonly pool: Pool) {}
@@ -410,8 +409,8 @@ export class EventDraftService {
         }
 
         const created = await client.query<{ id: number }>(
-          `INSERT INTO events (organisation_id, chat_id, topic_id, description, max_attendees, snapshot, notification_settings)
-          VALUES ($1,$2,$3,$4,$5,$6,$7) RETURNING id`,
+          `INSERT INTO events (organisation_id, chat_id, topic_id, description, max_attendees, snapshot, notification_settings, starts_at, ends_at)
+          VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9) RETURNING id`,
           [
             actor.organisationId,
             registration.chat_id,
@@ -420,6 +419,8 @@ export class EventDraftService {
             snapshot.settings.max,
             payload.event,
             payload.event.notifications ?? {},
+            snapshot.startsAt,
+            snapshot.endsAt,
           ],
         );
 

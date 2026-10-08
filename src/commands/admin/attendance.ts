@@ -32,6 +32,8 @@ export async function changeManualAttendance(
       organisationId: scope.organisationId,
       eventId: event.id,
       actorId: ctx.from.id,
+      actorName: `${ctx.from.first_name} ${ctx.from.last_name || ''}`.trim(),
+      actorUsername: ctx.from.username,
       requestKey: `telegram:${ctx.me.id}:${ctx.update.update_id}`,
       source: { chatId: scope.chatId, topicId: scope.topicId, messageId: ctx.eventMessageId },
       action: { kind, name: ctx.playerName },

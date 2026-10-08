@@ -1,3 +1,5 @@
+import { eventLabel } from './eventDiscoveryValues';
+import type { EventCard } from './eventDiscoveryService';
 import type { PoolClient } from 'pg';
 import { DraftInputError, integer, keys, object } from './eventDraftValues';
 
@@ -93,8 +95,12 @@ export async function queueAttendanceDeliveries(
   );
 
   const event = (
-    await client.query<{ minimum: number | null }>(
-      "SELECT (snapshot->'snapshot'->'settings'->>'min')::INTEGER AS minimum FROM events WHERE id=$1 AND organisation_id=$2",
+    await client.query<
+      Pick<EventCard, 'starts_at' | 'ends_at' | 'venue' | 'description'> & {
+        minimum: number | null;
+      }
+    >(
+      "SELECT starts_at, ends_at, description, snapshot->'snapshot'->'venue'->>'name' AS venue, (snapshot->'snapshot'->'settings'->>'min')::INTEGER AS minimum FROM events WHERE id=$1 AND organisation_id=$2",
       [eventId, org],
     )
   ).rows[0];
@@ -118,11 +124,11 @@ export async function queueAttendanceDeliveries(
     return;
   }
 
-  const body = `Событие ${eventId}: ${kind === 'minimum_reached' ? 'минимум участников набран' : 'участников меньше минимума'}.\nУчастников: ${after}; минимум: ${min}.\n${changes.join('\n')}`;
+  const body = `${eventLabel(event)}\nID события: ${eventId}\n${kind === 'minimum_reached' ? 'минимум участников набран' : 'участников меньше минимума'}.\nУчастников: ${after}; минимум: ${min}.\n${changes.join('\n')}`;
 
   await client.query(
     `INSERT INTO event_publications (organisation_id,event_id,destination_id,destination_name,chat_id,topic_id,kind,body,operation_id)
-    SELECT $1,$2,id,name,chat_id,topic_id,$3,$4,$5 FROM destinations
+    SELECT $1,$2,id,concat(CASE WHEN chat_title IS NOT NULL THEN chat_title || ' — ' END,name),chat_id,topic_id,$3,$4,$5 FROM destinations
     WHERE organisation_id=$1 AND is_private AND 'notifications'=ANY(purposes)
     AND ($6::INTEGER[] IS NULL OR id=ANY($6))`,
     [org, eventId, kind, body.slice(0, 3900), operationId, policy.destinationIds ?? null],

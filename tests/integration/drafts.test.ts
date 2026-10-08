@@ -88,14 +88,16 @@ it('creates one event snapshot with explicit/venue/org precedence and no attende
   await seed();
   const draft = await service.prepare(actor, 'event', { ...eventInput, settings: { max: 30 } });
 
-  expect(draft.text).toContain('тема 5');
-  expect(draft.text).toContain('тема 8');
+  expect(draft.text).toContain('Players');
+  expect(draft.text).toContain('News');
   expect(draft.text).toContain('2099-10-04');
   expect(await eventCount()).toBe(0);
   const result = await service.confirm(actor, draft.id);
   const event = (await pool.query('SELECT * FROM events WHERE id = $1', [result.eventId])).rows[0];
 
   expect(event.message_id).toBeNull();
+  expect(event.starts_at.toISOString()).toBe(event.snapshot.snapshot.startsAt);
+  expect(event.ends_at.toISOString()).toBe(event.snapshot.snapshot.endsAt);
   expect(event.snapshot.snapshot.settings).toMatchObject({
     price: 25,
     max: 30,

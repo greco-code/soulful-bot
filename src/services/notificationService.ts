@@ -89,7 +89,7 @@ export class NotificationService {
           );
         } else {
           await client.query(
-            'UPDATE events SET notification_settings=$1 WHERE id=$2 AND organisation_id=$3',
+            'UPDATE events SET notification_settings=$1, revision=revision+1 WHERE id=$2 AND organisation_id=$3',
             [next, eventId, actor.organisationId],
           );
         }

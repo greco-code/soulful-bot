@@ -697,3 +697,25 @@ TEST_PG_VERSION=18 yarn test:integration
 The default is PostgreSQL 17. PostgreSQL 18 matches the existing Neon development
 version; neither command reads `.env.dev` or modifies Neon. Schema assessment and
 later additive changes are tracked in `docs/v2-implementation.md`.
+
+
+## Event discovery and history (checkpoint 8.2)
+
+In a configured admin chat/topic:
+
+- `/events` lists upcoming events, ten per page, followed by legacy events whose date is unknown. Buttons open details or switch to past events.
+- `/events past` lists past events. `/events 2026-10-11` searches a Toronto calendar date; `/events High Park` searches the saved venue name. Searches show choices rather than guessing between matches.
+- `/event_id` opens event selection. Reply to an event card, a **confirmed** event preview or the original signup post with `/event_id` to retrieve its ID. Preview mappings created from this checkpoint onward survive restart; older previews have no mapping.
+- Event cards show date, venue, Toronto time, attendance and an ID for support/command fallback, with delivery/history buttons. Each admin opens their own card for navigation; another authorised admin can still use reply-based ID lookup.
+- `/attendance_history ID [PAGE]` and `/cancellations ID [PAGE]` use one-based pages, newest first, ten **whole operations** per page. A host cancellation and its guests stay together. Buttons move pages and switch between all changes and cancellations. Long pages split into messages without dropping names.
+- History requires a configured private admin destination, current admin access and a fresh Telegram privacy check. Names/usernames are captured at the time of new operations; older unknown actors receive a neutral label, without inferred identities.
+- Publication responses show a short delivery summary. **Подробности доставки** exposes per-destination results; group titles and configured topic labels replace raw chat/topic IDs.
+
+Migration `007_event_discovery.sql` adds typed event start/end instants and revisions,
+organisation/date and history indexes, destination tuple consistency, historical actor
+names and persistent card/preview mappings. Explicit reviewed snapshot instants are
+backfilled; legacy prose is never parsed for dates. Existing migrations remain unchanged.
+Group titles are learned from Telegram updates/binding; the configured destination name
+is the topic label. The bot does not enumerate topics or resolve arbitrary usernames.
+Apply with `yarn db:migrate` while the development bot is stopped, then `yarn startDev`.
+Personal-chat menus and guided editing remain checkpoint 8.3; pinning remains 8.4.

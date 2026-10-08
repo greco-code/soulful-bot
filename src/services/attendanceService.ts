@@ -12,6 +12,8 @@ export interface AttendanceRequest {
   organisationId: number;
   eventId: number;
   actorId: number;
+  actorName?: string;
+  actorUsername?: string;
   requestKey: string;
   source: { chatId: number; topicId: number; messageId: number };
   action: AttendanceAction;
@@ -276,8 +278,8 @@ export class AttendanceService {
 
       const operation = await client.query<{ id: string }>(
         `INSERT INTO attendance_operations
-        (organisation_id, event_id, actor_id, request_key, fingerprint, action, result)
-        VALUES ($1, $2, $3, $4, $5, $6, $7) RETURNING id`,
+        (organisation_id, event_id, actor_id, request_key, fingerprint, action, result, actor_name, actor_username)
+        VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9) RETURNING id`,
         [
           request.organisationId,
           request.eventId,
@@ -286,6 +288,8 @@ export class AttendanceService {
           fingerprint,
           action.kind,
           result,
+          request.actorName?.slice(0, 256) || null,
+          request.actorUsername?.slice(0, 32) || null,
         ],
       );
 
@@ -358,7 +362,7 @@ export class AttendanceService {
       }
 
       await client.query(
-        'UPDATE events SET max_attendees = $1 WHERE id = $2 AND organisation_id = $3',
+        'UPDATE events SET max_attendees = $1, revision=revision+1 WHERE id = $2 AND organisation_id = $3',
         [maximum, request.eventId, request.organisationId],
       );
     });

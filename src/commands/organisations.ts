@@ -27,9 +27,10 @@ export const organisationHelp = `Настройка организаций (в �
 /destination_remove ORG_ID DESTINATION_ID
 
 В приватном назначении admin:
-/attendance_history EVENT_ID [AFTER_ID]
-/cancellations EVENT_ID [AFTER_ID]
-Узнать EVENT_ID: /event_id в ответ на пост события (для администратора).
+/attendance_history EVENT_ID [PAGE]
+/cancellations EVENT_ID [PAGE]
+/events [YYYY-MM-DD|площадка|past] — выбрать событие.
+Узнать EVENT_ID: /event_id без ответа — выбор; в ответ на карточку/подтверждённый preview/пост — ID.
 
 В нужном чате/теме:
 /destination_bind ORG_ID private|public PURPOSES Название
@@ -158,6 +159,15 @@ export async function organisationCommand(ctx: Context): Promise<void> {
           selected as Purpose[],
           isPrivate,
         );
+
+        if ('title' in chat && chat.title) {
+          await organisations.recordChatTitle(
+            chatId,
+            ctx.message?.message_thread_id || 0,
+            chat.title,
+          );
+        }
+
         await reply('Чат/тема назначены организации.');
         break;
       }
@@ -169,7 +179,7 @@ export async function organisationCommand(ctx: Context): Promise<void> {
           list
             .map(
               (d) =>
-                `${d.id}: ${d.name} — ${d.chat_id}/${d.topic_id}; ${d.purposes.join(',')}; ${d.is_private ? 'private' : 'public'}`,
+                `${d.id}: ${d.chat_title ? `${d.chat_title} — ` : ''}${d.name}; ${d.purposes.join(',')}; ${d.is_private ? 'private' : 'public'}`,
             )
             .join('\n') || 'Нет назначений.',
         );

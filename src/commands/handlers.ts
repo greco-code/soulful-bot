@@ -1,3 +1,4 @@
+import { setupEventDiscovery } from './eventDiscovery';
 import { handleBotError } from '../utils/botErrors';
 import { notificationCommand } from './notifications';
 import { setupDraftCommands, draftCommands, draftHelp } from './drafts';
@@ -63,6 +64,7 @@ export const setupBotCommands = (bot: Bot<Context>) => {
   bot.use(resolveOrganisation);
   setupOrganisationCommands(bot);
   setupDraftCommands(bot);
+  setupEventDiscovery(bot);
   bot.command('notifications', notificationCommand);
 
   // Basic commands
@@ -72,7 +74,7 @@ export const setupBotCommands = (bot: Bot<Context>) => {
 
   bot.command('attendance_history', attendanceHistoryCommand);
   bot.command('cancellations', attendanceHistoryCommand);
-  bot.command('event_id', validateEventMessage, requireAdmin, eventIdCommand);
+  bot.command('event_id', eventIdCommand);
 
   // Admin commands with validation middleware
   bot.command(Commands.AddAdmin, validateUserId, requireAdmin, addAdminCommand);
@@ -130,6 +132,7 @@ export const setupBotCommands = (bot: Bot<Context>) => {
         'attendance_history',
         'cancellations',
         'event_id',
+        'events',
       ];
 
       // Only show unknown command if it's not in our registered commands (case-sensitive check)

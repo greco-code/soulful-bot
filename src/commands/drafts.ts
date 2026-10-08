@@ -1,3 +1,5 @@
+import { splitTelegramText } from '../utils/splitTelegramText';
+import { eventDiscovery } from '../services/eventDiscovery';
 import { publications } from '../services/publications';
 import { publicationReport } from '../services/publicationValues';
 import { positiveId } from '../services/organisationService';
@@ -35,28 +37,15 @@ function actor(ctx: BotContext): DraftActor {
 async function reply(
   ctx: BotContext,
   value: string,
-  draftId?: string,
-  publish = false,
+  options: { draftId?: string; publish?: boolean; eventId?: number } = {},
 ): Promise<void> {
+  const { draftId, publish, eventId } = options;
   const message = ctx.message || ctx.callbackQuery?.message;
   const topic = message && 'message_thread_id' in message ? message.message_thread_id : undefined;
-  // Split at lines so long JSON/settings/preview text remains readable. The confirmation is sent last.
-  const chunks: string[] = [];
-
-  for (const line of value.split('\n')) {
-    for (let start = 0; start < Math.max(line.length, 1); start += 3000) {
-      const part = line.slice(start, start + 3000);
-
-      if (!chunks.length || chunks[chunks.length - 1].length + part.length + 1 > 3500) {
-        chunks.push(part);
-      } else {
-        chunks[chunks.length - 1] += '\n' + part;
-      }
-    }
-  }
+  const chunks = splitTelegramText(value);
 
   for (let i = 0; i < chunks.length; i++) {
-    await ctx.reply(chunks[i], {
+    const sent = await ctx.reply(chunks[i], {
       message_thread_id: topic,
       reply_markup:
         draftId && i === chunks.length - 1
@@ -64,8 +53,18 @@ async function reply(
               publish ? 'Подтвердить и опубликовать' : 'Проверено — сохранить',
               `draft:${draftId}`,
             )
-          : undefined,
+          : eventId && i === chunks.length - 1
+            ? new InlineKeyboard()
+                .text('Подробности доставки', `ev:status:${eventId}`)
+                .text('Событие', `ev:card:${eventId}`)
+            : undefined,
     });
+
+    if (draftId && publish) {
+      await eventDiscovery.saveCard(actor(ctx), sent.message_id, null, draftId);
+    } else if (eventId) {
+      await eventDiscovery.saveCard(actor(ctx), sent.message_id, eventId);
+    }
   }
 }
 
@@ -104,7 +103,7 @@ export async function draftCommand(ctx: BotContext): Promise<void> {
       if (command === '/publish_event') {
         await publishEvent(ctx, user, eventId);
       } else {
-        await reply(ctx, publicationReport(await publications.status(user, eventId)));
+        await reply(ctx, publicationReport(await publications.status(user, eventId)), { eventId });
       }
 
       return;
@@ -125,7 +124,7 @@ export async function draftCommand(ctx: BotContext): Promise<void> {
       command === '/event_defaults' ? 'defaults' : command === '/venue_save' ? 'venue' : 'event';
     const preview = await eventDrafts.prepare(user, kind, input);
 
-    await reply(ctx, preview.text, preview.id, kind === 'event');
+    await reply(ctx, preview.text, { draftId: preview.id, publish: kind === 'event' });
   } catch (error) {
     await reply(ctx, failure(error));
   }
@@ -133,7 +132,9 @@ export async function draftCommand(ctx: BotContext): Promise<void> {
 
 async function publishEvent(ctx: BotContext, user: DraftActor, eventId: number): Promise<void> {
   try {
-    await reply(ctx, publicationReport(await publications.publish(user, eventId, ctx.api)));
+    await reply(ctx, publicationReport(await publications.publish(user, eventId, ctx.api)), {
+      eventId,
+    });
   } catch (error) {
     if (error instanceof DraftInputError) {
       await reply(ctx, error.message);

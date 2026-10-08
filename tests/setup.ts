@@ -21,6 +21,7 @@ afterEach(() => expect(network).not.toHaveBeenCalled());
 jest.mock('../src/services/organisations', () => ({
   organisations: {
     resolve: jest.fn(),
+    recordChatTitle: jest.fn(),
     canManage: jest.fn(),
     setAdmin: jest.fn(),
     create: jest.fn(),
@@ -46,4 +47,15 @@ jest.mock('../src/services/eventDrafts', () => ({
 
 jest.mock('../src/services/publications', () => ({
   publications: { createLegacy: jest.fn(), publish: jest.fn(), status: jest.fn() },
+}));
+
+jest.mock('../src/services/eventDiscovery', () => ({
+  eventDiscovery: {
+    list: jest.fn(),
+    event: jest.fn(),
+    history: jest.fn(),
+    mapping: jest.fn(),
+    lookup: jest.fn(),
+    saveCard: jest.fn(),
+  },
 }));

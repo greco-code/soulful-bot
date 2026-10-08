@@ -1,7 +1,8 @@
-import { attendanceHistoryCommand } from '../src/commands/admin/history';
-import { attendance } from '../src/services/attendance';
+import { attendanceHistoryCommand, eventIdCommand } from '../src/commands/admin/history';
+import { eventDiscovery } from '../src/services/eventDiscovery';
 import { organisations } from '../src/services/organisations';
 import { context, message, destination } from './fixtures';
+import { historyText } from '../src/services/eventDiscoveryValues';
 
 function historyContext(text = '/cancellations 7') {
   const fixture = context({ update_id: 1, message: { ...message, text } });
@@ -17,65 +18,70 @@ function historyContext(text = '/cancellations 7') {
 
 beforeEach(() => {
   jest.mocked(organisations.canManage).mockResolvedValue(true);
-  jest.mocked(attendance.history).mockReset().mockResolvedValue([]);
+  jest.mocked(eventDiscovery.history).mockReset().mockResolvedValue([]);
+  jest.mocked(eventDiscovery.event).mockResolvedValue({
+    id: 7,
+    starts_at: null,
+    ends_at: null,
+    venue: null,
+    description: 'Game',
+    max_attendees: 12,
+    attendance: 0,
+    registration_deleted: false,
+  });
 });
 
-it('requests only cancellations scoped to the private admin destination and actor', async () => {
-  const { ctx } = historyContext('/cancellations 7 12');
+it('requests whole cancellation operations scoped to the private admin and paginates by page', async () => {
+  const { ctx } = historyContext('/cancellations 7 2');
 
   await attendanceHistoryCommand(ctx);
-  expect(attendance.history).toHaveBeenCalledWith(
-    1,
+  expect(eventDiscovery.history).toHaveBeenCalledWith(
+    { organisationId: 1, actorId: 123, chatId: -100123, topicId: 5 },
     7,
-    123,
-    { chatId: -100123, topicId: 5 },
     true,
-    12,
+    1,
   );
 });
 
-it('renders recorded names and actors as plain text without claiming pre-v2 history', async () => {
-  jest.mocked(attendance.history).mockResolvedValue([
+it('renders historical names and groups guests without internal actor IDs', () => {
+  const result = historyText([
     {
       id: '1',
-      attendee_id: 9,
-      user_id: '123',
-      guest_of_user_id: null,
-      name: '<b>Player</b>',
-      actor_id: '456',
-      action: 'manual_remove',
-      change_type: 'removed',
-      occurred_at: new Date('2026-10-05T17:00:00Z'),
+      action: 'unregister',
+      actor_name: 'George',
+      actor_username: 'george',
+      created_at: new Date('2026-10-08T20:00Z'),
+      names: ['George', "George's +1", "George's +1"],
     },
   ]);
-  const { ctx, telegram } = historyContext();
 
-  await attendanceHistoryCommand(ctx);
-  expect(telegram).toHaveBeenCalledTimes(1);
-  expect(telegram).toHaveBeenCalledWith(
-    expect.anything(),
-    'sendMessage',
-    expect.objectContaining({ text: expect.stringContaining('инициатор 456') }),
-    undefined,
-  );
-  expect(telegram).not.toHaveBeenCalledWith(
-    expect.anything(),
-    'sendMessage',
-    expect.objectContaining({ parse_mode: expect.anything() }),
-    undefined,
-  );
+  expect(result).toContain('George (@george)');
+  expect(result.match(/Отмена записи/g)).toHaveLength(1);
+  expect(result.match(/George's \+1/g)).toHaveLength(2);
+  expect(
+    historyText([
+      {
+        id: '2',
+        action: 'manual_remove',
+        actor_name: null,
+        actor_username: null,
+        created_at: new Date(),
+        names: ['<b>Player</b>'],
+      },
+    ]),
+  ).toContain('Инициатор: Участник');
 });
 
-it('rejects public destinations before retrieving history or Telegram chat metadata', async () => {
+it('rejects public destinations before loading history or Telegram metadata', async () => {
   const { ctx, chat } = historyContext();
 
   ctx.destination = destination;
   await attendanceHistoryCommand(ctx);
-  expect(attendance.history).not.toHaveBeenCalled();
+  expect(eventDiscovery.history).not.toHaveBeenCalled();
   expect(chat).not.toHaveBeenCalled();
 });
 
-it('rejects a group that became public after binding', async () => {
+it('rejects groups that became public and actors without current roles', async () => {
   const { ctx, chat } = historyContext();
 
   chat.mockResolvedValue({
@@ -85,22 +91,30 @@ it('rejects a group that became public after binding', async () => {
     max_reaction_count: 1,
   });
   await attendanceHistoryCommand(ctx);
-  expect(attendance.history).not.toHaveBeenCalled();
-});
-
-it('checks the actor before retrieving Telegram context', async () => {
+  expect(eventDiscovery.history).not.toHaveBeenCalled();
   jest.mocked(organisations.canManage).mockResolvedValue(false);
-  const { ctx, chat } = historyContext();
-
+  chat.mockClear();
   await attendanceHistoryCommand(ctx);
   expect(chat).not.toHaveBeenCalled();
-  expect(attendance.history).not.toHaveBeenCalled();
 });
 
-it('does not expose service errors or partial records', async () => {
-  jest.mocked(attendance.history).mockRejectedValue(new Error('private database details'));
+it('does not expose database errors', async () => {
+  jest.mocked(eventDiscovery.history).mockRejectedValue(new Error('private database details'));
   const { ctx, telegram } = historyContext();
 
   await attendanceHistoryCommand(ctx);
   expect(JSON.stringify(telegram.mock.calls)).not.toContain('private database details');
+});
+
+it('resolves replies in admin topics without registration destination middleware', async () => {
+  const { ctx, telegram } = historyContext('/event_id');
+
+  ctx.message!.reply_to_message = message;
+  jest.mocked(eventDiscovery.lookup).mockResolvedValue(7);
+  await eventIdCommand(ctx);
+  expect(eventDiscovery.lookup).toHaveBeenCalledWith(
+    expect.objectContaining({ actorId: 123, topicId: 5 }),
+    10,
+  );
+  expect(JSON.stringify(telegram.mock.calls)).toContain('ID события: 7');
 });

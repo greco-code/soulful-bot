@@ -32,6 +32,16 @@ export async function resolveOrganisation(
 
   if (ctx.chat) {
     ctx.destination = (await organisations.resolve(ctx.chat.id, topicId)) || undefined;
+
+    if (
+      ctx.destination &&
+      'title' in ctx.chat &&
+      ctx.chat.title &&
+      ctx.chat.title !== ctx.destination.chat_title
+    ) {
+      await organisations.recordChatTitle(ctx.chat.id, topicId, ctx.chat.title);
+      ctx.destination.chat_title = ctx.chat.title;
+    }
   }
 
   await next();

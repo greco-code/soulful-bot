@@ -1,0 +1,52 @@
+import type { EventCard, HistoryOperation } from './eventDiscoveryService';
+
+export function eventLabel(
+  event: Pick<EventCard, 'starts_at' | 'ends_at' | 'venue' | 'description'>,
+): string {
+  if (!event.starts_at || !event.ends_at) {
+    return `Дата не указана — ${event.description.split('\n')[0].slice(0, 80)}`;
+  }
+
+  const date = event.starts_at.toLocaleDateString('ru-RU', {
+    timeZone: 'America/Toronto',
+    day: 'numeric',
+    month: 'long',
+    year: 'numeric',
+  });
+
+  const time = (value: Date) =>
+    value.toLocaleTimeString('ru-RU', {
+      timeZone: 'America/Toronto',
+      hour: '2-digit',
+      minute: '2-digit',
+    });
+
+  return `${date} — ${event.venue || 'Площадка не указана'} — ${time(event.starts_at)}–${time(event.ends_at)}`;
+}
+
+export function historyText(rows: HistoryOperation[]): string {
+  const labels: Record<string, string> = {
+    register: 'Запись',
+    unregister: 'Отмена записи',
+    add_guest: 'Добавление гостя',
+    remove_guest: 'Удаление гостя',
+    manual_add: 'Добавлено администратором',
+    manual_remove: 'Удалено администратором',
+  };
+
+  return (
+    rows
+      .map((row) => {
+        const actor = [
+          row.actor_name || 'Участник',
+          row.actor_username ? `(@${row.actor_username})` : '',
+        ]
+          .filter(Boolean)
+          .join(' ');
+        const date = row.created_at.toLocaleString('ru-RU', { timeZone: 'America/Toronto' });
+
+        return `${date} · ${labels[row.action] || 'Изменение'}\nИнициатор: ${actor}\n${row.names.map((name) => `  • ${name}`).join('\n')}`;
+      })
+      .join('\n\n') || 'Записей нет.'
+  );
+}

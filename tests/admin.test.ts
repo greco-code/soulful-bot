@@ -1,3 +1,4 @@
+import { eventDiscovery } from '../src/services/eventDiscovery';
 import { organisations } from '../src/services/organisations';
 import { Bot, Transformer } from 'grammy';
 import { network } from './setup';
@@ -194,13 +195,13 @@ it('routes capacity changes through the authorised transactional service', async
 });
 
 it('lets an admin retrieve the event ID needed for private history commands', async () => {
+  jest.mocked(eventDiscovery.lookup).mockResolvedValue(7);
   const telegram = await command('/event_id');
 
-  expect(EventService.getEventByMessageId).toHaveBeenCalledWith(10, {
-    organisationId: 1,
-    chatId: -100123,
-    topicId: 5,
-  });
+  expect(eventDiscovery.lookup).toHaveBeenCalledWith(
+    { organisationId: 1, actorId: 1000 + updateId, chatId: -100123, topicId: 5 },
+    10,
+  );
   expect(telegram).toHaveBeenCalledWith(
     expect.anything(),
     'sendMessage',

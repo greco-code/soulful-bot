@@ -10,6 +10,7 @@ export interface Destination {
   chat_id: string;
   topic_id: number;
   name: string;
+  chat_title?: string | null;
   purposes: Purpose[];
   is_private: boolean;
 }
@@ -255,6 +256,13 @@ export class OrganisationService {
         throw new Error('Назначение не найдено');
       }
     });
+  }
+
+  async recordChatTitle(chatId: number, topicId: number, title: string): Promise<void> {
+    await this.pool.query(
+      `UPDATE destinations SET chat_title=$3 WHERE chat_id=$1 AND topic_id=$2 AND chat_title IS DISTINCT FROM $3`,
+      [chatId, topicId, title.slice(0, 256)],
+    );
   }
 
   async resolve(chatId: number, topicId: number): Promise<Destination | null> {

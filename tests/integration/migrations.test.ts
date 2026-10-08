@@ -1,3 +1,4 @@
+import { EventDiscoveryService } from '../../src/services/eventDiscoveryService';
 import { EventDraftService } from '../../src/services/eventDraftService';
 import { Pool } from 'pg';
 import { execFileSync, spawnSync } from 'node:child_process';
@@ -171,10 +172,11 @@ it('applies the baseline once and verifies it without mutating schema on startup
     '004_event_drafts.sql',
     '005_publications.sql',
     '006_notifications.sql',
+    '007_event_discovery.sql',
   ]);
   expect(await applyMigrations(pool)).toEqual([]);
   await expect(assertMigrationsCurrent(pool)).resolves.toBeUndefined();
-  expect((await pool.query('SELECT count(*) FROM schema_migrations')).rows[0].count).toBe('6');
+  expect((await pool.query('SELECT count(*) FROM schema_migrations')).rows[0].count).toBe('7');
 });
 
 it('runs the development CLI without bot credentials and refuses production mode', async () => {
@@ -265,6 +267,7 @@ it('serialises concurrent migration runners', async () => {
     '004_event_drafts.sql',
     '005_publications.sql',
     '006_notifications.sql',
+    '007_event_discovery.sql',
   ]);
 });
 
@@ -328,7 +331,11 @@ it('detects a pending migration before bot startup', async () => {
       join(isolated, '006_notifications.sql'),
       await readFile('migrations/006_notifications.sql'),
     );
-    await writeFile(join(isolated, '007_next.sql'), 'CREATE TABLE next_step (id INTEGER);');
+    await writeFile(
+      join(isolated, '007_event_discovery.sql'),
+      await readFile('migrations/007_event_discovery.sql'),
+    );
+    await writeFile(join(isolated, '008_next.sql'), 'CREATE TABLE next_step (id INTEGER);');
     await expect(assertMigrationsCurrent(pool, isolated)).rejects.toThrow('pending');
     expect(
       (await pool.query("SELECT to_regclass('next_step') AS table_name")).rows[0].table_name,
@@ -369,6 +376,8 @@ it('restores a custom-format backup with data, constraints, sequences, and migra
     organisationId: org,
     eventId: 1,
     actorId: 123,
+    actorName: 'Alina',
+    actorUsername: 'synthetic',
     requestKey: 'backup-guest',
     source: { chatId: -1009, topicId: 0, messageId: 987 },
     action: { kind: 'add_guest', name: 'Alina' },
@@ -405,6 +414,8 @@ it('restores a custom-format backup with data, constraints, sequences, and migra
     venue: 'Backup venue',
     date: '2099-10-04',
   });
+
+  await new EventDiscoveryService(pool).saveCard(actor, 555, null, pending.id);
 
   await pool.query(
     `INSERT INTO event_publications (organisation_id, event_id, destination_id, destination_name, chat_id, topic_id, kind, body, state, message_id) SELECT $1, 1, id, name, chat_id, topic_id, 'registration', 'Backup post', 'sent', 987 FROM destinations WHERE organisation_id=$1 AND chat_id=-1009`,
@@ -484,12 +495,17 @@ it('restores a custom-format backup with data, constraints, sequences, and migra
       'admin_drafts',
       'event_publications',
       'telegram_chat_limits',
+      'event_cards',
     ]) {
       const query = `SELECT * FROM ${table} ORDER BY 1`;
 
       expect((await restored.query(query)).rows).toEqual((await pool.query(query)).rows);
     }
 
+    expect(await new EventDiscoveryService(restored).mapping(actor, 555, true)).toMatchObject({
+      draft_id: pending.id,
+      event_id: null,
+    });
     await assertMigrationsCurrent(restored);
     expect(await applyMigrations(restored)).toEqual([]);
     expect(
@@ -560,7 +576,11 @@ it('expires step-6 event previews because their confirmation did not authorise p
     await pool.query("INSERT INTO organisations (name) VALUES ('Upgrade test')");
     await pool.query(`INSERT INTO admin_drafts (id, organisation_id, actor_id, source_chat_id, source_topic_id, settings_revision, kind, payload)
       VALUES ('00000000-0000-4000-8000-000000000001', 1, 10, -1001, 0, 0, 'event', '{}')`);
-    expect(await applyMigrations(pool)).toEqual(['005_publications.sql', '006_notifications.sql']);
+    expect(await applyMigrations(pool)).toEqual([
+      '005_publications.sql',
+      '006_notifications.sql',
+      '007_event_discovery.sql',
+    ]);
     expect(
       (await pool.query('SELECT expires_at <= CURRENT_TIMESTAMP AS expired FROM admin_drafts'))
         .rows[0].expired,

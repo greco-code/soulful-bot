@@ -68,6 +68,8 @@ export const handleCallbackQuery = async (ctx: BotContext) => {
       organisationId: scope.organisationId,
       eventId,
       actorId,
+      actorName: `${ctx.from.first_name} ${ctx.from.last_name || ''}`.trim(),
+      actorUsername: ctx.from.username,
       requestKey: `telegram:${ctx.me.id}:${ctx.update.update_id}`,
       source: { chatId: scope.chatId, topicId: scope.topicId, messageId },
       action,

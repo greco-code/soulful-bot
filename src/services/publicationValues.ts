@@ -56,6 +56,7 @@ export function classifySendError(error: unknown): {
 
 export function publicationReport(
   status: import('./publicationService').PublicationStatus,
+  details = false,
 ): string {
   const labels = {
     cancelled: 'отменено настройками',
@@ -74,9 +75,10 @@ export function publicationReport(
       : !status.deleted && status.roster === 'pending'
         ? 'Список участников ожидает обновления.'
         : '',
-    ...status.destinations.map(
+    `Доставка: ${status.destinations.filter((d) => d.state === 'sent').length}/${status.destinations.length} отправлено.`,
+    ...(details ? status.destinations : status.destinations.filter((d) => d.state !== 'sent')).map(
       (destination) =>
-        `${destination.kind === 'registration' ? 'Регистрация' : destination.kind === 'announcement' ? 'Анонс' : 'Уведомление'} — ${destination.destination_name} (тема ${destination.topic_id}): ${labels[destination.state]}${destination.retry_at && destination.retry_at.getTime() > Date.now() ? `; повтор после ${destination.retry_at.toLocaleString('ru-RU', { timeZone: 'America/Toronto' })} (Toronto)` : ''}${destination.error_code ? ` [${destination.error_code}]` : ''}`,
+        `${destination.kind === 'registration' ? 'Регистрация' : destination.kind === 'announcement' ? 'Анонс' : 'Уведомление'} — ${destination.destination_name}: ${labels[destination.state]}${destination.retry_at && destination.retry_at.getTime() > Date.now() ? `; повтор после ${destination.retry_at.toLocaleString('ru-RU', { timeZone: 'America/Toronto' })} (Toronto)` : ''}${destination.error_code ? ` [${destination.error_code}]` : ''}`,
     ),
     status.destinations.length
       ? `Статус: /publication_status ${status.eventId}`
