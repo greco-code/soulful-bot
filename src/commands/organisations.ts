@@ -1,6 +1,10 @@
+import { GrammyError } from 'grammy';
+import { logger } from '../utils/logger';
 import type { Bot, Context } from 'grammy';
 import { organisations } from '../services/organisations';
 import { positiveId, purposes, Purpose } from '../services/organisationService';
+
+class SetupInputError extends Error {}
 
 export const organisationCommands = [
   'org_create',
@@ -93,19 +97,19 @@ export async function organisationCommand(ctx: Context): Promise<void> {
           !selected.length ||
           selected.some((value) => !purposes.includes(value as Purpose))
         ) {
-          throw new Error('Некорректное назначение');
+          throw new SetupInputError('Некорректное назначение');
         }
 
         const chatId = ctx.chat?.id;
 
         if (!chatId || !(await organisations.canManage(actor, org))) {
-          throw new Error('Нет доступа');
+          throw new SetupInputError('Нет доступа');
         }
 
         const chat = await ctx.api.getChat(chatId);
 
         if (chat.type === 'channel') {
-          throw new Error('Назначайте группы, темы или личный чат с ботом');
+          throw new SetupInputError('Назначайте группы, темы или личный чат с ботом');
         }
 
         const isPrivate = visibility === 'private';
@@ -116,7 +120,7 @@ export async function organisationCommand(ctx: Context): Promise<void> {
             ('active_usernames' in chat && !!chat.active_usernames?.length));
 
         if ((isPrivate && isPublic) || (!isPrivate && chat.type === 'private')) {
-          throw new Error('Приватность чата не соответствует назначению');
+          throw new SetupInputError('Приватность чата не соответствует назначению');
         }
 
         if (chat.type !== 'private') {
@@ -129,11 +133,11 @@ export async function organisationCommand(ctx: Context): Promise<void> {
             !['creator', 'administrator'].includes(user.status) ||
             bot.status !== 'administrator'
           ) {
-            throw new Error('Пользователь и бот должны быть администраторами чата');
+            throw new SetupInputError('Пользователь и бот должны быть администраторами чата');
           }
 
           if (!bot.can_delete_messages) {
-            throw new Error('Боту нужны права удаления сообщений');
+            throw new SetupInputError('Боту нужны права удаления сообщений');
           }
 
           if (
@@ -141,7 +145,7 @@ export async function organisationCommand(ctx: Context): Promise<void> {
             chat.type === 'supergroup' &&
             !bot.can_manage_topics
           ) {
-            throw new Error('Для темы боту нужны права управления темами');
+            throw new SetupInputError('Для темы боту нужны права управления темами');
           }
         }
 
@@ -177,10 +181,20 @@ export async function organisationCommand(ctx: Context): Promise<void> {
         await reply('Назначение удалено.');
         break;
     }
-  } catch {
-    // Never return SQL/Telegram error details or other organisations' records.
+  } catch (error) {
+    // Only our own validation text and numeric Telegram codes are safe to expose.
+    const reason =
+      error instanceof SetupInputError
+        ? error.message
+        : error instanceof GrammyError
+          ? `Telegram API error ${error.error_code}`
+          : 'Database or setup operation failed';
+
+    logger.warn(`Organisation setup failed: ${reason}`);
     await reply(
-      'Не удалось выполнить настройку. Проверьте доступ, параметры (/help) и права бота. Последнего администратора и назначения с событиями удалить нельзя.',
+      error instanceof SetupInputError
+        ? error.message
+        : 'Не удалось выполнить настройку. Проверьте доступ, параметры (/help) и права бота. Последнего администратора и назначения с событиями удалить нельзя.',
     );
   }
 }

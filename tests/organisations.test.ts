@@ -1,3 +1,4 @@
+import { logger } from '../src/utils/logger';
 import { organisationCommand } from '../src/commands/organisations';
 import { organisations } from '../src/services/organisations';
 import { context, message, user, botInfo } from './fixtures';
@@ -140,3 +141,33 @@ it.each(['invalid', '123junk', '0', '9007199254740992'])(
     expect(organisations.bind).not.toHaveBeenCalled();
   },
 );
+
+it('explains missing topic permissions and logs the actionable reason', async () => {
+  const { ctx, members } = binding();
+
+  members.mockResolvedValue({ ...botMember, can_manage_topics: false });
+  const reply = jest.spyOn(ctx, 'reply');
+
+  await organisationCommand(ctx);
+  expect(reply).toHaveBeenCalledWith('Для темы боту нужны права управления темами', {
+    message_thread_id: 5,
+  });
+  expect(logger.warn).toHaveBeenCalledWith(
+    'Organisation setup failed: Для темы боту нужны права управления темами',
+  );
+});
+
+it('does not expose database credentials or raw exception details in replies or logs', async () => {
+  const { ctx } = binding();
+
+  jest
+    .mocked(organisations.bind)
+    .mockRejectedValueOnce(new Error('postgresql://secret-password@example.test'));
+  const reply = jest.spyOn(ctx, 'reply');
+
+  await organisationCommand(ctx);
+  expect(JSON.stringify(reply.mock.calls)).not.toContain('secret-password');
+  expect(logger.warn).toHaveBeenCalledWith(
+    'Organisation setup failed: Database or setup operation failed',
+  );
+});

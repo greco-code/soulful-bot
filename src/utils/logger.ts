@@ -16,7 +16,7 @@ export const logger = createLogger({
     customFormat, // Uses the custom format
   ),
   transports: [
-    new transports.Console(), // Log to the console
+    new transports.Console({ format: colorize({ all: true }) }), // Log to the console
     new transports.File({ filename: 'logs/error.log', level: 'error' }), // Log errors to a file
     new transports.File({ filename: 'logs/combined.log' }), // Log everything to a file
   ],
