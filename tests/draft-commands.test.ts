@@ -77,8 +77,12 @@ it('confirms only through the service using the callback actor and exact source 
   );
   expect(telegram).toHaveBeenCalledWith(
     expect.anything(),
-    'sendMessage',
-    expect.objectContaining({ text: expect.stringContaining('42'), message_thread_id: 5 }),
+    'editMessageText',
+    expect.objectContaining({
+      text: expect.stringContaining('42'),
+      chat_id: -100123,
+      message_id: 10,
+    }),
     undefined,
   );
   expect(telegram).not.toHaveBeenCalledWith(

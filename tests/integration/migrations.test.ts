@@ -175,10 +175,11 @@ it('applies the baseline once and verifies it without mutating schema on startup
     '006_notifications.sql',
     '007_event_discovery.sql',
     '008_private_administration.sql',
+    '009_menu_panel.sql',
   ]);
   expect(await applyMigrations(pool)).toEqual([]);
   await expect(assertMigrationsCurrent(pool)).resolves.toBeUndefined();
-  expect((await pool.query('SELECT count(*) FROM schema_migrations')).rows[0].count).toBe('8');
+  expect((await pool.query('SELECT count(*) FROM schema_migrations')).rows[0].count).toBe('9');
 });
 
 it('runs the development CLI without bot credentials and refuses production mode', async () => {
@@ -271,6 +272,7 @@ it('serialises concurrent migration runners', async () => {
     '006_notifications.sql',
     '007_event_discovery.sql',
     '008_private_administration.sql',
+    '009_menu_panel.sql',
   ]);
 });
 
@@ -342,7 +344,11 @@ it('detects a pending migration before bot startup', async () => {
       join(isolated, '008_private_administration.sql'),
       await readFile('migrations/008_private_administration.sql'),
     );
-    await writeFile(join(isolated, '009_next.sql'), 'CREATE TABLE next_step (id INTEGER);');
+    await writeFile(
+      join(isolated, '009_menu_panel.sql'),
+      await readFile('migrations/009_menu_panel.sql'),
+    );
+    await writeFile(join(isolated, '010_next.sql'), 'CREATE TABLE next_step (id INTEGER);');
     await expect(assertMigrationsCurrent(pool, isolated)).rejects.toThrow('pending');
     expect(
       (await pool.query("SELECT to_regclass('next_step') AS table_name")).rows[0].table_name,
@@ -434,10 +440,12 @@ it('restores a custom-format backup with data, constraints, sequences, and migra
   await sessions.remember(123, 'Alina', 'synthetic');
   const selected = await sessions.change(await sessions.load(123, 123), { organisationId: org });
 
-  await sessions.change(selected, {
+  const panelSession = await sessions.change(selected, {
     form: { kind: 'event', field: 'date', values: { venue: 'Backup venue' } },
     newForm: true,
   });
+
+  await sessions.rememberPanel(panelSession, 556);
 
   await pool.query(
     `INSERT INTO event_publications (organisation_id, event_id, destination_id, destination_name, chat_id, topic_id, kind, body, state, message_id) SELECT $1, 1, id, name, chat_id, topic_id, 'registration', 'Backup post', 'sent', 987 FROM destinations WHERE organisation_id=$1 AND chat_id=-1009`,
@@ -530,6 +538,7 @@ it('restores a custom-format backup with data, constraints, sequences, and migra
       draft_id: pending.id,
       event_id: null,
     });
+    expect((await new AdminSessionService(restored).load(123, 123)).panel_message_id).toBe(556);
     expect((await new AdminSessionService(restored).load(123, 123)).form?.values.venue).toBe(
       'Backup venue',
     );
@@ -608,6 +617,7 @@ it('expires step-6 event previews because their confirmation did not authorise p
       '006_notifications.sql',
       '007_event_discovery.sql',
       '008_private_administration.sql',
+      '009_menu_panel.sql',
     ]);
     expect(
       (await pool.query('SELECT expires_at <= CURRENT_TIMESTAMP AS expired FROM admin_drafts'))

@@ -718,7 +718,7 @@ backfilled; legacy prose is never parsed for dates. Existing migrations remain u
 Group titles are learned from Telegram updates/binding; the configured destination name
 is the topic label. The bot does not enumerate topics or resolve arbitrary usernames.
 Apply with `yarn db:migrate` while the development bot is stopped, then `yarn startDev`.
-Personal-chat menus and guided editing remain checkpoint 8.3; pinning remains 8.4.
+Personal-chat menus and guided editing are implemented; pinning remains checkpoint 8.4.
 
 
 ## Personal-chat administration (checkpoint 8.3)
@@ -727,6 +727,8 @@ Send `/start` or `/menu` directly to the bot. Organisation admins can select onl
 organisations they manage; app admins can select all and create organisations.
 The private chat does not need a destination binding. A selected organisation is
 navigation state; services check current permissions on every action.
+
+Navigation edits the current bot panel, including form updates after text input. The private panel survives restart. A deleted/uneditable panel gets a replacement; rate-limit, network and permission errors do not create duplicate panels. Long screens can send plain overflow text with one navigation keyboard. Event publications and action receipts remain separate messages.
 
 The menu provides Events, Create event, Venues, Settings, Administrators and a guide
 to connect groups/topics. Use buttons to choose saved venues/destinations, change

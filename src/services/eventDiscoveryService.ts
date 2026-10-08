@@ -133,7 +133,11 @@ export class EventDiscoveryService {
 
       await client.query(
         `INSERT INTO event_cards (chat_id,message_id,organisation_id,topic_id,actor_id,event_id,draft_id,search)
-        VALUES ($1,$2,$3,$4,$5,$6,$7,$8)`,
+        VALUES ($1,$2,$3,$4,$5,$6,$7,$8)
+        ON CONFLICT (chat_id,message_id) DO UPDATE SET
+          organisation_id=EXCLUDED.organisation_id,topic_id=EXCLUDED.topic_id,
+          event_id=EXCLUDED.event_id,draft_id=EXCLUDED.draft_id,search=EXCLUDED.search
+        WHERE event_cards.actor_id=EXCLUDED.actor_id AND event_cards.topic_id=EXCLUDED.topic_id`,
         [
           actor.chatId,
           messageId,

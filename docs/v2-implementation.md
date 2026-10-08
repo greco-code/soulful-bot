@@ -24,8 +24,15 @@ Use one focused commit per completed, verified step. Do not automatically push o
 - Checkpoint 8.1 complete: English sanitised diagnostics, central update error handling, application cooldown removal and focused schema assessment; PostgreSQL 17/18 regressions verified.
 - Checkpoint 8.2 complete: scoped event browsing/cards, persistent reply lookup, grouped history, readable destination names and additive migration 007; PostgreSQL 17/18 regressions verified and development bot restarted.
 - Checkpoint 8.3 complete: private organisation selection, persisted button menus/forms, reviewed creation and full structured edits, notification controls and scoped admin selection; PostgreSQL 17/18 regressions verified and development updated.
+- Menu follow-up complete: navigation reuses messages, persists the private panel and refreshes event-card mappings; checkpoint 8.4 remains next.
 - Next: checkpoint 8.4. Steps 1–8 remain complete; pinning and live validation precede AI.
 - Production database location, backups, credentials, and chat mappings have not been verified. Development setup is recorded below.
+
+## Menu navigation follow-up — complete
+
+Requested after 8.3; checkpoint 8.4 remains pending. Reviewed official Telegram inline-keyboard guidance and grammY editing APIs. Menus, form prompts/results, event cards, history pagination, delivery details and confirmed command previews now reuse their bot message. Migration 009 persists the private panel independently of form/token revisions; text input and restart reuse it. Missing/uneditable panels get a replacement; unchanged edits succeed, and network/rate-limit/permission failures never trigger a replacement send. Long outputs retain one navigation keyboard with plain overflow messages. Card mappings update with the visible screen while preserving actor/topic ownership. Callback acknowledgements precede database work. Published posts, announcements and action receipts remain separate.
+
+Verification: 184 unit tests; 86 real PostgreSQL tests each on versions 17 and 18, including persisted panel/revision protection, refreshed card mappings, migration replay and populated-panel backup/restore; lint, types, build and diff checks passed. Applied migration 009 only to Neon development and restarted the dedicated test bot. Actual menu navigation in Telegram remains a manual development check; no production changes, push or deployment.
 
 ## Steps
 

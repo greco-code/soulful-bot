@@ -1,3 +1,4 @@
+import { menuMessage } from '../utils/menuMessage';
 import { splitTelegramText } from '../utils/splitTelegramText';
 import { eventDiscovery } from '../services/eventDiscovery';
 import { publications } from '../services/publications';
@@ -42,11 +43,33 @@ function actor(ctx: BotContext): DraftActor {
 async function reply(
   ctx: BotContext,
   value: string,
-  options: { draftId?: string; publish?: boolean; eventId?: number; eventPreview?: boolean } = {},
+  options: {
+    draftId?: string;
+    publish?: boolean;
+    eventId?: number;
+    eventPreview?: boolean;
+    confirmed?: boolean;
+  } = {},
 ): Promise<void> {
   const { draftId, publish, eventId, eventPreview } = options;
   const message = ctx.message || ctx.callbackQuery?.message;
   const topic = message && 'message_thread_id' in message ? message.message_thread_id : undefined;
+
+  if (ctx.callbackQuery && (options.confirmed || eventId)) {
+    const keyboard = eventId
+      ? new InlineKeyboard()
+          .text('Подробности доставки', `ev:status:${eventId}`)
+          .text('Событие', `ev:card:${eventId}`)
+      : undefined;
+    const ids = await menuMessage(ctx, value, keyboard);
+
+    for (const id of ids) {
+      await eventDiscovery.saveCard(actor(ctx), id, eventId ?? null);
+    }
+
+    return;
+  }
+
   const chunks = splitTelegramText(value);
 
   for (let i = 0; i < chunks.length; i++) {
@@ -183,11 +206,18 @@ async function publishEvent(ctx: BotContext, user: DraftActor, eventId: number):
 }
 
 export async function draftCallback(ctx: BotContext): Promise<void> {
+  await ctx.answerCallbackQuery().catch((error) =>
+    logger.warn('Draft callback acknowledgement failed', {
+      error,
+      operation: 'draft_acknowledgement',
+    }),
+  );
+
   try {
     const result = await eventDrafts.confirm(actor(ctx), ctx.callbackQuery?.data?.slice(6) || '');
 
     if (result.eventId === null) {
-      await reply(ctx, 'Настройки сохранены.');
+      await reply(ctx, 'Настройки сохранены.', { confirmed: true });
     } else if (result.edited) {
       await reply(ctx, 'Изменения сохранены. Обновление регистрации поставлено в очередь.', {
         eventId: result.eventId,
@@ -197,15 +227,6 @@ export async function draftCallback(ctx: BotContext): Promise<void> {
     }
   } catch (error) {
     await reply(ctx, failure(error));
-  }
-
-  try {
-    await ctx.answerCallbackQuery();
-  } catch {
-    logger.warn('Draft callback acknowledgement failed', {
-      operation: 'draft_acknowledgement',
-      updateId: ctx.update.update_id,
-    });
   }
 }
 

@@ -19,7 +19,7 @@ import { eventDiscovery } from '../services/eventDiscovery';
 import { showEvents, showEvent } from './eventDiscovery';
 import { publications } from '../services/publications';
 import { publicationReport } from '../services/publicationValues';
-import { splitTelegramText } from '../utils/splitTelegramText';
+import { menuMessage } from '../utils/menuMessage';
 import { logger } from '../utils/logger';
 import { MessageText } from '../const';
 import { formLabels, settingLabels, applyFormInput } from './adminFormValues';
@@ -71,18 +71,11 @@ async function panel(
   keyboard: InlineKeyboard,
   draftId?: string,
 ): Promise<void> {
-  const chunks = splitTelegramText(value);
+  const ids = await menuMessage(ctx, value, keyboard);
 
-  for (let i = 0; i < chunks.length; i++) {
-    const sent = await ctx.reply(chunks[i], {
-      reply_markup:
-        i === chunks.length - 1
-          ? InlineKeyboard.from(keyboard.inline_keyboard.filter((row) => row.length))
-          : undefined,
-    });
-
-    if (draftId && ctx.adminActor) {
-      await eventDiscovery.saveCard(ctx.adminActor, sent.message_id, null, draftId);
+  if (ctx.adminActor) {
+    for (const id of ids) {
+      await eventDiscovery.saveCard(ctx.adminActor, id, null, draftId ?? null);
     }
   }
 }
@@ -584,6 +577,8 @@ async function confirm(ctx: BotContext, session: AdminSession): Promise<void> {
       }
 
       await showEvent(ctx, result.eventId);
+
+      return;
     } else {
       await ctx.reply('Настройки сохранены.');
     }
@@ -866,6 +861,13 @@ export async function personalMenu(ctx: BotContext): Promise<void> {
 }
 
 export async function personalCallback(ctx: BotContext): Promise<void> {
+  await ctx.answerCallbackQuery().catch((error) =>
+    logger.warn('Personal menu acknowledgement failed', {
+      error,
+      operation: 'personal_acknowledgement',
+    }),
+  );
+
   try {
     const user = source(ctx);
     const [, token, action, value, extra, last] = ctx.callbackQuery?.data?.split(':') || [];
@@ -910,17 +912,17 @@ export async function personalCallback(ctx: BotContext): Promise<void> {
     }
   } catch (error) {
     await failure(ctx, error);
-  } finally {
-    await ctx.answerCallbackQuery().catch((error) =>
-      logger.warn('Personal menu acknowledgement failed', {
-        error,
-        operation: 'personal_acknowledgement',
-      }),
-    );
   }
 }
 
 export async function personalEventCallback(ctx: BotContext): Promise<void> {
+  await ctx.answerCallbackQuery().catch((error) =>
+    logger.warn('Personal menu acknowledgement failed', {
+      error,
+      operation: 'personal_acknowledgement',
+    }),
+  );
+
   try {
     const user = source(ctx);
     let session = await adminSessions.load(user.actorId, user.chatId);
@@ -953,13 +955,6 @@ export async function personalEventCallback(ctx: BotContext): Promise<void> {
     }
   } catch (error) {
     await failure(ctx, error);
-  } finally {
-    await ctx.answerCallbackQuery().catch((error) =>
-      logger.warn('Personal event acknowledgement failed', {
-        error,
-        operation: 'personal_acknowledgement',
-      }),
-    );
   }
 }
 

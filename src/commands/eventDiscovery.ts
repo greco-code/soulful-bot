@@ -1,4 +1,4 @@
-import { splitTelegramText } from '../utils/splitTelegramText';
+import { menuMessage } from '../utils/menuMessage';
 import { InlineKeyboard } from 'grammy';
 import type { Bot, Context } from 'grammy';
 import type { BotContext } from '../types';
@@ -34,18 +34,15 @@ async function send(
   search = '',
 ): Promise<void> {
   const user = actor(ctx);
-  const chunks = splitTelegramText(text);
 
-  for (let i = 0; i < chunks.length; i++) {
-    const message = await ctx.reply(chunks[i], {
-      message_thread_id: user.topicId || undefined,
-      reply_markup:
-        i === chunks.length - 1 && keyboard
-          ? InlineKeyboard.from(keyboard.inline_keyboard.filter((row) => row.length))
-          : undefined,
-    });
+  if (keyboard && ctx.adminSession && ctx.chat?.type === 'private') {
+    keyboard.row().text('Меню', `ui:${ctx.adminSession.token}:home`);
+  }
 
-    await eventDiscovery.saveCard(user, message.message_id, eventId, null, search);
+  const ids = await menuMessage(ctx, text, keyboard);
+
+  for (const id of ids) {
+    await eventDiscovery.saveCard(user, id, eventId, null, search);
   }
 }
 
@@ -194,6 +191,13 @@ export async function eventsCommand(ctx: BotContext): Promise<void> {
 }
 
 export async function discoveryCallback(ctx: BotContext): Promise<void> {
+  await ctx.answerCallbackQuery().catch((error) =>
+    logger.warn('Event discovery acknowledgement failed', {
+      error,
+      operation: 'discovery_acknowledgement',
+    }),
+  );
+
   try {
     const user = actor(ctx);
     const messageId = ctx.callbackQuery?.message?.message_id;
@@ -235,13 +239,6 @@ export async function discoveryCallback(ctx: BotContext): Promise<void> {
     }
   } catch (error) {
     await discoveryFailure(ctx, error);
-  } finally {
-    await ctx.answerCallbackQuery().catch((error) =>
-      logger.warn('Event discovery acknowledgement failed', {
-        error,
-        operation: 'discovery_acknowledgement',
-      }),
-    );
   }
 }
 

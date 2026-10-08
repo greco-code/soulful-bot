@@ -429,3 +429,33 @@ it('resolves a button-selected venue by its scoped ID even when aliases are ambi
       .snapshot.venue.parking,
   ).toBe('Original parking');
 });
+
+it('persists one private panel across reload and ignores delayed writes from an older revision', async () => {
+  const first = await sessions.load(actor.actorId, actor.actorId);
+
+  await sessions.rememberPanel(first, 42);
+  const loaded = await sessions.load(actor.actorId, actor.actorId);
+
+  expect(loaded.panel_message_id).toBe(42);
+  const newer = await sessions.change(loaded, {});
+
+  await sessions.rememberPanel(newer, 43);
+  await sessions.rememberPanel(first, 44);
+  expect((await sessions.load(actor.actorId, actor.actorId)).panel_message_id).toBe(43);
+});
+
+it('refreshes reused card mappings and refuses to take another actor card', async () => {
+  const groupActor = { ...actor, chatId: -1003, privateChat: false };
+
+  await discovery.saveCard(groupActor, 42, eventId);
+  await discovery.saveCard(groupActor, 42, null, null, 'Test');
+  expect(await discovery.mapping(groupActor, 42, true)).toMatchObject({
+    event_id: null,
+    search: 'Test',
+  });
+  await pool.query('UPDATE event_cards SET actor_id=456 WHERE message_id=42');
+  await discovery.saveCard(groupActor, 42, eventId);
+  expect(
+    (await pool.query('SELECT actor_id,event_id FROM event_cards WHERE message_id=42')).rows[0],
+  ).toEqual({ actor_id: '456', event_id: null });
+});

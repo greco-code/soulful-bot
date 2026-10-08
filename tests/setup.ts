@@ -68,5 +68,11 @@ jest.mock('../src/services/eventDiscovery', () => ({
 }));
 
 jest.mock('../src/services/adminSessions', () => ({
-  adminSessions: { load: jest.fn(), change: jest.fn(), remember: jest.fn(), people: jest.fn() },
+  adminSessions: {
+    load: jest.fn(),
+    change: jest.fn(),
+    rememberPanel: jest.fn(),
+    remember: jest.fn(),
+    people: jest.fn(),
+  },
 }));

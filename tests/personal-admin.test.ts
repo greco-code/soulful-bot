@@ -369,3 +369,29 @@ it('rejects inherited object keys as form fields', () => {
     applyFormInput({ kind: 'defaults', field: '__proto__', values: {} }, 'value'),
   ).toThrow('Выберите поле');
 });
+
+it('edits the existing menu on button navigation, acknowledges first and does not send another panel', async () => {
+  const { ctx, telegram } = privateCallback(`ui:${session.token}:events`);
+
+  jest.mocked(eventDiscovery.list).mockResolvedValue([]);
+  const send = jest.spyOn(ctx.api, 'sendMessage');
+  const edit = jest.spyOn(ctx.api, 'editMessageText');
+
+  await personalCallback(ctx);
+  expect(send).not.toHaveBeenCalled();
+  expect(edit).toHaveBeenCalledTimes(1);
+  expect(telegram).toHaveBeenNthCalledWith(
+    1,
+    expect.anything(),
+    'answerCallbackQuery',
+    expect.anything(),
+    undefined,
+  );
+  expect(eventDiscovery.saveCard).toHaveBeenCalledWith(
+    expect.objectContaining({ actorId: 123 }),
+    10,
+    null,
+    null,
+    '',
+  );
+});

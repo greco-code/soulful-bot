@@ -21,6 +21,7 @@ export interface AdminSession {
   revision: number;
   form: AdminForm | null;
   form_expires_at: Date | null;
+  panel_message_id?: number;
 }
 
 export class AdminSessionService {
@@ -127,6 +128,14 @@ export class AdminSessionService {
 
       return result.rows[0];
     });
+  }
+
+  async rememberPanel(session: AdminSession, messageId: number): Promise<void> {
+    // A delayed response cannot replace a newer session's navigation target.
+    await this.pool.query(
+      `UPDATE admin_sessions SET panel_message_id=$3 WHERE actor_id=$1 AND chat_id=$2 AND revision=$4`,
+      [session.actor_id, session.chat_id, messageId, session.revision],
+    );
   }
 
   async remember(userId: number, name: string, username?: string): Promise<void> {
