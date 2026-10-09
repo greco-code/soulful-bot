@@ -18,7 +18,7 @@ export const settingLabels: Record<string, string> = {
   announcementLink: 'Ссылка в анонсе',
 };
 
-export function friendlyDate(date: string, weekday = true): string {
+export function friendlyDate(date: string, weekday = true, capitalised = false): string {
   // Dates are already calendar-validated; noon UTC prevents host timezone shifts.
   const value = new Date(`${date}T12:00:00Z`);
 
@@ -30,10 +30,12 @@ export function friendlyDate(date: string, weekday = true): string {
     year: 'numeric',
   }).formatToParts(value);
 
-  return parts
+  const result = parts
     .filter((part) => part.type !== 'literal' || !part.value.includes('г.'))
     .map((part) => part.value)
     .join('');
+
+  return capitalised ? result.charAt(0).toLocaleUpperCase('ru-RU') + result.slice(1) : result;
 }
 
 export function eventSchedule(snapshot: EventSnapshot): string {
@@ -72,7 +74,52 @@ export function venueSummary(venue: Venue): string {
     venue.aliases.length ? `Альтернативные названия: ${venue.aliases.join(', ')}` : '',
     venue.parking ? `🚗 Паркинг: ${venue.parking}` : '',
     venue.contact ? `☎️ Контакт: ${venue.contact}` : '',
-    `Параметры площадки:\n${settingsSummary(venue.defaults)}`,
+    `Обычное время:\n🕐 Начало: ${venue.defaults.startTime ?? 'наследуется от организации'}\n🕐 Конец: ${venue.defaults.endTime ?? 'наследуется от организации'}`,
+  ]
+    .filter(Boolean)
+    .join('\n\n');
+}
+
+export function readableTime(time: string): string {
+  const [hours, minutes] = time.split(':');
+  const hour = Number(hours);
+
+  return `${hour % 12 || 12}.${minutes} ${hour < 12 ? 'am' : 'pm'}`;
+}
+
+export function formattedClubEvent(snapshot: EventSnapshot): string {
+  const { venue, settings } = snapshot;
+
+  const price = settings.price.toLocaleString('ru-RU', {
+    maximumFractionDigits: 2,
+    minimumFractionDigits: Number.isInteger(settings.price) ? 0 : 2,
+  });
+
+  const intro = settings.template.replace(/\{\{(venue|date)\}\}/g, (_, field: string) =>
+    field === 'venue'
+      ? venue.name
+      : settings.template === defaultEventTemplate
+        ? friendlyDate(snapshot.date, false)
+        : snapshot.date,
+  );
+
+  const end =
+    snapshot.endDate === snapshot.date
+      ? readableTime(settings.endTime)
+      : `${friendlyDate(snapshot.endDate, true, true)}, ${readableTime(settings.endTime)}`;
+
+  const payment = settings.payment.replace(/\{\{(price|currency)\}\}/g, (_, field: string) =>
+    field === 'price' ? price : settings.currency,
+  );
+
+  return [
+    intro,
+    `🕐 ${friendlyDate(snapshot.date, true, true)}, ${readableTime(settings.startTime)} - ${end}`,
+    `📍Адрес: ${venue.address}`,
+    `💰Стоимость $${price} ${settings.currency}`,
+    venue.parking ? `🚗 ${venue.parking}` : '',
+    venue.contact ? `☎️ ${venue.contact}` : '',
+    payment,
   ]
     .filter(Boolean)
     .join('\n\n');

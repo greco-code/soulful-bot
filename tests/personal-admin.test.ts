@@ -222,9 +222,12 @@ it('keeps invalid inputs out of durable forms and validates explicit external Te
     '',
   );
   expect(
-    applyFormInput({ kind: 'venue', field: 'price', values: { defaults: { max: 20 } } }, '25')
-      .values.defaults,
+    applyFormInput({ kind: 'event', field: 'price', values: { settings: { max: 20 } } }, '25')
+      .values.settings,
   ).toEqual({ max: 20, price: 25 });
+  expect(() => applyFormInput({ kind: 'venue', field: 'price', values: {} }, '25')).toThrow(
+    'Выберите поле',
+  );
 });
 
 it('opens edits only from owned, org-scoped event cards', async () => {
@@ -604,4 +607,37 @@ it('places event controls after the durable completion receipt rather than editi
   );
   expect(eventDiscovery.retireCard).toHaveBeenCalledWith(expect.anything(), 10);
   expect(ctx.adminSession?.form).toBeNull();
+});
+
+it('keeps uncommon settings in a persistent advanced screen with organisation inheritance', async () => {
+  jest.mocked(eventDrafts.configuration).mockResolvedValue({
+    defaults: { price: 20, currency: 'CAD', payment: 'Synthetic payment', min: 12, max: 25 },
+    venues: [],
+    destinations: [],
+  });
+
+  const form = {
+    kind: 'event' as const,
+    field: null,
+    values: { venue: 'Hall', date: '2099-10-04' },
+  };
+
+  jest.mocked(adminSessions.load).mockResolvedValue({ ...session, form });
+  const basic = privateContext();
+
+  await personalMenu(basic.ctx);
+  expect(JSON.stringify(basic.telegram.mock.calls)).toContain('Дополнительные настройки');
+  expect(JSON.stringify(basic.telegram.mock.calls)).not.toContain('field:payment');
+  const advanced = privateCallback(`ui:${session.token}:advanced`);
+
+  await personalCallback(advanced.ctx);
+  expect(advanced.ctx.adminSession?.form?.advanced).toBe(true);
+  expect(JSON.stringify(advanced.telegram.mock.calls)).toContain('Максимум: 25 (наследуется)');
+  expect(JSON.stringify(advanced.telegram.mock.calls)).toContain('field:payment');
+  jest.mocked(adminSessions.load).mockResolvedValue(advanced.ctx.adminSession!);
+  const back = privateCallback('ui:newtoken12345678:basic');
+
+  await personalCallback(back.ctx);
+  expect(back.ctx.adminSession?.form?.values).toEqual(form.values);
+  expect(back.ctx.adminSession?.form?.advanced).toBe(false);
 });

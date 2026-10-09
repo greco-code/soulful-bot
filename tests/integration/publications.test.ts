@@ -121,6 +121,38 @@ beforeEach(async () => {
 });
 afterAll(() => pool.end());
 
+it('retains the new template, escaped participant names, guest nesting and bold totals during roster refresh', async () => {
+  const { eventId, change, message } = await alertSetup();
+
+  await change(20, 'register');
+  await change(20, 'add_guest');
+
+  const editMessageText = jest
+    .fn<ReturnType<Api['editMessageText']>, Parameters<Api['editMessageText']>>()
+    .mockResolvedValue(true);
+  const getChatMember = jest.fn().mockResolvedValue({ user: { username: '<synthetic>' } });
+  const db = await pool.connect();
+
+  try {
+    await refreshRoster(
+      db,
+      { editMessageText, getChatMember },
+      eventId,
+      actor.organisationId,
+      -1001,
+      message,
+    );
+  } finally {
+    db.release();
+  }
+
+  expect(editMessageText.mock.calls[0][2]).toContain('💰Стоимость $20 CAD');
+  expect(editMessageText.mock.calls[0][2]).toContain('1. Player 20 (@&lt;synthetic&gt;)');
+  expect(editMessageText.mock.calls[0][2]).toContain("└─ Player 20's +1");
+  expect(editMessageText.mock.calls[0][2]).toContain('<b>Всего участников: 2</b>');
+  expect(editMessageText.mock.calls[0][2]).not.toContain('Максимум:');
+});
+
 it('persists the event and destinations before any send, then publishes registration before one announcement per destination', async () => {
   const { eventId, preview } = await prepare();
 

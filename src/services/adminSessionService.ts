@@ -5,6 +5,7 @@ import { requireAdminSource } from './adminAccess';
 import type { DraftActor } from './eventDraftService';
 
 export interface AdminForm {
+  advanced?: boolean;
   returnTo?: 'home' | 'settings' | 'venues' | 'admins' | 'orgs' | 'event';
   id?: string;
   kind: 'event' | 'edit' | 'defaults' | 'venue' | 'admin_add' | 'org_create';

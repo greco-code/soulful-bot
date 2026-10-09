@@ -2,6 +2,8 @@ import {
   defaultEventTemplate,
   defaultAnnouncementTemplate,
   formattedEvent,
+  formattedClubEvent,
+  readableTime,
   friendlyDate,
 } from './eventPresentation';
 
@@ -31,7 +33,7 @@ export interface Venue {
 
 export interface EventSnapshot {
   // Unversioned snapshots keep their already-reviewed legacy presentation.
-  presentationVersion?: 2;
+  presentationVersion?: 2 | 3;
   venue: Venue;
   settings: Settings;
   date: string;
@@ -173,7 +175,12 @@ export function resolveSettings(
   venue: Partial<Settings>,
   explicit: Partial<Settings>,
 ): Settings {
-  const merged = parseSettings({ ...org, ...venue, ...explicit });
+  const merged = parseSettings({
+    ...org,
+    startTime: venue.startTime ?? org.startTime,
+    endTime: venue.endTime ?? org.endTime,
+    ...explicit,
+  });
   const { startTime, endTime, price, currency, payment, min, max, template } = merged;
 
   for (const key of [
@@ -217,13 +224,29 @@ export function resolveSettings(
   };
 }
 
-export function parseVenue(input: unknown): Venue {
+export function venueHours(
+  defaults: Partial<Settings>,
+): Partial<Pick<Settings, 'startTime' | 'endTime'>> {
+  return parseSettings({ startTime: defaults.startTime, endTime: defaults.endTime });
+}
+
+export function parseVenue(input: unknown, legacyDefaults = false): Venue {
   const data = object(input);
 
   keys(data, ['name', 'aliases', 'address', 'parking', 'contact', 'defaults']);
 
   if (!Array.isArray(data.aliases) || data.aliases.length > 10) {
     throw new DraftInputError('aliases: список до 10 названий.');
+  }
+
+  if (!legacyDefaults) {
+    const defaults = object(data.defaults ?? {});
+
+    if (Object.keys(defaults).some((key) => !['startTime', 'endTime'].includes(key))) {
+      throw new DraftInputError(
+        'Площадка задаёт только startTime и endTime. Стоимость, оплату и лимиты задайте для организации или события.',
+      );
+    }
   }
 
   return {
@@ -344,6 +367,10 @@ export function torontoInstant(date: string, time: string): string {
 }
 
 export function renderEvent(snapshot: EventSnapshot): string {
+  if (snapshot.presentationVersion === 3) {
+    return formattedClubEvent(snapshot);
+  }
+
   if (snapshot.presentationVersion === 2) {
     return formattedEvent(snapshot);
   }
@@ -373,11 +400,15 @@ export function renderAnnouncement(snapshot: EventSnapshot): string {
   const values = {
     venue: snapshot.venue.name,
     date:
-      snapshot.presentationVersion === 2 &&
+      (snapshot.presentationVersion === 2 || snapshot.presentationVersion === 3) &&
       snapshot.settings.announcementTemplate === defaultAnnouncementTemplate
-        ? friendlyDate(snapshot.date)
+        ? friendlyDate(snapshot.date, true, snapshot.presentationVersion === 3)
         : snapshot.date,
-    startTime: snapshot.settings.startTime,
+    startTime:
+      snapshot.presentationVersion === 3 &&
+      snapshot.settings.announcementTemplate === defaultAnnouncementTemplate
+        ? readableTime(snapshot.settings.startTime)
+        : snapshot.settings.startTime,
   };
 
   return (

@@ -502,7 +502,7 @@ by the initiating admin's confirmation button in the same chat/topic.
 2. `/event_defaults JSON` patches the organisation defaults. Review the full
    resulting settings, including payment instructions, before confirming.
 3. `/venue_save JSON` creates or replaces a venue by its exact name. Include the
-   full venue record; `defaults` overrides organisation defaults. Empty `parking`
+   full venue record; `defaults` accepts only `startTime` and `endTime`. Empty `parking`
    and `contact` strings explicitly mean no instructions/contact; missing fields
    are rejected. `aliases` may be empty.
 4. `/event_preview JSON` selects a saved venue by name, alias, or address and
@@ -518,7 +518,7 @@ Synthetic setup examples (replace all details with approved settings):
 
 ```text
 /event_defaults {"startTime":"17:00","endTime":"22:00","price":20,"currency":"CAD","payment":"REPLACE with approved payment instructions","min":12,"max":20,"template":"Игровой вечер: {{venue}}, {{date}}"}
-/venue_save {"name":"Test Hall","aliases":["hall"],"address":"1 Test Street","parking":"REPLACE with approved parking instructions","contact":"","defaults":{"price":25}}
+/venue_save {"name":"Test Hall","aliases":["hall"],"address":"1 Test Street","parking":"REPLACE with approved parking instructions","contact":"","defaults":{"startTime":"18:00","endTime":"23:00"}}
 /event_preview {"venue":"hall","date":"2026-12-20"}
 ```
 
@@ -540,11 +540,18 @@ the end must be after the start. Confirmation rechecks the schedule. Already-sta
 events can still be corrected; future events cannot be moved into the past.
 Relative English/Russian requests such as “next Sunday” belong to the later AI step.
 
-Event input accepts `settings` with explicit overrides. Precedence is event input,
-then venue defaults, then organisation defaults. Hours, price/currency, payment,
+Event input accepts `settings` with explicit overrides. Hours resolve from event input,
+then venue hours, then organisation defaults. Price/currency, payment, attendance limits
+and templates resolve from event input, then organisation defaults; old financial venue
+overrides do not affect new drafts. Hours, price/currency, payment,
 and minimum/maximum attendance must resolve before a preview can be created.
 `template` is an optional plain-text introduction supporting `{{venue}}` and
-`{{date}}`; the standard date/location/payment/attendance details always follow.
+`{{date}}`; standard date/address/price/payment details follow. Administrative previews
+show capacity separately; new public signup copy omits the technical minimum/maximum line.
+Payment text supports `{{price}}` and `{{currency}}` in new snapshots, allowing the reminder
+to use the same fee as the cost line. Other text remains literal. New bodies use capitalised
+weekdays, 12-hour times and dollar-prefixed prices. Old snapshots/reviewed event drafts
+retain their stored rendering version and announcement copy.
 Templates cannot run code or access other fields. Attendees are rendered separately
 and are never copied from a template or example roster.
 
@@ -764,6 +771,11 @@ External admins can be added by numeric Telegram ID. Group connection still uses
 Create/edit forms use field buttons and short input prompts. **Back** retains values;
 **Cancel** clears the form. Each private user/chat has one active form, with a fixed
 one-hour expiry; `/menu` resumes it after restart. Switching organisation clears it.
+The main event form shows venue, date and hours. **Дополнительные настройки** contains
+price/currency/payment, capacity, text overrides, overnight end date and notification/pin
+preferences. Effective shared values are shown without creating overrides. The advanced
+screen survives restart; Back returns to the main form. Venue forms keep usual hours
+directly accessible and do not offer financial defaults.
 Old or other-user menu buttons are rejected. Venue/default/event content is shown in
 a preview and saved only after confirmation. Creation-time notification choices are
 part of that preview. Notification switches for existing events apply immediately;

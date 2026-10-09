@@ -9,6 +9,8 @@ import { organisations } from '../services/organisations';
 import { eventDrafts } from '../services/eventDrafts';
 import type { DraftActor } from '../services/eventDraftService';
 import { DraftInputError, object, text } from '../services/eventDraftValues';
+import type { Settings } from '../services/eventDraftValues';
+import { defaultEventTemplate, defaultAnnouncementTemplate } from '../services/eventPresentation';
 import { pool } from '../db/db';
 import { NotificationService } from '../services/notificationService';
 import {
@@ -23,7 +25,13 @@ import { publicationReport } from '../services/publicationValues';
 import { menuMessage } from '../utils/menuMessage';
 import { logger } from '../utils/logger';
 import { MessageText } from '../const';
-import { formLabels, settingLabels, applyFormInput, formHours } from './adminFormValues';
+import {
+  formLabels,
+  visibleFormLabels,
+  settingLabels,
+  applyFormInput,
+  formHours,
+} from './adminFormValues';
 
 import type { NotificationKind } from '../services/notificationSettings';
 
@@ -201,10 +209,20 @@ async function showForm(ctx: BotContext, session: AdminSession, notice = ''): Pr
 
   const config = ['event', 'edit', 'venue', 'defaults'].includes(form.kind)
     ? await eventDrafts.configuration(actor(session))
-    : { defaults: {}, venues: [] };
+    : { defaults: {}, venues: [], destinations: [] };
   const hours = formHours(form, config.defaults, config.venues);
 
-  for (const [field, label] of Object.entries(formLabels(form))) {
+  const shared: Partial<Settings> = {
+    template: defaultEventTemplate,
+    announcementTemplate: defaultAnnouncementTemplate,
+    announcementLink: true,
+    ...config.defaults,
+  };
+
+  const multipleDestinations =
+    config.destinations?.filter((row) => row.purposes.includes('registrations')).length > 1;
+
+  for (const [field, label] of Object.entries(visibleFormLabels(form, multipleDestinations))) {
     const value =
       Object.prototype.hasOwnProperty.call(settingLabels, field) && form.kind !== 'defaults'
         ? settings[field]
@@ -212,9 +230,13 @@ async function showForm(ctx: BotContext, session: AdminSession, notice = ''): Pr
 
     const inheritedHours = field === 'startTime' || field === 'endTime' ? hours[field] : undefined;
 
+    const inheritedSetting = Object.prototype.hasOwnProperty.call(settingLabels, field)
+      ? shared[field as keyof Settings]
+      : undefined;
+
     const displayed =
-      value === undefined && inheritedHours
-        ? `${inheritedHours} (наследуется)`
+      value === undefined && (inheritedHours !== undefined || inheritedSetting !== undefined)
+        ? `${inheritedHours ?? inheritedSetting} (наследуется)`
         : value === undefined && field === 'endDate' && typeof values.date === 'string'
           ? `${values.date} (тот же день)`
           : value === undefined
@@ -225,20 +247,30 @@ async function showForm(ctx: BotContext, session: AdminSession, notice = ''): Pr
                 ? 'настроено'
                 : String(value);
 
-    lines.push(`${label}: ${displayed}`);
+    const priceDisplay =
+      field === 'price' && (value !== undefined || inheritedSetting !== undefined)
+        ? `$${displayed}`
+        : displayed;
+
+    lines.push(`${label}: ${priceDisplay}`);
     keyboard.text(label, button(session, `field:${field}`)).row();
   }
 
   keyboard
     .text('Проверить', button(session, 'preview'))
     .row()
-    .text('← Назад', button(session, 'formparent'))
+    .text('← Назад', button(session, form.advanced ? 'basic' : 'formparent'))
     .text('Отмена', button(session, 'cancel'))
     .row()
     .text('Сменить организацию', button(session, 'orgs'));
+
+  if (!form.advanced && ['event', 'edit', 'defaults'].includes(form.kind)) {
+    keyboard.row().text('Дополнительные настройки', button(session, 'advanced'));
+  }
+
   await panel(
     ctx,
-    `Форма · ${form.kind === 'edit' ? 'изменение события' : form.kind === 'event' ? 'новое событие' : form.kind === 'venue' ? 'площадка' : form.kind === 'defaults' ? 'настройки' : 'администрирование'}\nДействует один час.${form.kind === 'event' || form.kind === 'edit' ? '\nВремя: America/Toronto. Окончание по умолчанию в тот же день.' : ''}\n${lines.join('\n')}`,
+    `${form.advanced ? 'Дополнительные настройки' : 'Форма'} · ${form.kind === 'edit' ? 'изменение события' : form.kind === 'event' ? 'новое событие' : form.kind === 'venue' ? 'площадка' : form.kind === 'defaults' ? 'настройки' : 'администрирование'}\nДействует один час.${form.kind === 'event' || form.kind === 'edit' ? '\nВремя: America/Toronto. Окончание по умолчанию в тот же день.' : ''}\n${lines.join('\n')}`,
     keyboard,
   );
 }
@@ -777,6 +809,16 @@ async function dispatch(
   } else if (action === 'formparent') {
     await formParent(ctx, session, form);
   } else if (action === 'resume') {
+    await showForm(ctx, session);
+  } else if (action === 'advanced' || action === 'basic') {
+    if (!form || !['event', 'edit', 'defaults'].includes(form.kind)) {
+      throw new DraftInputError('Форма недоступна.');
+    }
+
+    session = await adminSessions.change(session, {
+      form: { ...form, field: null, advanced: action === 'advanced' },
+    });
+    useSession(ctx, session);
     await showForm(ctx, session);
   } else if (action === 'orgs') {
     await choices(ctx, session);

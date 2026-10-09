@@ -26,6 +26,7 @@ import {
   integer,
   parseSettings,
   parseVenue,
+  venueHours,
   resolveSettings,
   resolveEventDate,
   validateSchedule,
@@ -147,7 +148,11 @@ export class EventDraftService {
         )
       ).rows;
 
-      return { defaults, venues, destinations };
+      return {
+        defaults,
+        venues: venues.map((venue) => ({ ...venue, defaults: venueHours(venue.defaults) })),
+        destinations,
+      };
     });
   }
 
@@ -292,7 +297,8 @@ export class EventDraftService {
           );
         }
 
-        const venue = keepVenue && existing ? existing.snapshot.venue : matches[0];
+        const chosenVenue = keepVenue && existing ? existing.snapshot.venue : matches[0];
+        const venue = { ...chosenVenue, defaults: venueHours(chosenVenue.defaults) };
 
         const settings = resolveSettings(
           defaults,
@@ -418,7 +424,7 @@ export class EventDraftService {
         );
 
         const snapshot: EventSnapshot = {
-          presentationVersion: 2,
+          presentationVersion: 3,
           venue,
           settings,
           date,
@@ -517,7 +523,7 @@ export class EventDraftService {
           ? `\n\nПараметры события:\n${formattedEvent({ ...snapshot, settings: { ...settings, template: '' } })}`
           : '';
 
-        preview = `${kind === 'edit' ? 'Изменения регистрации' : 'Новое событие'}${customDetails}\n\nТекст регистрации:\n${body}\n\nЗакрепление регистрации: ${effectivePins.registration ? 'вкл' : 'выкл'}; анонсов: ${effectivePins.announcement ? 'вкл' : 'выкл'}\n\n${notificationSummary}\n\nРегистрация: ${destinationLabel(registration)}${kind === 'event' ? `\n\nАнонс:\n${announcementBody}${settings.announcementLink ? '\n[Ссылка на регистрацию будет добавлена при публикации; доступ к закрытой группе требуется отдельно.]' : ''}\n\nНазначения анонсов:\n${announcements.map(destinationLabel).join('\n') || 'Нет'}` : ''}`;
+        preview = `${kind === 'edit' ? 'Изменения регистрации' : 'Новое событие'}${customDetails}\n\nТекст регистрации:\n${body}\n\nПлощадка: ${venue.name}\nЧасовой пояс: America/Toronto\nМинимум участников: ${settings.min}. Максимум: ${settings.max}.\n\nЗакрепление регистрации: ${effectivePins.registration ? 'вкл' : 'выкл'}; анонсов: ${effectivePins.announcement ? 'вкл' : 'выкл'}\n\n${notificationSummary}\n\nРегистрация: ${destinationLabel(registration)}${kind === 'event' ? `\n\nАнонс:\n${announcementBody}${settings.announcementLink ? '\n[Ссылка на регистрацию будет добавлена при публикации; доступ к закрытой группе требуется отдельно.]' : ''}\n\nНазначения анонсов:\n${announcements.map(destinationLabel).join('\n') || 'Нет'}` : ''}`;
       }
 
       preview +=
@@ -590,7 +596,7 @@ export class EventDraftService {
           [parseSettings(payload.settings), actor.organisationId],
         );
       } else if (payload.kind === 'venue') {
-        const venue = parseVenue(payload.venue);
+        const venue = parseVenue(payload.venue, true);
 
         await client.query(
           `INSERT INTO venues (organisation_id, name, aliases, address, parking, contact, defaults) VALUES ($1,$2,$3,$4,$5,$6,$7)

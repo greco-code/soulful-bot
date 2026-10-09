@@ -50,7 +50,7 @@ export function formLabels(form: AdminForm): Record<string, string> {
   }
 
   if (form.kind === 'venue') {
-    return { ...venueLabels, ...settingLabels };
+    return { ...venueLabels, startTime: settingLabels.startTime, endTime: settingLabels.endTime };
   }
 
   if (form.kind === 'org_create') {
@@ -58,6 +58,31 @@ export function formLabels(form: AdminForm): Record<string, string> {
   }
 
   return { userId: 'Telegram ID администратора' };
+}
+
+export function visibleFormLabels(
+  form: AdminForm,
+  multipleDestinations = false,
+): Record<string, string> {
+  const labels = formLabels(form);
+
+  if (!['event', 'edit', 'defaults'].includes(form.kind)) {
+    return labels;
+  }
+
+  const basic = [
+    'venue',
+    'date',
+    'startTime',
+    'endTime',
+    ...(multipleDestinations ? ['registrationId'] : []),
+  ];
+
+  return Object.fromEntries(
+    Object.entries(labels).filter(([key]) =>
+      form.advanced ? !basic.includes(key) : basic.includes(key),
+    ),
+  );
 }
 
 type Hours = Partial<Pick<Settings, 'startTime' | 'endTime'>>;

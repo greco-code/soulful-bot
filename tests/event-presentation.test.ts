@@ -129,3 +129,47 @@ it('provides neutral defaults only when templates are omitted and labels setting
   ).toContain('Альтернативные названия: hall');
   expect(venueSummary(snapshot.venue)).not.toContain('"defaults"');
 });
+
+it('uses the approved layout with dynamic dollar fees and capitalised weekdays for new snapshots', () => {
+  const current = {
+    ...snapshot,
+    presentationVersion: 3 as const,
+    venue: { ...snapshot.venue, parking: 'Паркинг в билдинге (пишите @synthetic )', contact: '' },
+    settings: {
+      ...snapshot.settings,
+      template: 'Записываемся!',
+      price: 25,
+      payment:
+        'Ну и friendly reminder: игровой номерок за столом можно получить только после оплаты игрового вечера в размере ${{price}} {{currency}} (e-transfer)\n\nEmail для перевода:\n\npayment@example.test',
+    },
+  };
+  const result = renderEvent(current);
+
+  expect(result).toBe(
+    'Записываемся!\n\n🕐 Воскресенье, 11 октября 2026, 5.00 pm - 10.00 pm\n\n📍Адрес: 1 Test Road\n\n💰Стоимость $25 CAD\n\n🚗 Паркинг в билдинге (пишите @synthetic )\n\nНу и friendly reminder: игровой номерок за столом можно получить только после оплаты игрового вечера в размере $25 CAD (e-transfer)\n\nEmail для перевода:\n\npayment@example.test',
+  );
+  expect(result).not.toMatch(/Минимум|Максимум|пятниц|Предварительный состав/);
+  expect(renderEvent(snapshot)).toContain('💰 Стоимость: 20 CAD');
+});
+
+it('handles noon, midnight, overnight dates and literal untrusted payment text without rewriting old copy', () => {
+  const result = renderEvent({
+    ...snapshot,
+    presentationVersion: 3,
+    date: '2026-12-31',
+    endDate: '2027-01-01',
+    settings: {
+      ...snapshot.settings,
+      template: '',
+      startTime: '12:00',
+      endTime: '00:00',
+      payment: '<b>{{price}}</b> {{secret}}',
+    },
+  });
+
+  expect(result).toContain('Четверг, 31 декабря 2026, 12.00 pm');
+  expect(result).toContain('Пятница, 1 января 2027, 12.00 am');
+  expect(result).toContain('<b>20</b> {{secret}}');
+  expect(renderAnnouncement({ ...snapshot, presentationVersion: 3 })).toContain('Воскресенье');
+  expect(renderAnnouncement(snapshot)).toContain('воскресенье');
+});

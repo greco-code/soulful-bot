@@ -1,4 +1,4 @@
-import { renderEvent } from '../../src/services/eventDraftValues';
+import { renderEvent, renderAnnouncement } from '../../src/services/eventDraftValues';
 import type { EventPayload } from '../../src/services/eventDraftService';
 import { Pool } from 'pg';
 import { applyMigrations } from '../../src/db/migrations';
@@ -45,7 +45,7 @@ const venue = {
   address: '1 Test Road',
   parking: 'Visitor spaces',
   contact: '@synthetic',
-  defaults: { price: 25 },
+  defaults: {},
 };
 const eventInput = { venue: 'hall', date: '2099-10-04' };
 
@@ -78,6 +78,85 @@ beforeEach(async () => {
 afterAll(() => pool.end());
 afterEach(() => jest.restoreAllMocks());
 
+it('ignores old venue financial overrides, snapshots event overrides and keeps another organisation isolated', async () => {
+  await seed();
+  await pool.query('UPDATE venues SET defaults=$1 WHERE organisation_id=$2', [
+    {
+      startTime: '18:00',
+      endTime: '23:00',
+      price: 0,
+      payment: 'Old venue payment',
+      min: 1,
+      max: 3,
+    },
+    actor.organisationId,
+  ]);
+  await save('defaults', {
+    template: 'Записываемся!',
+    min: 12,
+    max: 25,
+    payment: 'Payment ${{price}} {{currency}}\n\nEmail для перевода:\n\npayment@example.test',
+  });
+  expect((await service.configuration(actor)).venues[0].defaults).toEqual({
+    startTime: '18:00',
+    endTime: '23:00',
+  });
+  const preview = await service.prepare(actor, 'event', { ...eventInput, settings: { price: 30 } });
+  const { eventId } = await service.confirm(actor, preview.id);
+
+  const row = (await pool.query('SELECT description,snapshot FROM events WHERE id=$1', [eventId]))
+    .rows[0];
+
+  expect(row.description).toContain('💰Стоимость $30 CAD');
+  expect(row.description).toContain('Payment $30 CAD');
+  expect(row.description).not.toMatch(/Минимум|Максимум|Old venue/);
+  expect(preview.text).toContain('Минимум участников: 12. Максимум: 25.');
+  const other = await organisations.create(1, 'Other', 20);
+
+  const otherActor = {
+    organisationId: other,
+    actorId: 20,
+    chatId: 20,
+    topicId: 0,
+    privateChat: true,
+  };
+
+  expect((await service.configuration(otherActor)).defaults).toEqual({});
+  await expect(service.prepare(otherActor, 'event', eventInput)).rejects.toThrow('не найдена');
+  await expect(
+    service.prepare(actor, 'venue', { ...venue, defaults: { price: 1 } }),
+  ).rejects.toThrow('только startTime');
+});
+
+it('confirms previously reviewed version-2 drafts with their exact old body and announcement', async () => {
+  await seed();
+  const preview = await service.prepare(actor, 'event', eventInput);
+
+  const payload = (await pool.query('SELECT payload FROM admin_drafts WHERE id=$1', [preview.id]))
+    .rows[0].payload as { kind: 'event'; event: EventPayload };
+
+  payload.event.snapshot.presentationVersion = 2;
+  const expected = renderEvent(payload.event.snapshot);
+
+  await pool.query('UPDATE admin_drafts SET payload=$1 WHERE id=$2', [payload, preview.id]);
+  const { eventId } = await service.confirm(actor, preview.id);
+
+  const body = (await pool.query('SELECT description FROM events WHERE id=$1', [eventId])).rows[0]
+    .description;
+
+  expect(body).toBe(expected);
+  expect(body).toContain('💰 Стоимость: 20 CAD');
+  expect(
+    (
+      await pool.query(
+        "SELECT body FROM event_publications WHERE event_id=$1 AND kind='announcement'",
+        [eventId],
+      )
+    ).rows[0].body,
+  ).toBe(renderAnnouncement(payload.event.snapshot));
+  expect((await service.editable(actor, eventId!)).registrationText).toBeUndefined();
+});
+
 it('persists inferred dates and venue hours in reviewed snapshots without replacing explicit hours', async () => {
   jest.spyOn(Date, 'now').mockReturnValue(Date.parse('2026-10-08T16:00:00Z'));
   await seed();
@@ -85,7 +164,7 @@ it('persists inferred dates and venue hours in reviewed snapshots without replac
   const preview = await service.prepare(actor, 'event', { venue: 'hall', date: '11.10' });
 
   expect(preview.text).toContain('11 октября 2026');
-  expect(preview.text).toContain('18:00–23:00');
+  expect(preview.text).toContain('6.00 pm - 11.00 pm');
   const { eventId } = await service.confirm(actor, preview.id);
 
   const saved = (await pool.query('SELECT snapshot FROM events WHERE id=$1', [eventId])).rows[0]
@@ -103,7 +182,7 @@ it('persists inferred dates and venue hours in reviewed snapshots without replac
     settings: { startTime: '19:00' },
   });
 
-  expect(explicit.text).toContain('19:00–23:00');
+  expect(explicit.text).toContain('7.00 pm - 11.00 pm');
 });
 
 it('resolves overnight end dates from the inferred start year and finds leap-year dates', async () => {
@@ -202,7 +281,7 @@ it('saves settings only after actor confirmation, shows payment for review and r
   expect((await service.configuration(actor)).defaults).toEqual(defaults);
   await expect(service.confirm(actor, preview.id)).rejects.toThrow('подтверждён');
 });
-it('creates one event snapshot with explicit/venue/org precedence and no attendees or live post', async () => {
+it('creates one event snapshot with shared defaults and event overrides and no attendees or live post', async () => {
   await seed();
   const draft = await service.prepare(actor, 'event', { ...eventInput, settings: { max: 30 } });
 
@@ -217,13 +296,13 @@ it('creates one event snapshot with explicit/venue/org precedence and no attende
   expect(event.starts_at.toISOString()).toBe(event.snapshot.snapshot.startsAt);
   expect(event.ends_at.toISOString()).toBe(event.snapshot.snapshot.endsAt);
   expect(event.snapshot.snapshot.settings).toMatchObject({
-    price: 25,
+    price: 20,
     max: 30,
     payment: 'Synthetic payment',
   });
   expect(event.snapshot.announcements[0].topic_id).toBe(8);
   expect((await pool.query('SELECT count(*) FROM attendees')).rows[0].count).toBe('0');
-  await save('venue', { ...venue, parking: 'Changed later', defaults: { price: 40 } });
+  await save('venue', { ...venue, parking: 'Changed later', defaults: { startTime: '18:00' } });
   await save('defaults', { payment: 'New synthetic payment' });
   expect(
     (await pool.query('SELECT snapshot FROM events WHERE id = $1', [result.eventId])).rows[0]
@@ -344,7 +423,8 @@ it('requires an explicit next-day end date for overnight events and rejects past
   });
 
   expect(draft.text).toContain('5 октября 2099');
-  expect(draft.text).toContain('🕐 22:00–02:00 (Toronto)');
+  expect(draft.text).toContain('10.00 pm');
+  expect(draft.text).toContain('2.00 am');
   await expect(
     service.prepare(actor, 'event', { ...eventInput, date: '2000-01-01' }),
   ).rejects.toThrow('будущем');
@@ -431,8 +511,8 @@ it('retains old reviewed draft text and recognises legacy generated text when pr
   const updated = (await pool.query('SELECT description FROM events WHERE id=$1', [eventId]))
     .rows[0].description;
 
-  expect(updated).toContain('💰 Стоимость: 30 CAD');
-  expect(updated).toContain('🗓');
+  expect(updated).toContain('💰Стоимость $30 CAD');
+  expect(updated).toContain('🕐');
 });
 
 it('keeps length checks after interpolating user templates into formatted messages', async () => {

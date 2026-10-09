@@ -29,7 +29,8 @@ Use one focused commit per completed, verified step. Do not automatically push o
 - Checkpoint 8.5 complete: deterministic readable messages, neutral default copy and labelled previews; legacy reviewed drafts/custom text preserved.
 - Checkpoint 8.6 complete: day-month dates resolve to persisted ISO dates, forms display effective venue hours and schedule validation protects preview/confirmation.
 - Checkpoint 8.7 complete: contextual Back, retained forms/list position, fresh panels below typed replies and retired-card protection; PostgreSQL 17/18 regressions verified and development updated.
-- Next implementation: 8.8. Complete the remaining 8.4 live checks before starting AI; all completed checkpoint records remain intact.
+- Checkpoint 8.8 complete: versioned club-style messages, organisation-wide shared defaults, venue hours only and persistent advanced settings; approved development configuration applied without changing existing events/announcements.
+- Next: finish the remaining 8.4 live checks before starting AI step 9; steps 9–12 and all completed checkpoint records remain intact.
 - Production database location, backups, credentials, and chat mappings have not been verified. Development setup is recorded below.
 
 ## Menu navigation follow-up — complete
@@ -194,9 +195,40 @@ database initialisation and actual polling verified. Manual Telegram UX and 8.4'
 remaining live acceptance still require development checks. No production changes,
 push or deployment. Checkpoint 8.8 remains pending.
 
-### 8.8. Approved club template and advanced defaults — pending
+### 8.8. Approved club template and advanced defaults — complete
 
-Apply the approved club copy/defaults to the sole development organisation: $20 CAD, e-transfer, supplied email, minimum 12, maximum 25; remove the Friday sentence. Shared settings use organisation defaults with event overrides; venue defaults contain hours only, while address/parking/contact remain venue properties. Add dollar-prefixed fees, capitalised weekdays and advanced settings; remove technical capacity labels from public copy. Preserve completed 8.5 evidence, existing reviewed content and other organisations' settings. See the canonical plan for the supplied values and acceptance cases.
+New snapshots use presentation version 3: approved spaced signup layout, capitalised
+weekdays, 12-hour intervals, dollar-prefixed fees and payment text with bounded price/currency
+substitution. The public technical capacity line is removed; previews retain capacity and
+timezone for review. No Friday sentence or deadline automation. The roster remains generated
+from actual attendance with guest nesting, escaping and bold totals. Unversioned/version-2
+drafts and snapshots retain their reviewed rendering; custom text/placeholders and existing
+announcements are preserved.
+
+Shared settings resolve event → organisation; only hours resolve event → venue → organisation.
+New venue input rejects financial defaults, legacy venue overrides are ignored in new drafts
+and omitted from configuration views, and old reviewed venue configuration drafts remain
+readable/confirmable. Main event forms show venue/date/hours and destination selection when
+needed. Price/currency/payment, capacity and copy overrides are in Additional settings with
+effective inherited values; advanced state persists in the existing JSONB form. Venue hours
+remain directly editable. No new schema migration, dependency or AI call.
+
+Verification: 226 unit tests across 21 suites, 108 PostgreSQL integration tests on each
+of versions 17 and 18; lint:fix, lint, types, build and diff checks passed. Covered exact copy,
+dynamic fees, capitalisation, midnight/noon/overnight formatting, literal user text, legacy
+event drafts/body/announcements, isolated shared defaults, venue-hour precedence, explicit
+event overrides, advanced Back/restart, snapshot preservation and roster guest/totals.
+
+Confirmed the sole development organisation is Soulful Test. Applied the approved $20 CAD,
+e-transfer payment template/email, 12–25 limits and “Записываемся!” introduction in one
+authorised development transaction; removed shared venue overrides and added 90 Stadium Road
+with 18:00–23:00 hours and approved parking text. Verified rendered settings and compared all
+existing event bodies/snapshots/capacities and announcement bodies before/after: unchanged.
+Configuration revision increments normally, so previews from prior settings require review
+again. Existing per-event overrides are retained. Restarted the dedicated development bot;
+database initialisation and polling verified. Actual new Telegram appearance remains a manual
+development check, as do 8.4's outstanding live acceptance scenarios. No production changes,
+push or deployment. The full roadmap and future steps remain intact.
 
 ### 9. AI event creation and updates — pending
 

@@ -85,13 +85,14 @@ it('persists form returns and list position across restart and clears position o
   session = await sessions.change(session, {
     eventList: position,
     newForm: true,
-    form: { kind: 'edit', field: null, values: { eventId }, returnTo: 'event' },
+    form: { kind: 'edit', field: null, values: { eventId }, returnTo: 'event', advanced: true },
   });
   const restarted = new AdminSessionService(pool);
   const loaded = await restarted.load(10, 10);
 
   expect(loaded.event_list).toEqual(position);
   expect(loaded.form?.returnTo).toBe('event');
+  expect(loaded.form?.advanced).toBe(true);
   await organisations.setAdmin(1, other, 10, true);
   const switched = await restarted.change(loaded, { organisationId: other });
 

@@ -26,17 +26,27 @@ const venue = {
   defaults: { price: 25 },
 };
 
-it('resolves explicit input over venue over organisation, including zero price', () => {
+it('uses venue defaults only for hours and keeps financial settings organisation-wide with event overrides', () => {
   expect(resolveSettings(defaults, venue.defaults, { price: 0 })).toMatchObject({
     price: 0,
     max: 20,
   });
-  expect(resolveSettings(defaults, venue.defaults, {}).price).toBe(25);
+  expect(
+    resolveSettings(defaults, { price: 25, payment: 'Old venue payment', startTime: '18:00' }, {}),
+  ).toMatchObject({ price: 20, payment: defaults.payment, startTime: '18:00' });
 });
 it('requires missing details instead of inventing payment or venue instructions', () => {
   expect(() => resolveSettings({}, {}, {})).toThrow('startTime');
   expect(() => resolveSettings({ ...defaults, payment: undefined }, {}, {})).toThrow('payment');
   expect(() => parseVenue({ name: 'Hall', aliases: [], address: '1 Test' })).toThrow('parking');
+});
+
+it('rejects new financial venue defaults but retains the legacy parser for already-reviewed configuration drafts', () => {
+  expect(() => parseVenue(venue)).toThrow('только startTime');
+  expect(parseVenue(venue, true).defaults).toEqual({ price: 25 });
+  expect(
+    parseVenue({ ...venue, defaults: { startTime: '18:00', endTime: '23:00' } }).defaults,
+  ).toEqual({ startTime: '18:00', endTime: '23:00' });
 });
 it.each(['2026-02-30', 'next Sunday', '04/10/2026'])(
   'rejects ambiguous or invalid date %s',
