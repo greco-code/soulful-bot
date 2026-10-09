@@ -61,6 +61,7 @@ function actor(session: AdminSession): DraftActor {
 function useSession(ctx: BotContext, session: AdminSession): void {
   ctx.adminSession = session;
   ctx.adminActor = session.organisation_id === null ? undefined : actor(session);
+  ctx.eventList = session.event_list ?? null;
 }
 
 function button(session: AdminSession, action: string): string {
@@ -72,12 +73,34 @@ async function panel(
   value: string,
   keyboard: InlineKeyboard,
   draftId?: string,
+  isHome = false,
 ): Promise<void> {
-  const ids = await menuMessage(ctx, value, keyboard);
+  if (
+    !isHome &&
+    ctx.adminSession &&
+    !keyboard.inline_keyboard.flat().some((item) => item.text === 'Меню')
+  ) {
+    keyboard.row().text('Меню', `ui:${ctx.adminSession?.token}:home`);
+  }
+
+  const org = ctx.adminActor
+    ? (await organisations.list(ctx.adminActor.actorId)).find(
+        (row) => row.id === ctx.adminActor?.organisationId,
+      )
+    : undefined;
+  const body = org && !isHome ? `${org.name} · ${value}` : value;
+  const ids = await menuMessage(ctx, body, keyboard);
 
   if (ctx.adminActor) {
     for (const id of ids) {
-      await eventDiscovery.saveCard(ctx.adminActor, id, null, draftId ?? null);
+      await eventDiscovery.saveCard(
+        ctx.adminActor,
+        id,
+        null,
+        draftId ?? null,
+        ctx.eventList?.search ?? '',
+        ctx.eventList ?? null,
+      );
     }
   }
 }
@@ -94,7 +117,17 @@ async function choices(ctx: BotContext, session: AdminSession): Promise<void> {
     keyboard.text('Создать организацию', button(session, 'neworg')).row();
   }
 
-  await panel(ctx, list.length ? 'Выберите организацию:' : 'Нет доступных организаций.', keyboard);
+  if (session.organisation_id !== null) {
+    keyboard.text('← Назад', button(session, 'home'));
+  }
+
+  await panel(
+    ctx,
+    list.length ? 'Выберите организацию:' : 'Нет доступных организаций.',
+    keyboard,
+    undefined,
+    session.organisation_id === null,
+  );
 }
 
 async function home(ctx: BotContext, session: AdminSession): Promise<void> {
@@ -129,10 +162,14 @@ async function home(ctx: BotContext, session: AdminSession): Promise<void> {
     .row()
     .text('Сменить организацию', button(session, 'orgs'));
 
-  await panel(ctx, org.name, keyboard);
+  if (session.form) {
+    keyboard.row().text('Продолжить форму', button(session, 'resume'));
+  }
+
+  await panel(ctx, org.name, keyboard, undefined, true);
 }
 
-async function showForm(ctx: BotContext, session: AdminSession): Promise<void> {
+async function showForm(ctx: BotContext, session: AdminSession, notice = ''): Promise<void> {
   const form = session.form;
 
   if (!form) {
@@ -151,8 +188,8 @@ async function showForm(ctx: BotContext, session: AdminSession): Promise<void> {
 
     await panel(
       ctx,
-      `Введите: ${formLabels(form)[form.field]}.${dateHint}\nДля пустого паркинга/контакта или автоматического текста регистрации отправьте «-».`,
-      keyboard.text('Назад', button(session, 'back')).text('Отмена', button(session, 'cancel')),
+      `${notice ? `${notice}\n\n` : ''}Введите: ${formLabels(form)[form.field]}.${dateHint}\nДля пустого паркинга/контакта или автоматического текста регистрации отправьте «-».`,
+      keyboard.text('← Назад', button(session, 'back')).text('Отмена', button(session, 'cancel')),
     );
 
     return;
@@ -195,7 +232,9 @@ async function showForm(ctx: BotContext, session: AdminSession): Promise<void> {
   keyboard
     .text('Проверить', button(session, 'preview'))
     .row()
+    .text('← Назад', button(session, 'formparent'))
     .text('Отмена', button(session, 'cancel'))
+    .row()
     .text('Сменить организацию', button(session, 'orgs'));
   await panel(
     ctx,
@@ -210,8 +249,27 @@ async function startForm(
   kind: AdminForm['kind'],
   values: Record<string, unknown> = {},
 ): Promise<void> {
+  if (session.form) {
+    await showForm(ctx, session);
+
+    return;
+  }
+
+  const returnTo =
+    kind === 'edit'
+      ? 'event'
+      : kind === 'venue'
+        ? 'venues'
+        : kind === 'defaults'
+          ? 'settings'
+          : kind === 'admin_add'
+            ? 'admins'
+            : kind === 'org_create'
+              ? 'orgs'
+              : 'home';
+
   const next = await adminSessions.change(session, {
-    form: { id: randomUUID(), kind, field: null, values },
+    form: { id: randomUUID(), kind, field: null, values, returnTo },
     newForm: true,
   });
 
@@ -259,7 +317,7 @@ async function field(ctx: BotContext, session: AdminSession, name: string): Prom
       }
     }
 
-    keyboard.text('Назад', button(session, 'back'));
+    keyboard.text('← Назад', button(session, 'back'));
     await panel(
       ctx,
       name === 'venue' ? 'Выберите сохранённую площадку:' : 'Выберите чат/тему регистрации:',
@@ -285,6 +343,7 @@ async function field(ctx: BotContext, session: AdminSession, name: string): Prom
       form: { ...form, values, draftId: undefined },
     });
 
+    useSession(ctx, next);
     await showForm(ctx, next);
 
     return;
@@ -312,7 +371,7 @@ async function showVenues(ctx: BotContext, session: AdminSession): Promise<void>
     keyboard
       .text('Добавить', button(session, 'newvenue'))
       .row()
-      .text('Меню', button(session, 'home')),
+      .text('← Назад', button(session, 'home')),
   );
 }
 
@@ -345,7 +404,7 @@ async function showAdmins(ctx: BotContext, session: AdminSession): Promise<void>
   keyboard
     .text('Добавить по Telegram ID', button(session, 'externaladmin'))
     .row()
-    .text('Меню', button(session, 'home'));
+    .text('← Назад', button(session, 'home'));
   await panel(ctx, 'Администраторы организации:', keyboard);
 }
 
@@ -377,7 +436,10 @@ async function showNotifications(
   await panel(
     ctx,
     `${eventId === null ? 'Уведомления организации' : 'Уведомления события'}\nПереключатели применяются сразу.`,
-    keyboard.text('Меню', button(session, 'home')),
+    keyboard.text(
+      '← Назад',
+      button(session, eventId === null ? 'settings' : `pinevent:${eventId}`),
+    ),
   );
 }
 
@@ -414,7 +476,7 @@ async function showPins(
   }
 
   keyboard.text(
-    'Назад',
+    '← Назад',
     button(
       session,
       eventId === 'draft' ? 'back' : eventId === null ? 'settings' : `pinevent:${eventId}`,
@@ -460,7 +522,7 @@ async function formNotifications(
         .row();
     }
 
-    keyboard.text('Назад', button(session, 'field:notifications'));
+    keyboard.text('← Назад', button(session, 'field:notifications'));
   } else {
     for (const type of notificationKinds) {
       const policy = notificationPolicy(config.defaults, overrides, type);
@@ -474,7 +536,7 @@ async function formNotifications(
         .row();
     }
 
-    keyboard.text('Назад', button(session, 'back'));
+    keyboard.text('← Назад', button(session, 'back'));
   }
 
   await panel(
@@ -572,7 +634,7 @@ async function preview(ctx: BotContext, session: AdminSession): Promise<void> {
       label,
       new InlineKeyboard()
         .text('Подтвердить', button(session, 'confirm'))
-        .text('Назад', button(session, 'back')),
+        .text('← Назад', button(session, 'back')),
     );
 
     return;
@@ -593,7 +655,7 @@ async function preview(ctx: BotContext, session: AdminSession): Promise<void> {
         form.kind === 'event' ? 'Подтвердить и опубликовать' : 'Подтвердить',
         button(next, 'confirm'),
       )
-      .text('Назад', button(next, 'back'))
+      .text('← Назад', button(next, 'back'))
       .text('Отмена', button(next, 'cancel')),
     result.id,
   );
@@ -653,6 +715,8 @@ async function confirm(ctx: BotContext, session: AdminSession): Promise<void> {
         await ctx.reply('Изменения сохранены. Обновление поста поставлено в очередь.');
       }
 
+      ctx.freshMenu = true;
+
       await showEvent(ctx, result.eventId);
 
       return;
@@ -662,7 +726,36 @@ async function confirm(ctx: BotContext, session: AdminSession): Promise<void> {
   }
 
   useSession(ctx, session);
-  await home(ctx, session);
+  ctx.freshMenu = true;
+  await formParent(ctx, session, form);
+}
+
+async function formParent(
+  ctx: BotContext,
+  session: AdminSession,
+  form?: AdminForm | null,
+): Promise<void> {
+  const parent =
+    form?.returnTo ??
+    (form?.kind === 'edit'
+      ? 'event'
+      : form?.kind === 'venue'
+        ? 'venues'
+        : form?.kind === 'defaults'
+          ? 'settings'
+          : form?.kind === 'admin_add'
+            ? 'admins'
+            : form?.kind === 'org_create'
+              ? 'orgs'
+              : 'home');
+
+  if (parent === 'event' && typeof form?.values.eventId === 'number') {
+    await showEvent(ctx, form.values.eventId);
+  } else if (parent === 'orgs') {
+    await choices(ctx, session);
+  } else {
+    await dispatch(ctx, session, parent === 'event' ? 'home' : parent);
+  }
 }
 
 async function dispatch(
@@ -675,10 +768,16 @@ async function dispatch(
   useSession(ctx, session);
   const form = session.form;
 
-  if (action === 'home' || action === 'cancel') {
+  if (action === 'home') {
+    await home(ctx, session);
+  } else if (action === 'cancel') {
     session = await adminSessions.change(session, { form: null });
     useSession(ctx, session);
-    await home(ctx, session);
+    await formParent(ctx, session, form);
+  } else if (action === 'formparent') {
+    await formParent(ctx, session, form);
+  } else if (action === 'resume') {
+    await showForm(ctx, session);
   } else if (action === 'orgs') {
     await choices(ctx, session);
   } else if (action === 'select') {
@@ -722,7 +821,7 @@ async function dispatch(
         .row()
         .text('Уведомления', button(session, 'notifications:0'))
         .row()
-        .text('Меню', button(session, 'home')),
+        .text('← Назад', button(session, 'home')),
     );
   } else if (action === 'pins' || action === 'pin' || action === 'pinreset') {
     const id = value === 'draft' ? 'draft' : Number(value) || null;
@@ -785,6 +884,7 @@ async function dispatch(
       session = await adminSessions.change(session, {
         form: { ...form, field: null, draftId: undefined, reviewed: false },
       });
+      useSession(ctx, session);
       await showForm(ctx, session);
     }
   } else if (action === 'preview') {
@@ -853,13 +953,14 @@ async function dispatch(
       `Удалить администратора ${name}?`,
       new InlineKeyboard()
         .text('Удалить', button(session, `remove:${value}`))
-        .text('Назад', button(session, 'admins')),
+        .text('← Назад', button(session, 'admins')),
     );
   } else if (action === 'remove') {
     const user = actor(session);
 
     await organisations.setAdmin(user.actorId, user.organisationId, Number(value), false);
     await ctx.reply('Администратор удалён.');
+    ctx.freshMenu = true;
 
     if (!(await organisations.canManage(user.actorId, user.organisationId))) {
       session = await adminSessions.change(session, { organisationId: null, form: null });
@@ -872,7 +973,7 @@ async function dispatch(
     await panel(
       ctx,
       `Перейдите в нужную группу и тему. Добавьте бота администратором и выполните:\n/destination_bind ${session.organisation_id} private|public registrations,announcements,admin,notifications Название\nВыберите нужные роли через запятую. Для notifications требуется приватная группа. Команда проверит ваши права и права бота.`,
-      new InlineKeyboard().text('Меню', button(session, 'home')),
+      new InlineKeyboard().text('← Назад', button(session, 'home')),
     );
   } else if (action === 'notifications') {
     await showNotifications(ctx, session, Number(value) || null);
@@ -913,7 +1014,7 @@ async function dispatch(
       await panel(
         ctx,
         `Куда отправлять: ${notificationLabels[kind]}`,
-        keyboard.text('Назад', button(session, `notifications:${value}`)),
+        keyboard.text('← Назад', button(session, `notifications:${value}`)),
       );
     }
   } else if (action === 'inherit') {
@@ -928,7 +1029,7 @@ async function dispatch(
   }
 }
 
-async function failure(ctx: BotContext, error: unknown): Promise<void> {
+async function failure(ctx: BotContext, error: unknown, correction = false): Promise<void> {
   const known =
     error instanceof Error &&
     [
@@ -947,6 +1048,12 @@ async function failure(ctx: BotContext, error: unknown): Promise<void> {
       userId: ctx.from?.id,
     },
   );
+
+  if (correction && error instanceof DraftInputError && ctx.adminSession?.form?.field) {
+    await showForm(ctx, ctx.adminSession, error.message);
+
+    return;
+  }
 
   await ctx.reply(
     error instanceof DraftInputError || known
@@ -998,6 +1105,13 @@ export async function personalCallback(ctx: BotContext): Promise<void> {
     const user = source(ctx);
     const [, token, action, value, extra, last] = ctx.callbackQuery?.data?.split(':') || [];
     let session = await adminSessions.load(user.actorId, user.chatId, token);
+
+    if (
+      session.panel_message_id &&
+      session.panel_message_id !== ctx.callbackQuery?.message?.message_id
+    ) {
+      throw new DraftInputError('Меню устарело. Откройте /menu.');
+    }
 
     // Claim this panel before any side effect; concurrent or replayed buttons become stale.
     session = await adminSessions.change(session, {});
@@ -1061,7 +1175,11 @@ export async function personalEventCallback(ctx: BotContext): Promise<void> {
       true,
     );
 
-    if (!mapping) {
+    if (
+      !mapping ||
+      (session.panel_message_id &&
+        session.panel_message_id !== ctx.callbackQuery?.message?.message_id)
+    ) {
       throw new DraftInputError('Карточка недоступна. Откройте /events.');
     }
 
@@ -1071,7 +1189,9 @@ export async function personalEventCallback(ctx: BotContext): Promise<void> {
       throw new DraftInputError('Событие недоступно.');
     }
 
-    session = await adminSessions.change(session, {});
+    session = await adminSessions.change(session, {
+      eventList: mapping.list_position ?? session.event_list ?? null,
+    });
     useSession(ctx, session);
 
     if (action === 'pins') {
@@ -1098,19 +1218,25 @@ export async function personalText(ctx: BotContext, next: () => Promise<void>): 
     return;
   }
 
+  let correction = false;
+
   try {
     const config =
       ctx.adminSession.form.kind === 'event' || ctx.adminSession.form.kind === 'edit'
         ? await eventDrafts.configuration(actor(ctx.adminSession))
         : { defaults: {}, venues: [] };
+
+    useSession(ctx, ctx.adminSession);
     const hours = formHours(ctx.adminSession.form, config.defaults, config.venues);
+
+    correction = true;
     const form = applyFormInput(ctx.adminSession.form, ctx.message.text, hours);
     const session = await adminSessions.change(ctx.adminSession, { form });
 
     useSession(ctx, session);
     await showForm(ctx, session);
   } catch (error) {
-    await failure(ctx, error);
+    await failure(ctx, error, correction);
   }
 }
 

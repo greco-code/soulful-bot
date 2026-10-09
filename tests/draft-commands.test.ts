@@ -2,7 +2,8 @@ import { publications } from '../src/services/publications';
 import { draftCommand, draftCallback } from '../src/commands/drafts';
 import { eventDrafts } from '../src/services/eventDrafts';
 import { DraftInputError } from '../src/services/eventDraftValues';
-import { context, callback, message } from './fixtures';
+import { context, callback, message, user } from './fixtures';
+import { adminSessions } from '../src/services/adminSessions';
 
 function adminContext(text: string) {
   const result = context({ update_id: 1, message: { ...message, text } });
@@ -15,6 +16,54 @@ function adminContext(text: string) {
 
   return result;
 }
+
+it('puts private command previews at the bottom and rejects confirmations from an old panel', async () => {
+  const { ctx, telegram } = context({
+    update_id: 1,
+    message: {
+      message_id: 11,
+      date: 0,
+      chat: { id: 123, type: 'private', first_name: 'Test' },
+      from: user,
+      text: '/event_preview {"venue":"Test","date":"2099-10-04"}',
+    },
+  });
+
+  ctx.adminActor = { actorId: 123, chatId: 123, topicId: 0, organisationId: 1, privateChat: true };
+  ctx.adminSession = {
+    actor_id: '123',
+    chat_id: '123',
+    organisation_id: 1,
+    token: 'token',
+    revision: 1,
+    form: null,
+    form_expires_at: null,
+    panel_message_id: 42,
+  };
+  jest.mocked(eventDrafts.prepare).mockResolvedValue({ id: 'reviewed', text: 'Preview' });
+
+  await draftCommand(ctx);
+  expect(adminSessions.rememberPanel).toHaveBeenCalledWith(ctx.adminSession, 99);
+  expect(telegram).toHaveBeenCalledWith(
+    expect.anything(),
+    'editMessageReplyMarkup',
+    expect.objectContaining({ message_id: 42 }),
+    undefined,
+  );
+  const old = callback('draft:reviewed');
+
+  old.ctx.adminSession = ctx.adminSession;
+  old.ctx.adminActor = ctx.adminActor;
+
+  await draftCallback(old.ctx);
+  expect(eventDrafts.confirm).not.toHaveBeenCalled();
+  expect(old.telegram).not.toHaveBeenCalledWith(
+    expect.anything(),
+    'editMessageText',
+    expect.anything(),
+    undefined,
+  );
+});
 
 it('passes trusted actor/org/topic and explicit JSON to the service and shows a plain-text confirmation', async () => {
   const { ctx, telegram } = adminContext(

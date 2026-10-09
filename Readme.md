@@ -738,7 +738,22 @@ organisations they manage; app admins can select all and create organisations.
 The private chat does not need a destination binding. A selected organisation is
 navigation state; services check current permissions on every action.
 
-Navigation edits the current bot panel, including form updates after text input. The private panel survives restart. A deleted/uneditable panel gets a replacement; rate-limit, network and permission errors do not create duplicate panels. Long screens can send plain overflow text with one navigation keyboard. Event publications and action receipts remain separate messages.
+Button navigation edits the current bot panel. After typed input or a command, a fresh
+panel appears below your message; validation errors keep the correction prompt and
+buttons together. The old keyboard is removed where possible and retired actions are
+rejected even if Telegram cannot remove it. Your messages are retained. The latest
+private panel survives restart. A deleted/uneditable panel gets a replacement; editing
+failures from rate limits, network or permissions never trigger a blind replacement.
+Fresh long responses put plain overflow text before the single navigation keyboard.
+Event publications and durable action receipts remain separate; completion controls
+appear below the receipt.
+
+Nested screens have **← Назад** for their parent and a separate **Меню** shortcut.
+Event cards return to the previous list page, search and upcoming/past view; delivery
+and history return to the event. Pagination uses **Предыдущая**. Event settings/editing
+return to the event, organisation settings return to Settings, and venue forms return
+to Venues. Back and Menu retain an active form; Home offers **Продолжить форму**.
+Cancel discards it. Organisation switch clears the form and saved list position.
 
 The menu provides Events, Create event, Venues, Settings, Administrators and a guide
 to connect groups/topics. Use buttons to choose saved venues/destinations, change

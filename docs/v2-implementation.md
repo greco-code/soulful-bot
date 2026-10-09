@@ -28,7 +28,8 @@ Use one focused commit per completed, verified step. Do not automatically push o
 - Checkpoint 8.4 implemented and locally verified: opt-in signup/announcement pins, durable recovery and separate status. Interactive live acceptance remains pending before AI.
 - Checkpoint 8.5 complete: deterministic readable messages, neutral default copy and labelled previews; legacy reviewed drafts/custom text preserved.
 - Checkpoint 8.6 complete: day-month dates resolve to persisted ISO dates, forms display effective venue hours and schedule validation protects preview/confirmation.
-- Next implementation: 8.7, then 8.8. Complete the remaining 8.4 live checks before starting AI; all completed checkpoint records remain intact.
+- Checkpoint 8.7 complete: contextual Back, retained forms/list position, fresh panels below typed replies and retired-card protection; PostgreSQL 17/18 regressions verified and development updated.
+- Next implementation: 8.8. Complete the remaining 8.4 live checks before starting AI; all completed checkpoint records remain intact.
 - Production database location, backups, credentials, and chat mappings have not been verified. Development setup is recorded below.
 
 ## Menu navigation follow-up — complete
@@ -163,9 +164,35 @@ database initialisation and Telegram polling. Actual new date/hour UI acceptance
 a manual development check; 8.4's remaining live checks are unchanged. No production
 changes, push or deployment.
 
-### 8.7. Contextual Back and transitions — pending
+### 8.7. Contextual Back and transitions — complete
 
-Edit panels for button navigation; send a fresh panel below typed inputs and retire the old keyboard. Add contextual returns preserving page/search/form state and compact screen labels. Verify valid/invalid typed input, stale callbacks, org isolation and restart. No new menu framework.
+Button navigation edits its panel. Typed form input/private command previews get a fresh
+panel below the input; validation errors keep the correction prompt and controls together.
+Long fresh responses place plain chunks before the navigation panel. Successful actions
+place controls below their durable receipt. Old keyboards are removed where possible;
+retired card actions and old private panels reject even when keyboard cleanup fails.
+Retired cards retain reply-based event lookup. Uncertain edit/send failures do not blindly
+resend a panel, and user messages are retained.
+
+Contextual Back returns fields/preview to the form, venue forms to Venues, organisation
+settings to Settings, event controls/editing to the event and events to their previous
+list page/search/past view. Pagination is labelled Previous separately. Back/Menu preserve
+the active form; Home offers Resume, Cancel discards, and organisation switching clears
+form/list context. Existing one-hour form expiry and permissions remain enforced.
+Screens include organisation labels and Menu shortcuts. Migration 011 adds session/card
+list context and retired-card state; form return context uses the existing JSONB form.
+Migrations 001–010 are unchanged. No dependency or menu framework added.
+
+Verification: 222 unit tests across 21 suites, 105 PostgreSQL integration tests on each
+of versions 17 and 18; lint:fix, lint, types, build and diff checks passed. Covered button
+edits/fast acknowledgements, valid/invalid typed input, completion ordering, failed sends
+and keyboard cleanup, long fresh panels, contextual returns, retained form values/list
+position, restart, organisation switch/isolation, retired lookup/actions, stale private
+command confirmations, migration replay and populated backup/restore with navigation.
+Applied only migration 011 to Neon development and restarted the dedicated test bot;
+database initialisation and actual polling verified. Manual Telegram UX and 8.4's
+remaining live acceptance still require development checks. No production changes,
+push or deployment. Checkpoint 8.8 remains pending.
 
 ### 8.8. Approved club template and advanced defaults — pending
 

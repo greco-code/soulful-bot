@@ -56,6 +56,24 @@ beforeEach(async () => {
 });
 afterAll(() => pool.end());
 
+it('retains navigation context across service restart and retires actions without losing reply lookup', async () => {
+  const position = { past: true, page: 2, search: 'High Park' };
+
+  await service.saveCard(actor, 90, eventId, null, position.search, position);
+  const restarted = new EventDiscoveryService(pool);
+
+  expect((await restarted.mapping(actor, 90, true))?.list_position).toEqual(position);
+  await restarted.retireCard(actor, 90);
+  expect(await service.mapping(actor, 90, true)).toBeNull();
+  expect(await service.lookup(actor, 90)).toBe(eventId);
+  await service.saveCard(actor, 91, eventId, null, position.search, position);
+  expect((await service.mapping(actor, 91, true))?.event_id).toBe(eventId);
+  await expect(service.retireCard({ ...actor, organisationId: other }, 91)).rejects.toThrow(
+    'Нет доступа',
+  );
+  expect(await service.mapping(actor, 91, true)).not.toBeNull();
+});
+
 it('browses ten upcoming events per page, searches local dates/venues and separates past events', async () => {
   for (let i = 1; i <= 12; i++) {
     await pool.query(

@@ -64,6 +64,7 @@ jest.mock('../src/services/eventDiscovery', () => ({
     mapping: jest.fn(),
     lookup: jest.fn(),
     saveCard: jest.fn(),
+    retireCard: jest.fn(),
   },
 }));
 

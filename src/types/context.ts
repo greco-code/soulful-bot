@@ -1,10 +1,12 @@
 import { Context } from 'grammy';
 import type { DraftActor } from '../services/eventDraftService';
-import type { AdminSession } from '../services/adminSessionService';
+import type { AdminSession, EventListPosition } from '../services/adminSessionService';
 import type { Destination } from '../services/organisationService';
 
 // Extended context with validated data from middleware
 export interface BotContext extends Context {
+  freshMenu?: boolean;
+  eventList?: EventListPosition | null;
   destination?: Destination;
   adminActor?: DraftActor;
   adminSession?: AdminSession;

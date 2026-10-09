@@ -56,6 +56,7 @@ it('lists ten labelled choices and navigation, retaining search in the persisted
     null,
     null,
     'High Park',
+    { past: false, page: 0, search: 'High Park' },
   );
 });
 
@@ -85,6 +86,40 @@ it('navigation uses the trusted mapping search and originating actor/source', as
     true,
   );
   expect(eventDiscovery.list).toHaveBeenCalledWith(expect.anything(), false, 1, 'High Park');
+});
+
+it('returns from an event to its persisted search, past view and page after restart', async () => {
+  jest.mocked(eventDiscovery.mapping).mockResolvedValue({
+    event_id: 7,
+    draft_id: null,
+    search: '',
+    list_position: { past: true, page: 2, search: 'High Park' },
+  });
+  const { ctx, telegram } = callback('ev:return');
+
+  await discoveryCallback(ctx);
+  expect(eventDiscovery.list).toHaveBeenCalledWith(expect.anything(), true, 2, 'High Park');
+  const rendered = JSON.stringify(telegram.mock.calls);
+
+  expect(rendered).toContain('Предыдущая');
+  expect(rendered).toContain('страница 3');
+});
+
+it('keeps event list context while navigating to the card and status', async () => {
+  jest.mocked(eventDiscovery.mapping).mockResolvedValue({
+    event_id: null,
+    draft_id: null,
+    search: 'Park',
+    list_position: { past: false, page: 1, search: 'Park' },
+  });
+  const { ctx } = callback('ev:card:7');
+
+  await discoveryCallback(ctx);
+  expect(eventDiscovery.saveCard).toHaveBeenCalledWith(expect.anything(), 10, 7, null, '', {
+    past: false,
+    page: 1,
+    search: 'Park',
+  });
 });
 
 it('rejects forged/unowned card callbacks before event retrieval and always acknowledges', async () => {

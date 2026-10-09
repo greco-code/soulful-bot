@@ -2,6 +2,7 @@ import { GrammyError, InlineKeyboard } from 'grammy';
 import { menuMessage } from '../src/utils/menuMessage';
 import { callback, context, user } from './fixtures';
 import { adminSessions } from '../src/services/adminSessions';
+import { eventDiscovery } from '../src/services/eventDiscovery';
 
 function apiError(description: string, code = 400) {
   return new GrammyError(
@@ -33,7 +34,7 @@ it('edits the callback message and replaces its keyboard without sending a new m
   );
 });
 
-it('reuses the persisted private panel after text input or restart', async () => {
+it('sends the panel below typed input and retires the persisted old panel after restart', async () => {
   const { ctx, telegram } = context({
     update_id: 1,
     message: {
@@ -57,14 +58,65 @@ it('reuses the persisted private panel after text input or restart', async () =>
   };
 
   await menuMessage(ctx, 'Form');
-  expect(telegram).toHaveBeenCalledTimes(1);
+  expect(telegram).toHaveBeenCalledTimes(2);
   expect(telegram).toHaveBeenCalledWith(
     expect.anything(),
-    'editMessageText',
+    'sendMessage',
     expect.anything(),
     undefined,
   );
-  expect(adminSessions.rememberPanel).toHaveBeenCalledWith(ctx.adminSession, 42);
+  expect(adminSessions.rememberPanel).toHaveBeenCalledWith(ctx.adminSession, 99);
+  expect(telegram).toHaveBeenCalledWith(
+    expect.anything(),
+    'editMessageReplyMarkup',
+    expect.objectContaining({ message_id: 42, reply_markup: { inline_keyboard: [] } }),
+    undefined,
+  );
+});
+
+it('keeps the old panel intact if sending the fresh panel fails', async () => {
+  const { ctx } = callback('ev:card:7');
+
+  ctx.freshMenu = true;
+  jest.spyOn(ctx.api, 'sendMessage').mockRejectedValue(new Error('Network failure'));
+  const retire = jest.spyOn(ctx.api, 'editMessageReplyMarkup');
+
+  await expect(menuMessage(ctx, 'Result')).rejects.toThrow('Network failure');
+  expect(retire).not.toHaveBeenCalled();
+  expect(eventDiscovery.retireCard).not.toHaveBeenCalled();
+});
+
+it('keeps the fresh panel usable if Telegram cannot remove the old keyboard', async () => {
+  const { ctx } = callback('ev:card:7');
+
+  ctx.freshMenu = true;
+  ctx.adminActor = { organisationId: 1, actorId: 123, chatId: -100123, topicId: 5 };
+  jest.spyOn(ctx.api, 'editMessageReplyMarkup').mockRejectedValue(apiError('Forbidden', 403));
+
+  await expect(menuMessage(ctx, 'Result')).resolves.toEqual([99]);
+  expect(eventDiscovery.retireCard).toHaveBeenCalledWith(ctx.adminActor, 10);
+});
+
+it('places the active keyboard at the bottom of a fresh long response', async () => {
+  const { ctx, telegram } = callback('ev:card:7');
+
+  ctx.freshMenu = true;
+
+  await menuMessage(ctx, 'a'.repeat(4000), new InlineKeyboard().text('Back', 'back'));
+  expect(telegram).toHaveBeenNthCalledWith(
+    1,
+    expect.anything(),
+    'sendMessage',
+    expect.not.objectContaining({ reply_markup: expect.anything() }),
+    undefined,
+  );
+  expect(telegram).toHaveBeenNthCalledWith(
+    2,
+    expect.anything(),
+    'sendMessage',
+    expect.objectContaining({ reply_markup: expect.anything() }),
+    undefined,
+  );
 });
 
 it('treats unchanged text/keyboard as success and removes old controls when no keyboard is supplied', async () => {

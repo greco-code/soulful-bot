@@ -5,6 +5,7 @@ import { requireAdminSource } from './adminAccess';
 import type { DraftActor } from './eventDraftService';
 
 export interface AdminForm {
+  returnTo?: 'home' | 'settings' | 'venues' | 'admins' | 'orgs' | 'event';
   id?: string;
   kind: 'event' | 'edit' | 'defaults' | 'venue' | 'admin_add' | 'org_create';
   field: string | null;
@@ -14,6 +15,7 @@ export interface AdminForm {
 }
 
 export interface AdminSession {
+  event_list?: EventListPosition | null;
   actor_id: string;
   chat_id: string;
   organisation_id: number | null;
@@ -22,6 +24,12 @@ export interface AdminSession {
   form: AdminForm | null;
   form_expires_at: Date | null;
   panel_message_id?: number;
+}
+
+export interface EventListPosition {
+  past: boolean;
+  page: number;
+  search: string;
 }
 
 export class AdminSessionService {
@@ -84,7 +92,12 @@ export class AdminSessionService {
 
   async change(
     session: AdminSession,
-    patch: { organisationId?: number | null; form?: AdminForm | null; newForm?: boolean },
+    patch: {
+      organisationId?: number | null;
+      form?: AdminForm | null;
+      newForm?: boolean;
+      eventList?: EventListPosition | null;
+    },
   ): Promise<AdminSession> {
     return this.transaction(async (client) => {
       const organisationId =
@@ -108,7 +121,7 @@ export class AdminSessionService {
       const result = await client.query<AdminSession>(
         `UPDATE admin_sessions SET organisation_id=$3,form=$4,
         form_expires_at=CASE WHEN $4::JSONB IS NULL THEN NULL WHEN $5::BOOLEAN THEN CURRENT_TIMESTAMP+INTERVAL '1 hour' ELSE form_expires_at END,
-        token=$6,revision=revision+1,panel_expires_at=CURRENT_TIMESTAMP+INTERVAL '1 hour'
+        token=$6,revision=revision+1,panel_expires_at=CURRENT_TIMESTAMP+INTERVAL '1 hour',event_list=$8
         WHERE actor_id=$1 AND chat_id=$2 AND revision=$7
         AND ($4::JSONB IS NULL OR $5::BOOLEAN OR form_expires_at IS NULL OR form_expires_at>CURRENT_TIMESTAMP) RETURNING *`,
         [
@@ -119,6 +132,11 @@ export class AdminSessionService {
           patch.newForm ?? false,
           randomBytes(8).toString('hex'),
           session.revision,
+          switched
+            ? null
+            : patch.eventList === undefined
+              ? (session.event_list ?? null)
+              : patch.eventList,
         ],
       );
 

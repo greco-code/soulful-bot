@@ -2,6 +2,8 @@ import { GrammyError, InlineKeyboard } from 'grammy';
 import type { BotContext } from '../types';
 import { adminSessions } from '../services/adminSessions';
 import { splitTelegramText } from './splitTelegramText';
+import { eventDiscovery } from '../services/eventDiscovery';
+import { logger } from './logger';
 
 // Only call after authorising the screen. Errors/stale buttons must not overwrite a panel.
 export async function menuMessage(
@@ -13,13 +15,14 @@ export async function menuMessage(
   const ids: number[] = [];
   const callback = ctx.callbackQuery?.message;
   const target = callback?.message_id ?? ctx.adminSession?.panel_message_id;
+  const fresh = ctx.freshMenu || Boolean(ctx.message);
   const topic = ctx.adminActor?.topicId ?? ctx.destination?.topic_id;
   const markup = InlineKeyboard.from(keyboard?.inline_keyboard.filter((row) => row.length) ?? []);
 
-  const text = chunks[0];
-  let messageId = target;
+  const text = fresh ? chunks[chunks.length - 1] : chunks[0];
+  let messageId = fresh ? undefined : target;
 
-  if (target && ctx.chat) {
+  if (!fresh && target && ctx.chat) {
     try {
       await ctx.api.editMessageText(ctx.chat.id, target, text, { reply_markup: markup });
     } catch (error) {
@@ -44,6 +47,14 @@ export async function menuMessage(
   }
 
   if (!messageId) {
+    if (fresh) {
+      for (const chunk of chunks.slice(0, -1)) {
+        const sent = await ctx.reply(chunk, { message_thread_id: topic || undefined });
+
+        ids.push(sent.message_id);
+      }
+    }
+
     const sent = await ctx.reply(text, {
       message_thread_id: topic || undefined,
       reply_markup: markup,
@@ -59,8 +70,39 @@ export async function menuMessage(
     ctx.adminSession.panel_message_id = messageId;
   }
 
+  ctx.freshMenu = false;
+
+  if (fresh && target && ctx.chat) {
+    const owner =
+      ctx.adminActor ??
+      (ctx.destination?.purposes.includes('admin') && ctx.from
+        ? {
+            organisationId: ctx.destination.organisation_id,
+            actorId: ctx.from.id,
+            chatId: ctx.chat.id,
+            topicId: topic ?? 0,
+          }
+        : undefined);
+
+    if (owner) {
+      await eventDiscovery.retireCard(owner, target);
+    }
+
+    try {
+      await ctx.api.editMessageReplyMarkup(ctx.chat.id, target, {
+        reply_markup: { inline_keyboard: [] },
+      });
+    } catch (error) {
+      logger.warn('Old navigation keyboard could not be removed', {
+        error,
+        operation: 'menu_retirement',
+        userId: ctx.from?.id,
+      });
+    }
+  }
+
   // Overflow stays plain text; only the reused panel has navigation controls.
-  for (const chunk of chunks.slice(1)) {
+  for (const chunk of fresh ? [] : chunks.slice(1)) {
     const sent = await ctx.reply(chunk, { message_thread_id: topic || undefined });
 
     ids.push(sent.message_id);

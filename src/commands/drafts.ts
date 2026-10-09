@@ -55,6 +55,46 @@ async function reply(
   const message = ctx.message || ctx.callbackQuery?.message;
   const topic = message && 'message_thread_id' in message ? message.message_thread_id : undefined;
 
+  if (ctx.chat?.type === 'private' && ctx.adminSession) {
+    const keyboard = new InlineKeyboard();
+
+    if (draftId) {
+      keyboard
+        .text(
+          publish
+            ? 'Подтвердить и опубликовать'
+            : eventPreview
+              ? 'Подтвердить изменения'
+              : 'Проверено — сохранить',
+          `draft:${draftId}`,
+        )
+        .row();
+    } else if (eventId) {
+      keyboard
+        .text('Подробности доставки', `ev:status:${eventId}`)
+        .text('Событие', `ev:card:${eventId}`)
+        .row();
+    }
+
+    const parent = eventId ? `ev:card:${eventId}` : `ui:${ctx.adminSession.token}:home`;
+
+    keyboard.text('← Назад', parent).text('Меню', `ui:${ctx.adminSession.token}:home`);
+    const ids = await menuMessage(ctx, value, keyboard);
+
+    for (const id of ids) {
+      await eventDiscovery.saveCard(
+        actor(ctx),
+        id,
+        eventId ?? null,
+        draftId ?? null,
+        ctx.adminSession.event_list?.search ?? '',
+        ctx.adminSession.event_list ?? null,
+      );
+    }
+
+    return;
+  }
+
   if (ctx.callbackQuery && (options.confirmed || eventId)) {
     const keyboard = eventId
       ? new InlineKeyboard()
@@ -176,7 +216,9 @@ export async function draftCommand(ctx: BotContext): Promise<void> {
       eventPreview: kind === 'event' || kind === 'edit',
     });
   } catch (error) {
-    await reply(ctx, failure(error));
+    await ctx.reply(failure(error), {
+      message_thread_id: ctx.adminActor?.topicId || ctx.destination?.topic_id || undefined,
+    });
   }
 }
 
@@ -214,6 +256,13 @@ export async function draftCallback(ctx: BotContext): Promise<void> {
   );
 
   try {
+    if (
+      ctx.adminSession?.panel_message_id &&
+      ctx.callbackQuery?.message?.message_id !== ctx.adminSession.panel_message_id
+    ) {
+      throw new DraftInputError('Меню устарело. Откройте /menu.');
+    }
+
     const result = await eventDrafts.confirm(actor(ctx), ctx.callbackQuery?.data?.slice(6) || '');
 
     if (result.eventId === null) {
@@ -226,7 +275,9 @@ export async function draftCallback(ctx: BotContext): Promise<void> {
       await publishEvent(ctx, actor(ctx), result.eventId);
     }
   } catch (error) {
-    await reply(ctx, failure(error));
+    await ctx.reply(failure(error), {
+      message_thread_id: ctx.adminActor?.topicId || ctx.destination?.topic_id || undefined,
+    });
   }
 }
 

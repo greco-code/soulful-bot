@@ -76,6 +76,29 @@ beforeEach(async () => {
 });
 afterAll(() => pool.end());
 
+it('persists form returns and list position across restart and clears position on organisation switch', async () => {
+  let session = await sessions.change(await sessions.load(10, 10), {
+    organisationId: actor.organisationId,
+  });
+  const position = { past: true, page: 2, search: 'Test Hall' };
+
+  session = await sessions.change(session, {
+    eventList: position,
+    newForm: true,
+    form: { kind: 'edit', field: null, values: { eventId }, returnTo: 'event' },
+  });
+  const restarted = new AdminSessionService(pool);
+  const loaded = await restarted.load(10, 10);
+
+  expect(loaded.event_list).toEqual(position);
+  expect(loaded.form?.returnTo).toBe('event');
+  await organisations.setAdmin(1, other, 10, true);
+  const switched = await restarted.change(loaded, { organisationId: other });
+
+  expect(switched.event_list).toBeNull();
+  expect(switched.form).toBeNull();
+});
+
 it('authorises personal operations without binding the private chat and does not trust org selection or a forged private flag', async () => {
   expect(await discovery.list(actor)).toHaveLength(1);
   expect(await discovery.history(actor, eventId)).toEqual([]);

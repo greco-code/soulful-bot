@@ -3,7 +3,7 @@ import { EventDiscoveryService } from '../../src/services/eventDiscoveryService'
 import { EventDraftService } from '../../src/services/eventDraftService';
 import { Pool } from 'pg';
 import { execFileSync, spawnSync } from 'node:child_process';
-import { mkdtemp, readFile, writeFile, rm } from 'node:fs/promises';
+import { mkdtemp, readFile, writeFile, rm, copyFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { applyMigrations, assertMigrationsCurrent } from '../../src/db/migrations';
@@ -177,10 +177,11 @@ it('applies the baseline once and verifies it without mutating schema on startup
     '008_private_administration.sql',
     '009_menu_panel.sql',
     '010_message_pins.sql',
+    '011_menu_navigation.sql',
   ]);
   expect(await applyMigrations(pool)).toEqual([]);
   await expect(assertMigrationsCurrent(pool)).resolves.toBeUndefined();
-  expect((await pool.query('SELECT count(*) FROM schema_migrations')).rows[0].count).toBe('10');
+  expect((await pool.query('SELECT count(*) FROM schema_migrations')).rows[0].count).toBe('11');
 });
 
 it('runs the development CLI without bot credentials and refuses production mode', async () => {
@@ -275,6 +276,7 @@ it('serialises concurrent migration runners', async () => {
     '008_private_administration.sql',
     '009_menu_panel.sql',
     '010_message_pins.sql',
+    '011_menu_navigation.sql',
   ]);
 });
 
@@ -354,7 +356,8 @@ it('detects a pending migration before bot startup', async () => {
       join(isolated, '010_message_pins.sql'),
       await readFile('migrations/010_message_pins.sql'),
     );
-    await writeFile(join(isolated, '011_next.sql'), 'CREATE TABLE next_step (id INTEGER);');
+    await copyFile('migrations/011_menu_navigation.sql', join(isolated, '011_menu_navigation.sql'));
+    await writeFile(join(isolated, '012_next.sql'), 'CREATE TABLE next_step (id INTEGER);');
     await expect(assertMigrationsCurrent(pool, isolated)).rejects.toThrow('pending');
     expect(
       (await pool.query("SELECT to_regclass('next_step') AS table_name")).rows[0].table_name,
@@ -447,7 +450,8 @@ it('restores a custom-format backup with data, constraints, sequences, and migra
   const selected = await sessions.change(await sessions.load(123, 123), { organisationId: org });
 
   const panelSession = await sessions.change(selected, {
-    form: { kind: 'event', field: 'date', values: { venue: 'Backup venue' } },
+    form: { kind: 'event', field: 'date', values: { venue: 'Backup venue' }, returnTo: 'home' },
+    eventList: { past: true, page: 2, search: 'Backup venue' },
     newForm: true,
   });
 
@@ -553,6 +557,11 @@ it('restores a custom-format backup with data, constraints, sequences, and migra
       event_id: null,
     });
     expect((await new AdminSessionService(restored).load(123, 123)).panel_message_id).toBe(556);
+    expect((await new AdminSessionService(restored).load(123, 123)).event_list).toEqual({
+      past: true,
+      page: 2,
+      search: 'Backup venue',
+    });
     expect((await new AdminSessionService(restored).load(123, 123)).form?.values.venue).toBe(
       'Backup venue',
     );
@@ -633,6 +642,7 @@ it('expires step-6 event previews because their confirmation did not authorise p
       '008_private_administration.sql',
       '009_menu_panel.sql',
       '010_message_pins.sql',
+      '011_menu_navigation.sql',
     ]);
     expect(
       (await pool.query('SELECT expires_at <= CURRENT_TIMESTAMP AS expired FROM admin_drafts'))

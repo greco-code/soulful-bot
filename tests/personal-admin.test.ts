@@ -62,6 +62,7 @@ beforeEach(() => {
     organisation_id:
       patch.organisationId === undefined ? old.organisation_id : patch.organisationId,
     form: patch.form === undefined ? old.form : patch.form,
+    event_list: patch.eventList === undefined ? old.event_list : patch.eventList,
     revision: old.revision + 1,
     token: 'newtoken12345678',
   }));
@@ -447,6 +448,7 @@ it('edits the existing menu on button navigation, acknowledges first and does no
     null,
     null,
     '',
+    { past: false, page: 0, search: '' },
   );
 });
 
@@ -473,4 +475,133 @@ it('offers separate opt-in pins and keeps draft toggles local until reviewed con
   expect(configure.mock.calls.every((call) => call.length === 2)).toBe(true);
   expect(JSON.stringify(telegram.mock.calls)).toContain('Регистрация: вкл');
   expect(eventDrafts.confirm).not.toHaveBeenCalled();
+});
+
+it('returns from a venue form to venues without discarding values and offers resume from Menu', async () => {
+  const form = {
+    kind: 'venue' as const,
+    field: null,
+    values: { name: 'Edited Hall' },
+    returnTo: 'venues' as const,
+  };
+
+  jest.mocked(adminSessions.load).mockResolvedValue({ ...session, form });
+  const back = privateCallback(`ui:${session.token}:formparent`);
+
+  await personalCallback(back.ctx);
+  expect(JSON.stringify(back.telegram.mock.calls)).toContain('Сохранённые площадки');
+  expect(back.ctx.adminSession?.form?.values.name).toBe('Edited Hall');
+  const menu = privateCallback(`ui:${session.token}:home`);
+
+  await personalCallback(menu.ctx);
+  expect(JSON.stringify(menu.telegram.mock.calls)).toContain('Продолжить форму');
+  expect(menu.ctx.adminSession?.form?.values.name).toBe('Edited Hall');
+});
+
+it('returns organisation notifications to Settings and event notifications to the event', async () => {
+  const configure = jest.spyOn(NotificationService.prototype, 'configure').mockResolvedValue({
+    defaults: {},
+    overrides: {},
+    effective: {
+      announcement: { enabled: true },
+      minimum_reached: { enabled: false },
+      below_minimum: { enabled: false },
+    },
+  });
+
+  try {
+    const org = privateCallback(`ui:${session.token}:notifications:0`);
+
+    await personalCallback(org.ctx);
+    expect(JSON.stringify(org.telegram.mock.calls)).toContain(':settings');
+    const event = privateCallback(`ui:${session.token}:notifications:7`);
+
+    await personalCallback(event.ctx);
+    expect(JSON.stringify(event.telegram.mock.calls)).toContain(':pinevent:7');
+  } finally {
+    configure.mockRestore();
+  }
+});
+
+it('puts validation errors and correction controls below input without changing the form', async () => {
+  const { ctx, telegram } = privateContext('0');
+
+  ctx.adminSession = {
+    ...session,
+    panel_message_id: 42,
+    form: { kind: 'event', field: 'max', values: { settings: { max: 25 } } },
+  };
+
+  await personalText(ctx, jest.fn());
+  expect(adminSessions.change).not.toHaveBeenCalled();
+  expect(telegram).toHaveBeenCalledWith(
+    expect.anything(),
+    'sendMessage',
+    expect.objectContaining({
+      text: expect.stringContaining('положительное'),
+      reply_markup: expect.anything(),
+    }),
+    undefined,
+  );
+  expect(telegram).not.toHaveBeenCalledWith(
+    expect.anything(),
+    'editMessageText',
+    expect.anything(),
+    undefined,
+  );
+  expect(eventDiscovery.retireCard).toHaveBeenCalledWith(expect.anything(), 42);
+  expect(ctx.adminSession.form?.values.settings).toEqual({ max: 25 });
+});
+
+it('rejects buttons on an old panel even if they use the current session token', async () => {
+  jest.mocked(adminSessions.load).mockResolvedValue({ ...session, panel_message_id: 99 });
+  const { ctx, telegram } = privateCallback(`ui:${session.token}:new`);
+
+  await personalCallback(ctx);
+  expect(adminSessions.change).not.toHaveBeenCalled();
+  expect(JSON.stringify(telegram.mock.calls)).toContain('Меню устарело');
+});
+
+it('places event controls after the durable completion receipt rather than editing the preview above it', async () => {
+  jest.mocked(adminSessions.load).mockResolvedValue({
+    ...session,
+    form: { kind: 'edit', field: null, values: { eventId: 7 }, draftId: 'reviewed' },
+  });
+  jest.mocked(eventDrafts.confirm).mockResolvedValue({ eventId: 7, edited: true });
+  jest.mocked(eventDiscovery.event).mockResolvedValue({
+    id: 7,
+    starts_at: null,
+    ends_at: null,
+    venue: null,
+    description: 'Event',
+    max_attendees: 25,
+    attendance: 2,
+    registration_deleted: false,
+  });
+  const { ctx, telegram } = privateCallback(`ui:${session.token}:confirm`);
+
+  await personalCallback(ctx);
+  expect(telegram).toHaveBeenNthCalledWith(
+    2,
+    expect.anything(),
+    'sendMessage',
+    expect.objectContaining({ text: expect.stringContaining('Изменения сохранены') }),
+    undefined,
+  );
+  expect(telegram).toHaveBeenNthCalledWith(
+    3,
+    expect.anything(),
+    'sendMessage',
+    expect.objectContaining({ reply_markup: expect.anything() }),
+    undefined,
+  );
+  expect(telegram).toHaveBeenNthCalledWith(
+    4,
+    expect.anything(),
+    'editMessageReplyMarkup',
+    expect.anything(),
+    undefined,
+  );
+  expect(eventDiscovery.retireCard).toHaveBeenCalledWith(expect.anything(), 10);
+  expect(ctx.adminSession?.form).toBeNull();
 });

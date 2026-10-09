@@ -2,6 +2,7 @@ import { requireAdminSource } from './adminAccess';
 import type { Pool, PoolClient } from 'pg';
 import type { DraftActor } from './eventDraftService';
 import { DraftInputError } from './eventDraftValues';
+import type { EventListPosition } from './adminSessionService';
 
 export interface EventCard {
   id: number;
@@ -24,6 +25,7 @@ export interface HistoryOperation {
 }
 
 export interface CardMapping {
+  list_position?: EventListPosition | null;
   event_id: number | null;
   draft_id: string | null;
   search: string;
@@ -118,6 +120,7 @@ export class EventDiscoveryService {
     eventId: number | null = null,
     draftId: string | null = null,
     search = '',
+    listPosition: EventListPosition | null = null,
   ): Promise<void> {
     await this.authorised(actor, async (client) => {
       if (draftId) {
@@ -132,11 +135,11 @@ export class EventDiscoveryService {
       }
 
       await client.query(
-        `INSERT INTO event_cards (chat_id,message_id,organisation_id,topic_id,actor_id,event_id,draft_id,search)
-        VALUES ($1,$2,$3,$4,$5,$6,$7,$8)
+        `INSERT INTO event_cards (chat_id,message_id,organisation_id,topic_id,actor_id,event_id,draft_id,search,list_position)
+        VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9)
         ON CONFLICT (chat_id,message_id) DO UPDATE SET
           organisation_id=EXCLUDED.organisation_id,topic_id=EXCLUDED.topic_id,
-          event_id=EXCLUDED.event_id,draft_id=EXCLUDED.draft_id,search=EXCLUDED.search
+          event_id=EXCLUDED.event_id,draft_id=EXCLUDED.draft_id,search=EXCLUDED.search,list_position=EXCLUDED.list_position,active=true
         WHERE event_cards.actor_id=EXCLUDED.actor_id AND event_cards.topic_id=EXCLUDED.topic_id`,
         [
           actor.chatId,
@@ -147,6 +150,7 @@ export class EventDiscoveryService {
           eventId,
           draftId,
           search,
+          listPosition,
         ],
       );
     });
@@ -161,9 +165,9 @@ export class EventDiscoveryService {
       return (
         (
           await client.query<CardMapping>(
-            `SELECT COALESCE(c.event_id,d.event_id) AS event_id, c.draft_id,c.search
+            `SELECT COALESCE(c.event_id,d.event_id) AS event_id, c.draft_id,c.search,c.list_position
         FROM event_cards c LEFT JOIN admin_drafts d ON d.id=c.draft_id AND d.organisation_id=c.organisation_id AND d.confirmed_at IS NOT NULL
-        WHERE c.chat_id=$1 AND c.message_id=$2 AND c.topic_id=$3 AND c.organisation_id=$4 AND (NOT $6::BOOLEAN OR c.actor_id=$5)`,
+        WHERE c.chat_id=$1 AND c.message_id=$2 AND c.topic_id=$3 AND c.organisation_id=$4 AND (NOT $6::BOOLEAN OR (c.actor_id=$5 AND c.active))`,
             [
               actor.chatId,
               messageId,
@@ -174,6 +178,15 @@ export class EventDiscoveryService {
             ],
           )
         ).rows[0] || null
+      );
+    });
+  }
+
+  async retireCard(actor: DraftActor, messageId: number): Promise<void> {
+    await this.authorised(actor, async (client) => {
+      await client.query(
+        'UPDATE event_cards SET active=false WHERE chat_id=$1 AND message_id=$2 AND organisation_id=$3 AND topic_id=$4 AND actor_id=$5',
+        [actor.chatId, messageId, actor.organisationId, actor.topicId, actor.actorId],
       );
     });
   }

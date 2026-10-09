@@ -11,6 +11,7 @@ import { DraftInputError } from '../services/eventDraftValues';
 import { publications } from '../services/publications';
 import { publicationReport } from '../services/publicationValues';
 import { logger } from '../utils/logger';
+import { adminSessions } from '../services/adminSessions';
 
 function actor(ctx: BotContext): DraftActor {
   if (ctx.adminActor) {
@@ -39,10 +40,22 @@ async function send(
     keyboard.row().text('Меню', `ui:${ctx.adminSession.token}:home`);
   }
 
-  const ids = await menuMessage(ctx, text, keyboard);
+  const org = user.privateChat
+    ? (await organisations.list(user.actorId)).find((row) => row.id === user.organisationId)
+    : undefined;
+  const body = org ? `${org.name} · ${text}` : text;
+
+  const ids = await menuMessage(ctx, body, keyboard);
 
   for (const id of ids) {
-    await eventDiscovery.saveCard(user, id, eventId, null, search);
+    await eventDiscovery.saveCard(
+      user,
+      id,
+      eventId,
+      null,
+      search,
+      ctx.eventList ?? ctx.adminSession?.event_list ?? null,
+    );
   }
 }
 
@@ -53,6 +66,13 @@ export async function showEvents(
   search = '',
 ): Promise<void> {
   const rows = await eventDiscovery.list(actor(ctx), past, page, search);
+
+  ctx.eventList = { past, page, search };
+
+  if (ctx.adminSession && ctx.chat?.type === 'private') {
+    ctx.adminSession = await adminSessions.change(ctx.adminSession, { eventList: ctx.eventList });
+  }
+
   const keyboard = new InlineKeyboard();
 
   for (const row of rows.slice(0, 10)) {
@@ -60,7 +80,7 @@ export async function showEvents(
   }
 
   if (page > 0) {
-    keyboard.text('← Назад', `ev:list:${past ? 1 : 0}:${page - 1}`);
+    keyboard.text('← Предыдущая', `ev:list:${past ? 1 : 0}:${page - 1}`);
   }
 
   if (rows.length > 10) {
@@ -68,6 +88,11 @@ export async function showEvents(
   }
 
   keyboard.row().text(past ? 'Предстоящие' : 'Прошедшие', `ev:reset:${past ? 0 : 1}`);
+
+  if (ctx.adminSession && ctx.chat?.type === 'private') {
+    keyboard.row().text('← Назад', `ui:${ctx.adminSession.token}:home`);
+  }
+
   await send(
     ctx,
     `${search ? `Поиск: ${search}` : past ? 'Прошедшие события' : 'Предстоящие события'} · страница ${page + 1}\n${rows.length ? 'Выберите событие:' : 'Событий нет.'}`,
@@ -85,6 +110,8 @@ export async function showEvent(ctx: BotContext, id: number): Promise<void> {
     .row()
     .text('История', `ev:history:${id}:0:0`)
     .text('Кто вышел', `ev:history:${id}:1:0`);
+
+  keyboard.row().text('← Назад', 'ev:return');
 
   if (ctx.chat?.type === 'private') {
     keyboard
@@ -137,7 +164,7 @@ export async function showHistory(
   const keyboard = new InlineKeyboard();
 
   if (page > 0) {
-    keyboard.text('← Назад', `ev:history:${id}:${cancellations ? 1 : 0}:${page - 1}`);
+    keyboard.text('← Предыдущая', `ev:history:${id}:${cancellations ? 1 : 0}:${page - 1}`);
   }
 
   if (rows.length > 10) {
@@ -150,7 +177,8 @@ export async function showHistory(
       cancellations ? 'Все изменения' : 'Только выходы',
       `ev:history:${id}:${cancellations ? 0 : 1}:0`,
     )
-    .text('Событие', `ev:card:${id}`);
+    .row()
+    .text('← Назад', `ev:card:${id}`);
   await send(
     ctx,
     `${eventLabel(event)}\n${cancellations ? 'Выходы' : 'История'} · страница ${page + 1}\nДанные доступны с момента включения истории.\n\n${historyText(rows.slice(0, 10))}`,
@@ -211,9 +239,20 @@ export async function discoveryCallback(ctx: BotContext): Promise<void> {
       );
     }
 
+    if (ctx.adminSession?.panel_message_id && messageId !== ctx.adminSession.panel_message_id) {
+      throw new DraftInputError('Меню устарело. Откройте /menu.');
+    }
+
+    ctx.eventList = mapping.list_position ??
+      ctx.adminSession?.event_list ?? { past: false, page: 0, search: mapping.search };
+
     const data = ctx.callbackQuery?.data || '';
 
-    if (/^ev:reset:[01]$/.test(data)) {
+    if (data === 'ev:return') {
+      const position = ctx.eventList;
+
+      await showEvents(ctx, position.past, position.page, position.search);
+    } else if (/^ev:reset:[01]$/.test(data)) {
       await showEvents(ctx, data.endsWith(':1'));
     } else if (/^ev:list:[01]:\d+$/.test(data)) {
       const [, , past, page] = data.split(':');
@@ -222,18 +261,26 @@ export async function discoveryCallback(ctx: BotContext): Promise<void> {
     } else if (/^ev:(card|status):[1-9]\d*$/.test(data)) {
       const [, kind, id] = data.split(':');
 
+      if (kind === 'status' && mapping.event_id !== Number(id)) {
+        throw new DraftInputError('Событие недоступно.');
+      }
+
       if (kind === 'card') {
         await showEvent(ctx, Number(id));
       } else {
         await send(
           ctx,
           publicationReport(await publications.status(user, Number(id)), true),
-          new InlineKeyboard().text('Событие', `ev:card:${id}`),
+          new InlineKeyboard().text('← Назад', `ev:card:${id}`),
           Number(id),
         );
       }
     } else if (/^ev:history:[1-9]\d*:[01]:\d+$/.test(data)) {
       const [, , id, cancellations, page] = data.split(':');
+
+      if (mapping.event_id !== Number(id)) {
+        throw new DraftInputError('Событие недоступно.');
+      }
 
       await showHistory(ctx, Number(id), cancellations === '1', Number(page));
     } else {
