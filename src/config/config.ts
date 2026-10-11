@@ -75,9 +75,9 @@ export function readAiConfig(env: NodeJS.ProcessEnv): AppConfig['ai'] {
     throw new Error('GEMINI_API_KEY must be a saved API key without whitespace');
   }
 
-  const model = env.GEMINI_MODEL || 'gemini-2.5-flash';
+  const model = env.GEMINI_MODEL || 'gemini-3.8-flash';
 
-  if (!['gemini-2.5-flash', 'gemini-2.5-flash-lite'].includes(model)) {
+  if (!['gemini-3.8-flash', 'gemini-2.5-flash', 'gemini-2.5-flash-lite'].includes(model)) {
     throw new Error('GEMINI_MODEL must be a supported pinned free-tier model');
   }
 

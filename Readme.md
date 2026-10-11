@@ -883,8 +883,10 @@ implementation. Formatting stays deterministic; AI can propose reviewed wording 
 ### AI event requests (checkpoint 9.1)
 
 Save `GEMINI_API_KEY` in the ignored `.env.dev` and restart the development bot.
-`GEMINI_MODEL` defaults to pinned `gemini-2.5-flash`; `gemini-2.5-flash-lite` is
-also supported. Use a Google Free-tier project with billing disabled; the application
+`GEMINI_MODEL` defaults to pinned `gemini-3.8-flash`. Older `gemini-2.5-flash` and
+`gemini-2.5-flash-lite` overrides remain supported for accounts with access; Google
+rejects 2.5 Flash generation for new users even when model listing succeeds.
+Use a Google Free-tier project with billing disabled; the application
 does not switch providers/models or retry quota failures. Model choice alone does not
 prevent charges on a billing-enabled Google project. Removing the key disables AI.
 

@@ -1,4 +1,4 @@
-import { GoogleGenAI } from '@google/genai';
+import { GoogleGenAI, ThinkingLevel } from '@google/genai';
 import { z } from 'zod';
 import type { AppConfig } from '../config/config';
 import { AiError, eventIntent, parseEventIntent } from './eventIntent';
@@ -24,7 +24,7 @@ export async function interpretEvent(
   const client = new GoogleGenAI({
     apiKey: config.apiKey,
     vertexai: false,
-    httpOptions: { apiVersion: 'v1beta', timeout: 20000, retryOptions: { attempts: 1 } },
+    httpOptions: { apiVersion: 'v1beta', timeout: 45000, retryOptions: { attempts: 1 } },
   });
 
   try {
@@ -35,8 +35,11 @@ export async function interpretEvent(
         systemInstruction: instructions,
         responseMimeType: 'application/json',
         responseJsonSchema: z.toJSONSchema(eventIntent),
-        maxOutputTokens: 1024,
-        thinkingConfig: { thinkingBudget: 0 },
+        maxOutputTokens: 2048,
+        thinkingConfig:
+          config.model === 'gemini-3.8-flash'
+            ? { thinkingLevel: ThinkingLevel.LOW }
+            : { thinkingBudget: 0 },
         temperature: 0,
       },
     });

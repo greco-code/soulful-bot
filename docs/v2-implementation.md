@@ -33,7 +33,7 @@ Use one focused commit per completed, verified step. Do not automatically push o
 - Checkpoint 8.9 complete: simplified Home/Settings hierarchy, short publication buttons, spaced event/history/alert text, attendance direction markers, field-specific hints and a persistent private Menu shortcut that preserves forms. Development visual acceptance remains manual.
 - Checkpoint 8.10 complete: shared administration menus in configured groups/topics, actor/chat/topic session isolation, selective reply-only prompts, fixed group organisation and preserved private history boundaries; interactive development acceptance remains manual.
 - Checkpoint 8.11 complete: live visibility checks for private alerts, recoverable menu-error controls, bounded roster presentation, safe rebound-session reset and direct menu-module separation; unused global-admin helpers removed from v2.
-- Checkpoint 9.1 complete locally: optional Gemini integration, strict event intents, authorised creation/editing and persisted reply-bound text confirmation. Live generation remains unverified: the development key returns HTTP 404.
+- Checkpoint 9.1 complete: optional Gemini integration, strict event intents, authorised creation/editing and persisted reply-bound text confirmation. The initial model returned HTTP 404; the model-access follow-up below resolves it. Interactive Telegram AI acceptance remains manual.
 - Next: checkpoint 9.2 (venues/shared settings). George authorised development AI while interactive checks continue; they remain required before production. All earlier checkpoint records remain intact.
 - Production database location, backups, credentials, and chat mappings have not been verified. Development setup is recorded below.
 
@@ -343,6 +343,16 @@ one checkpoint at a time: 9.1 provider/event drafts/text confirmation; 9.2 venue
 retains history/questions and final AI acceptance; steps 11–12 are unchanged.
 
 #### 9.1 — Gemini event drafts and conversational confirmation — complete locally
+
+Follow-up 2026-10-11: inspected the redacted provider response. Google explicitly
+rejects `gemini-2.5-flash` generation for new users and recommends `gemini-3.8-flash`.
+Changed the pinned default/example to 3.8 Flash, which Google documents as Free-tier
+eligible; existing 2.5 overrides remain available for older accounts. Added its required
+low thinking configuration, a 45-second request timeout and 2048-token output budget.
+No retries, paid fallback or dependency upgrades. A synthetic request using the actual
+strict event schema returned the expected creation intent and date. Unit/type/lint/build
+checks passed (283 tests); no database code changed, so PostgreSQL suites were not repeated.
+The earlier 404 diagnosis remains recorded below as historical checkpoint evidence.
 
 Optional `GEMINI_API_KEY`/pinned `GEMINI_MODEL` configuration uses the official
 `@google/genai` SDK and Zod strict JSON validation. These dependencies implement the

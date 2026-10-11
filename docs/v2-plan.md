@@ -183,6 +183,8 @@ those checks remain required before production release. Implement this scope inc
 Every checkpoint preserves the permissions, minimised context and button-optional scope below.
 
 - Use the official Gemini SDK with a configurable free-tier model and no automatic paid fallback. Commands/buttons continue working during AI failures.
+  Default to pinned `gemini-3.8-flash` with low thinking; Google rejects 2.5 Flash
+  generation for new users. Verify model access with a synthetic request, not listing alone.
 - Process explicit mentions/replies from authorised admins in approved admin destinations. Use typed internal actions; no MCP server is needed.
 - Provide natural-language parity for existing controls in private and configured admin chats: event discovery/creation/editing/publication/status/retries, attendee administration/history, venues/hours, shared settings (fees/currency/payment/capacity), signup/announcement templates, notifications/destinations, pins, organisation admins and chat/topic bindings. Organisation selection remains private and shows only permitted organisations; organisation creation and app-wide actions remain private and app-admin restricted. Resolve people/chats/topics through trusted current context or known records; ask for clarification when names are ambiguous or unknown.
 - Extend authorised natural-language signup/cancellation and guest addition/removal to regular participants in registration destinations, using their Telegram identity and existing attendance/capacity/replay rules. Never give participant requests admin access, sensitive history or access to another organisation.

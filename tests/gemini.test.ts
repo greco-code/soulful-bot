@@ -2,7 +2,7 @@ import { GoogleGenAI } from '@google/genai';
 import { interpretEvent } from '../src/ai/gemini';
 import { aiGenerate } from './setup';
 
-const config = { apiKey: 'synthetic-private-key', model: 'gemini-2.5-flash' };
+const config = { apiKey: 'synthetic-private-key', model: 'gemini-3.8-flash' };
 
 const choices = {
   today: '2026-10-11',
@@ -30,14 +30,15 @@ it('requests strict JSON without executable tools, retries or paid fallback', as
   expect(GoogleGenAI).toHaveBeenCalledWith(
     expect.objectContaining({
       vertexai: false,
-      httpOptions: expect.objectContaining({ retryOptions: { attempts: 1 } }),
+      httpOptions: expect.objectContaining({ timeout: 45000, retryOptions: { attempts: 1 } }),
     }),
   );
   const request = aiGenerate.mock.calls[0][0];
 
   expect(request.config?.tools).toBeUndefined();
   expect(JSON.stringify(request)).not.toContain(config.apiKey);
-  expect(request.model).toBe('gemini-2.5-flash');
+  expect(request.model).toBe('gemini-3.8-flash');
+  expect(request.config?.thinkingConfig).toEqual({ thinkingLevel: 'LOW' });
 });
 
 it.each([400, 401, 403, 404, 429, 500])(

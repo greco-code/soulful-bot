@@ -31,7 +31,7 @@ it('keeps AI optional and rejects moving aliases or paid models without printing
   expect(readAiConfig({})).toBeUndefined();
   expect(readAiConfig({ GEMINI_API_KEY: 'synthetic-test-key' })).toEqual({
     apiKey: 'synthetic-test-key',
-    model: 'gemini-2.5-flash',
+    model: 'gemini-3.8-flash',
   });
   expect(() =>
     readAiConfig({ GEMINI_API_KEY: 'synthetic-test-key', GEMINI_MODEL: 'gemini-flash-latest' }),

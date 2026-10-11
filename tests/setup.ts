@@ -88,5 +88,6 @@ export const aiGenerate = jest.fn<
 });
 
 jest.mock('@google/genai', () => ({
+  ThinkingLevel: { LOW: 'LOW' },
   GoogleGenAI: jest.fn(() => ({ models: { generateContent: aiGenerate } })),
 }));
