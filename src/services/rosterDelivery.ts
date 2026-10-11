@@ -1,8 +1,7 @@
 import AbortController from 'abort-controller';
 import type { Api } from 'grammy';
 import type { PoolClient } from 'pg';
-import { escapeHtml } from '../utils/escapeHtml';
-import { MessageText } from '../const';
+import { renderRoster } from './rosterPresentation';
 import { logger } from '../utils/logger';
 import {
   classifySendError,
@@ -87,12 +86,11 @@ export async function refreshRoster(
     const timeout = setTimeout(() => controller.abort(), 15000);
 
     try {
-      let index = 0;
-      const lines: string[] = [];
+      const names: { name: string; username: string; guest: boolean }[] = [];
 
       for (const row of attendees) {
         if (row.guest_of_user_id) {
-          lines.push(`   └─ ${escapeHtml(row.name)}`);
+          names.push({ name: row.name, username: '', guest: true });
           continue;
         }
 
@@ -102,7 +100,7 @@ export async function refreshRoster(
           try {
             const member = await api.getChatMember(chatId, Number(row.user_id), signal);
 
-            username = member.user.username ? ` (@${escapeHtml(member.user.username)})` : '';
+            username = member.user.username ?? '';
           } catch (error) {
             if (signal.aborted || classifySendError(error).code === 'telegram_429') {
               throw error;
@@ -111,10 +109,10 @@ export async function refreshRoster(
           }
         }
 
-        lines.push(`${++index}. ${escapeHtml(row.name)}${username}`);
+        names.push({ name: row.name, username, guest: false });
       }
 
-      const body = `${escapeHtml(event.description.trim())}\n\n${MessageText.AttendeeList}\n${lines.join('\n')}\n\n<b>Всего участников: ${attendees.length}</b>`;
+      const body = renderRoster(event.description, names);
 
       if (signal.aborted) {
         throw new Error('Roster refresh timed out');

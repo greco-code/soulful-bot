@@ -32,8 +32,40 @@ Use one focused commit per completed, verified step. Do not automatically push o
 - Checkpoint 8.8 complete: versioned club-style messages, organisation-wide shared defaults, venue hours only and persistent advanced settings; approved development configuration applied without changing existing events/announcements.
 - Checkpoint 8.9 complete: simplified Home/Settings hierarchy, short publication buttons, spaced event/history/alert text, attendance direction markers, field-specific hints and a persistent private Menu shortcut that preserves forms. Development visual acceptance remains manual.
 - Checkpoint 8.10 complete: shared administration menus in configured groups/topics, actor/chat/topic session isolation, selective reply-only prompts, fixed group organisation and preserved private history boundaries; interactive development acceptance remains manual.
+- Checkpoint 8.11 complete: live visibility checks for private alerts, recoverable menu-error controls, bounded roster presentation, safe rebound-session reset and direct menu-module separation; unused global-admin helpers removed from v2.
 - Next: finish the remaining 8.4 live checks before starting AI step 9; steps 9–12 and all completed checkpoint records remain intact.
 - Production database location, backups, credentials, and chat mappings have not been verified. Development setup is recorded below.
+
+## Checkpoint 8.11 — Review fixes and limited cleanup — complete
+
+Private attendance alerts check current Telegram visibility before transitioning to
+sending. Public/unknown visibility fails closed without uncertain-send states; failed
+intents stay available for explicit retry, and visibility-lookup 429 responses preserve
+chat cooldown and scheduled recovery. Recoverable callback errors recheck the claimed
+session/current role and render fresh controls; newer/foreign/stale/revoked sessions
+are never overwritten. Form values and scoped source checks remain intact.
+
+Roster text preserves event instructions and full totals. Normal presentation stays
+unchanged; overflow omits optional usernames and compacts display names safely, retaining
+guest nesting. Very large rosters show a truthful remainder count. Stored names and
+attendance are never shortened/deleted. Legacy description edits now enforce the same
+2500-character limit as structured event creation. Rebinding re-authorises the current
+destination and resets only that actor/chat/topic's old form/prompt/panel/list/token;
+old callbacks/drafts cannot operate in the new organisation.
+
+Separated the existing administration code into direct context, screen, form and action
+modules, retaining the entry handlers and domain services. No framework/dependency or
+schema migration. Removed unused global-admin source helpers, exports and their obsolete
+unit tests; organisation-role integration coverage and legacy tables/migrations remain.
+
+Verified: 260 unit tests across 21 suites; 118 PostgreSQL integration tests on each of
+versions 17 and 18; lint:fix, lint, types, build, unused-import and diff checks passed.
+Regressions cover private/public/unknown visibility and safe retry/rate limits, usable
+correction controls without revoked/newer-panel takeover, long rosters with retained
+names/instructions/totals, description limits, scoped rebinding and old-token rejection.
+Dedicated development bot restarted and database/polling startup verified. No production
+changes, push or deployment. Remaining interactive 8.4 checks still precede AI step 9;
+previous checkpoints and steps 9–12 remain intact.
 
 ## Checkpoint 8.10 — Administration in configured groups/topics — complete
 

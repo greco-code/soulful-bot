@@ -761,6 +761,15 @@ and current input-prompt identity. No legacy migration is modified.
 
 ### Private administration
 
+Review fixes (checkpoint 8.11): recoverable menu errors keep correction controls usable.
+Rebinding an admin chat resets its old session context safely; reopen `/menu` for the
+new organisation. Private attendance alerts recheck actual Telegram visibility before
+sending; public/unknown visibility is reported in publication status and permits an
+explicit `/publish_event ID` retry after correction. Rate-limit retries respect cooldowns.
+Long rosters compact display names only when needed, retain instructions/guest nesting
+and the total, and report an accurate remainder for unusually large events. Stored names
+and attendance remain complete. Event descriptions are limited to 2500 characters.
+
 Send `/start` or `/menu` directly to the bot. Organisation admins can select only
 organisations they manage; app admins can select all and create organisations.
 The private chat does not need a destination binding. A selected organisation is

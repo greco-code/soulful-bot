@@ -76,6 +76,41 @@ beforeEach(async () => {
 });
 afterAll(() => pool.end());
 
+it('resets only the rebound group session and rejects its old token while preserving unrelated sessions', async () => {
+  await organisations.bind(10, actor.organisationId, -1005, 0, 'Temporary admins', ['admin'], true);
+  let old = await sessions.load(10, -1005);
+
+  old = await sessions.change(old, {
+    newForm: true,
+    form: { kind: 'event', field: 'date', values: { venue: 'Test Hall' } },
+    eventList: { past: true, page: 2, search: 'Hall' },
+  });
+  await sessions.rememberPanel(old, 100);
+  await sessions.rememberPrompt(old, 101);
+  const privateSession = await sessions.load(10, 10);
+
+  const binding = (await organisations.destinations(10, actor.organisationId)).find(
+    (d) => d.chat_id === '-1005',
+  )!;
+
+  await organisations.unbind(10, actor.organisationId, binding.id);
+  await organisations.setAdmin(1, other, 10, true);
+  await organisations.bind(10, other, -1005, 0, 'New admins', ['admin'], true);
+  await expect(sessions.load(10, -1005, old.token)).rejects.toThrow('устарело');
+  const fresh = await sessions.load(10, -1005);
+
+  expect(fresh).toMatchObject({
+    organisation_id: other,
+    form: null,
+    event_list: null,
+    panel_message_id: null,
+    input_message_id: null,
+  });
+  expect(fresh.token).not.toBe(old.token);
+  await expect(sessions.change(old, {})).rejects.toThrow();
+  expect((await sessions.load(10, 10)).token).toBe(privateSession.token);
+});
+
 it('isolates group forms by admin and topic and restores prompts after restart', async () => {
   await organisations.setAdmin(1, actor.organisationId, 11, true);
   await organisations.bind(10, actor.organisationId, -1003, 7, 'Admin topic', ['admin'], true);

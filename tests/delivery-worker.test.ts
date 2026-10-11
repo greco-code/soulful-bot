@@ -6,7 +6,7 @@ import { notificationPolicy, parseNotifications } from '../src/services/notifica
 
 const query = jest.fn();
 const pool = { query } as unknown as Pool;
-const api = {} as Pick<Api, 'sendMessage' | 'getChatMember' | 'editMessageText'>;
+const api = {} as Pick<Api, 'sendMessage' | 'getChatMember' | 'editMessageText' | 'getChat'>;
 
 beforeEach(() => {
   jest.useFakeTimers();

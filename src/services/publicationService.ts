@@ -1,3 +1,4 @@
+import AbortController from 'abort-controller';
 import { PinService, queuePin, hasPinApi } from './pinService';
 import type { PinApi } from './pinService';
 import { personalSource, requireAdminSource } from './adminAccess';
@@ -260,6 +261,7 @@ export class PublicationService {
     actor: DraftActor | { organisationId: number },
     eventId: number,
     publicationId: string,
+    api: Pick<Api, 'getChat'>,
   ): Promise<{ publication: Publication; body: string } | null> {
     return this.authorised(actor, eventId, async (client, event) => {
       const publication = (
@@ -341,6 +343,58 @@ export class PublicationService {
         return null;
       }
 
+      if (publication.kind === 'minimum_reached' || publication.kind === 'below_minimum') {
+        const controller = new AbortController();
+        const timer = setTimeout(() => controller.abort(), 15000);
+        let code: string | undefined;
+        let retryAfter: number | null = null;
+
+        try {
+          const chat = await api.getChat(publication.chat_id, controller.signal);
+
+          if (
+            chat.type !== 'private' &&
+            (('username' in chat && chat.username) ||
+              ('active_usernames' in chat && chat.active_usernames?.length))
+          ) {
+            code = 'destination_not_private';
+          }
+        } catch (error) {
+          const failure = classifySendError(error);
+
+          code = failure.code === 'telegram_429' ? failure.code : 'visibility_check_failed';
+          retryAfter = failure.code === 'telegram_429' ? Math.max(1, failure.retryAfter) : null;
+          logger.warn('Private alert visibility check failed; no message was sent', {
+            error,
+            operation: 'alert_visibility',
+            publicationId,
+            eventId,
+            organisationId: actor.organisationId,
+            retryable: retryAfter !== null,
+            retryAfter,
+          });
+        } finally {
+          clearTimeout(timer);
+        }
+
+        if (code) {
+          await client.query(
+            "UPDATE event_publications SET state='failed',error_code=$2,retry_at=CASE WHEN $3::INTEGER IS NULL THEN NULL ELSE CURRENT_TIMESTAMP+$3*INTERVAL '1 second' END,updated_at=CURRENT_TIMESTAMP WHERE id=$1",
+            [publication.id, code, retryAfter],
+          );
+
+          if (retryAfter !== null) {
+            await client.query(
+              `INSERT INTO telegram_chat_limits(chat_id,retry_at) VALUES ($1,CURRENT_TIMESTAMP+$2*INTERVAL '1 second')
+              ON CONFLICT(chat_id) DO UPDATE SET retry_at=GREATEST(telegram_chat_limits.retry_at,EXCLUDED.retry_at)`,
+              [publication.chat_id, retryAfter],
+            );
+          }
+
+          return null;
+        }
+      }
+
       let body = publication.body;
 
       if (publication.include_link) {
@@ -370,7 +424,7 @@ export class PublicationService {
   async publish(
     actor: DraftActor,
     eventId: number,
-    api: Pick<Api, 'sendMessage'> & Partial<PinApi>,
+    api: Pick<Api, 'sendMessage' | 'getChat'> & Partial<PinApi>,
   ): Promise<PublicationStatus> {
     try {
       await this.authorised(actor, eventId, async (client) => {
@@ -393,7 +447,7 @@ export class PublicationService {
   private async deliver(
     actor: DraftActor | { organisationId: number },
     eventId: number,
-    api: Pick<Api, 'sendMessage'> & Partial<PinApi>,
+    api: Pick<Api, 'sendMessage' | 'getChat'> & Partial<PinApi>,
   ): Promise<PublicationStatus> {
     if (hasPinApi(api)) {
       await new PinService(this.pool).recover(api, eventId);
@@ -402,7 +456,7 @@ export class PublicationService {
     const status = await this.readStatus(actor, eventId);
 
     for (const destination of status.destinations) {
-      const claimed = await this.claim(actor, eventId, destination.id);
+      const claimed = await this.claim(actor, eventId, destination.id, api);
 
       if (!claimed) {
         continue;
@@ -499,7 +553,7 @@ export class PublicationService {
   }
 
   // Recovery acts on already committed intents, with current organisation/destination checks.
-  async recover(api: Pick<Api, 'sendMessage'> & Partial<PinApi>): Promise<void> {
+  async recover(api: Pick<Api, 'sendMessage' | 'getChat'> & Partial<PinApi>): Promise<void> {
     const pending = await this.pool.query<{ event_id: number; organisation_id: number }>(`
       SELECT DISTINCT p.event_id,p.organisation_id FROM event_publications p JOIN events e ON e.id=p.event_id
       LEFT JOIN telegram_chat_limits l ON l.chat_id=p.chat_id

@@ -89,6 +89,46 @@ beforeEach(() => {
     .mockResolvedValue({ defaults: {}, venues: [], destinations: [] });
 });
 
+it('refreshes the claimed menu after an invalid preview so correction buttons remain usable', async () => {
+  const form = { kind: 'event' as const, field: null, values: { venue: 'Hall' } };
+
+  jest
+    .mocked(adminSessions.load)
+    .mockResolvedValueOnce({ ...session, form })
+    .mockResolvedValueOnce({ ...session, form, token: 'newtoken12345678', revision: 2 });
+  jest.mocked(eventDrafts.prepare).mockRejectedValueOnce(new DraftInputError('Укажите дату.'));
+  const { ctx, telegram } = privateCallback(`ui:${session.token}:preview`);
+
+  await personalCallback(ctx);
+  expect(JSON.stringify(telegram.mock.calls)).toContain('Укажите дату');
+  expect(JSON.stringify(telegram.mock.calls)).toContain('ui:newtoken12345678:field:date');
+  expect(JSON.stringify(telegram.mock.calls)).toContain('editMessageText');
+});
+
+it.each(['revoked', 'newer-session'])(
+  'does not replace a panel on recovery after %s',
+  async (reason) => {
+    const form = { kind: 'event' as const, field: null, values: { venue: 'Hall' } };
+
+    jest.mocked(adminSessions.load).mockResolvedValueOnce({ ...session, form });
+
+    if (reason === 'newer-session') {
+      jest.mocked(adminSessions.load).mockRejectedValueOnce(new DraftInputError('Меню устарело.'));
+    } else {
+      jest
+        .mocked(adminSessions.load)
+        .mockResolvedValueOnce({ ...session, form, token: 'newtoken12345678' });
+      jest.mocked(organisations.canManage).mockResolvedValue(false);
+    }
+
+    jest.mocked(eventDrafts.prepare).mockRejectedValueOnce(new DraftInputError('Укажите дату.'));
+    const { ctx, telegram } = privateCallback(`ui:${session.token}:preview`);
+
+    await personalCallback(ctx);
+    expect(JSON.stringify(telegram.mock.calls)).not.toContain('editMessageText');
+  },
+);
+
 it('opens an organisation-bound group menu with inline controls and no private navigation', async () => {
   const group = { ...session, chat_id: '-100123', topic_id: 5 };
 

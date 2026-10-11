@@ -120,6 +120,26 @@ an ordinary supergroup reply thread. Ordinary groups and the General topic use t
 configured topic-zero source; an incidental reply-thread ID must not change the source
 or silently discard a valid prompted reply.
 
+### 8.11 — Review fixes and limited administration cleanup
+
+Before AI, recheck actual Telegram visibility before sending private attendance alerts;
+fail closed on public/unknown visibility, preserve pending data and safe explicit retries.
+After a recoverable menu validation error, refresh controls with the claimed current
+token while keeping stale/foreign/replayed callbacks and revoked access rejected.
+Bound roster rendering to Telegram's message limit without changing attendance, payment
+instructions, guest grouping or totals: compact display names only when necessary and
+show a truthful remainder count if a very large roster cannot fit one post. Validate
+description changes against the existing event-text limit.
+
+When an admin destination is rebound, re-authorise the new binding and reset only that
+actor/chat/topic session's old form/prompt/panel/token/list state. Old callbacks and drafts
+must not execute under the new organisation. Separate existing menu context/rendering,
+form handling and action routing into small direct modules, preserving behaviour rather
+than introducing a framework. Remove unused global-admin helpers/exports from v2 while
+retaining legacy database tables/migrations. Add regressions for all four defects and
+verify PostgreSQL 17/18, private/group controls, restart and organisation isolation. Keep
+all completed records and future AI/release steps intact.
+
 ## Architecture and implementation sequence
 
 ### 1. Protect production and establish tests

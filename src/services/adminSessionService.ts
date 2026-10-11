@@ -105,7 +105,19 @@ export class AdminSessionService {
       ).rows[0];
 
       if (chatId < 0 && row.organisation_id !== organisationId) {
-        throw new DraftInputError('Назначение чата изменилось. Меню недоступно.');
+        if (token !== undefined) {
+          throw new DraftInputError('Меню устарело. Откройте /menu.');
+        }
+
+        return (
+          await client.query<AdminSession>(
+            `UPDATE admin_sessions SET organisation_id=$4,form=NULL,form_expires_at=NULL,
+          panel_message_id=NULL,input_message_id=NULL,event_list=NULL,token=$5,
+          revision=revision+1,panel_expires_at=CURRENT_TIMESTAMP+INTERVAL '1 hour'
+          WHERE actor_id=$1 AND chat_id=$2 AND topic_id=$3 RETURNING *`,
+            [actorId, chatId, topicId, organisationId, randomBytes(8).toString('hex')],
+          )
+        ).rows[0];
       }
 
       if (token !== undefined && (row.token !== token || row.panel_expired)) {

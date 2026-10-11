@@ -21,7 +21,10 @@ export class DeliveryWorker {
 
   constructor(
     private readonly pool: Pool,
-    private readonly api: Pick<Api, 'sendMessage' | 'editMessageText' | 'getChatMember'> &
+    private readonly api: Pick<
+      Api,
+      'sendMessage' | 'editMessageText' | 'getChatMember' | 'getChat'
+    > &
       Partial<PinApi>,
   ) {
     this.publications = new PublicationService(pool);

@@ -37,7 +37,8 @@ const organisations = new OrganisationService(pool);
 const drafts = new EventDraftService(pool);
 const service = new PublicationService(pool);
 const sendMessage = jest.fn<ReturnType<Api['sendMessage']>, Parameters<Api['sendMessage']>>();
-const api = { sendMessage };
+const getChat = jest.fn<ReturnType<Api['getChat']>, Parameters<Api['getChat']>>();
+const api = { sendMessage, getChat };
 let actor: DraftActor;
 let messageId: number;
 
@@ -112,6 +113,13 @@ beforeEach(async () => {
   }
 
   messageId = 70;
+  getChat.mockReset().mockResolvedValue({
+    id: -1002,
+    type: 'supergroup',
+    title: 'Admins',
+    accent_color_id: 0,
+    max_reaction_count: 0,
+  });
   sendMessage.mockReset().mockImplementation(async (chatId, body) => ({
     message_id: ++messageId,
     date: 0,
@@ -120,6 +128,64 @@ beforeEach(async () => {
   }));
 });
 afterAll(() => pool.end());
+
+it('blocks private alerts when the saved destination became public and permits explicit retry after privacy is restored', async () => {
+  const { eventId, change } = await alertSetup();
+
+  await change(20, 'register');
+  await change(20, 'add_guest');
+  getChat.mockResolvedValue({
+    id: -1002,
+    type: 'supergroup',
+    title: 'Admins',
+    username: 'now_public',
+    accent_color_id: 0,
+    max_reaction_count: 0,
+  });
+  await service.recover(api);
+  expect(sendMessage).not.toHaveBeenCalled();
+  expect(
+    (await service.status(actor, eventId)).destinations.find((d) => d.kind === 'minimum_reached'),
+  ).toMatchObject({ state: 'failed', error_code: 'destination_not_private' });
+  getChat.mockResolvedValue({
+    id: -1002,
+    type: 'supergroup',
+    title: 'Admins',
+    accent_color_id: 0,
+    max_reaction_count: 0,
+  });
+  await service.publish(actor, eventId, api);
+  expect(sendMessage).toHaveBeenCalledTimes(1);
+});
+
+it('fails closed on unknown destination visibility without creating an uncertain-send outcome', async () => {
+  const { eventId, change } = await alertSetup();
+
+  await change(20, 'register');
+  await change(20, 'add_guest');
+  getChat.mockRejectedValue(new Error('Visibility lookup unavailable'));
+  await service.recover(api);
+  expect(sendMessage).not.toHaveBeenCalled();
+  expect(
+    (await service.status(actor, eventId)).destinations.find((d) => d.kind === 'minimum_reached'),
+  ).toMatchObject({ state: 'failed', error_code: 'visibility_check_failed' });
+});
+
+it('honours visibility-lookup rate limits before retrying a private alert', async () => {
+  const { eventId, change } = await alertSetup();
+
+  await change(20, 'register');
+  await change(20, 'add_guest');
+  getChat.mockRejectedValueOnce(error(429, 60));
+  await service.recover(api);
+  expect(sendMessage).not.toHaveBeenCalled();
+  expect(
+    (await service.status(actor, eventId)).destinations.find((d) => d.kind === 'minimum_reached'),
+  ).toMatchObject({ state: 'failed', error_code: 'telegram_429' });
+  expect(await service.nextRetry()).toBeInstanceOf(Date);
+  await service.recover(api);
+  expect(getChat).toHaveBeenCalledTimes(1);
+});
 
 it('retains the new template, escaped participant names, guest nesting and bold totals during roster refresh', async () => {
   const { eventId, change, message } = await alertSetup();
@@ -151,6 +217,56 @@ it('retains the new template, escaped participant names, guest nesting and bold 
   expect(editMessageText.mock.calls[0][2]).toContain("└─ Player 20's +1");
   expect(editMessageText.mock.calls[0][2]).toContain('<b>Всего участников: 2</b>');
   expect(editMessageText.mock.calls[0][2]).not.toContain('Максимум:');
+});
+
+it('refreshes a full long-name roster successfully without shortening stored names or event instructions', async () => {
+  const description = 'x'.repeat(2500);
+  const { eventId } = await prepare({ registrationText: description, settings: { max: 25 } });
+
+  await service.publish(actor, eventId, api);
+
+  for (let i = 0; i < 25; i++) {
+    await pool.query('INSERT INTO attendees(event_id,name) VALUES ($1,$2)', [
+      eventId,
+      `${String(i).padStart(2, '0')}${'A'.repeat(98)}`,
+    ]);
+  }
+
+  await pool.query('UPDATE events SET roster_dirty=TRUE WHERE id=$1', [eventId]);
+
+  const editMessageText = jest
+    .fn<ReturnType<Api['editMessageText']>, Parameters<Api['editMessageText']>>()
+    .mockResolvedValue(true);
+  const event = (await pool.query('SELECT message_id FROM events WHERE id=$1', [eventId])).rows[0];
+  const db = await pool.connect();
+
+  try {
+    await refreshRoster(
+      db,
+      { editMessageText, getChatMember: jest.fn() },
+      eventId,
+      actor.organisationId,
+      -1001,
+      Number(event.message_id),
+    );
+  } finally {
+    db.release();
+  }
+
+  const body = String(editMessageText.mock.calls[0][2]);
+
+  expect(body.length).toBeLessThanOrEqual(4096);
+  expect(body).toContain(description);
+  expect(body).toContain('Всего участников: 25');
+  expect(
+    (await pool.query('SELECT roster_dirty FROM events WHERE id=$1', [eventId])).rows[0]
+      .roster_dirty,
+  ).toBe(false);
+  expect(
+    (
+      await pool.query('SELECT length(name) AS length FROM attendees WHERE event_id=$1', [eventId])
+    ).rows.every((row) => row.length === 100),
+  ).toBe(true);
 });
 
 it('persists the event and destinations before any send, then publishes registration before one announcement per destination', async () => {
@@ -866,7 +982,7 @@ it('recovers a persisted dirty roster with a new worker and leaves it clean', as
       return true;
     });
   const getChatMember = jest.fn().mockRejectedValue(new Error('Unavailable'));
-  const worker = new DeliveryWorker(pool, { sendMessage, editMessageText, getChatMember });
+  const worker = new DeliveryWorker(pool, { sendMessage, editMessageText, getChatMember, getChat });
 
   worker.wake();
   await completed;

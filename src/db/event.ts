@@ -1,3 +1,4 @@
+import { text } from '../services/eventDraftValues';
 import { wakeDeliveries } from '../services/deliveryWake';
 import type { EventScope } from '../services/organisationService';
 import { logger } from '../utils';
@@ -58,6 +59,7 @@ export const updateEventDescription = async (
   description: string,
   organisationId: number,
 ) => {
+  description = text(description, 'description', 2500);
   const client = await getDbClient();
 
   try {
