@@ -87,6 +87,14 @@ Normal event creation focuses on venue, date and resolved hours. Put price/curre
 
 Research basis: [Telegram inline-keyboard guidance](https://core.telegram.org/bots/features#inline-keyboards) recommends editing during button navigation. Telegram also [supports deleting incoming private messages](https://core.telegram.org/bots/api#deletemessage), subject to limits. Fresh panels after typed input, without deleting the user's input, are our UX choice to keep the current action visible.
 
+### 8.9 — Administration menu clarity and readable feedback
+
+Review existing administration screens together and simplify their hierarchy without replacing the menu/session machinery. Use short action labels: “Опубликовать”, “Сохранить” and “Публикации” (signup posts, announcements, alerts and pin outcomes). Put primary actions first, optional configuration below them and contextual Back/Cancel last. Separate organisation, screen title, event identity and content with blank lines; use capitalised sentences and green/red markers for attendance additions/removals and threshold alerts. Keep actor names, guest grouping, pagination, permissions, durable delivery states and existing posts/templates intact. Show input instructions only for the selected field, including “-” only where clearing is supported.
+
+Provide a persistent “Меню” reply-keyboard shortcut beside the input in private administration chats. It returns to Home without discarding a form; Resume remains available. Reply keyboard text is ordinary input, so intercept the exact shortcut before form parsing, recheck access and do not expose it in groups or to non-admins. Keep inline buttons for contextual actions and confirmations. No schema changes, new menu framework or dependency. Verify readable messages, all history directions, field-specific hints, keyboard/access/form preservation, navigation and publication labels. Complete the remaining 8.4 live gate before AI; steps 9–12 remain unchanged.
+
+Research basis: Telegram supports [custom reply keyboards and inline keyboards](https://core.telegram.org/bots/features#keyboards). The single Home shortcut is our choice to avoid a second competing navigation tree or accidental form input.
+
 ## Architecture and implementation sequence
 
 ### 1. Protect production and establish tests

@@ -762,15 +762,22 @@ return to the event, organisation settings return to Settings, and venue forms r
 to Venues. Back and Menu retain an active form; Home offers **Продолжить форму**.
 Cancel discards it. Organisation switch clears the form and saved list position.
 
-The menu provides Events, Create event, Venues, Settings, Administrators and a guide
-to connect groups/topics. Use buttons to choose saved venues/destinations, change
+Home provides Events, Create event, Venues and Settings. Administrators and the guide
+to connect groups/topics are under Settings. Send `/menu` once to enable the persistent
+**Меню** button beside the private chat input. It returns Home without discarding your
+form; **Продолжить форму** restores it, including after restart. This shortcut is ordinary
+Telegram reply-keyboard text, intercepted before form parsing with current access checks.
+Contextual actions retain inline buttons. Event **Публикации** shows where signup posts,
+announcements and alerts were sent and whether pinning succeeded. Attendance history
+uses green markers for additions and red markers for removals, preserving grouped guests.
+Use buttons to choose saved venues/destinations, change
 notification types/destinations and select known organisation members as admins.
 External admins can be added by numeric Telegram ID. Group connection still uses
 `/destination_bind` in the actual group/topic so Telegram permissions are checked.
 
 Create/edit forms use field buttons and short input prompts. **Back** retains values;
 **Cancel** clears the form. Each private user/chat has one active form, with a fixed
-one-hour expiry; `/menu` resumes it after restart. Switching organisation clears it.
+one-hour expiry; `/menu` opens Home with Resume after restart. Switching organisation clears it.
 The main event form shows venue, date and hours. **Дополнительные настройки** contains
 price/currency/payment, capacity, text overrides, overnight end date and notification/pin
 preferences. Effective shared values are shown without creating overrides. The advanced

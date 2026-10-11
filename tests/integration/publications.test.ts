@@ -487,7 +487,9 @@ it('queues only minimum crossings atomically, including guests and cancellation 
   );
 
   expect(queued.map((d) => d.kind)).toEqual(['minimum_reached', 'below_minimum']);
-  expect(queued[1].body).toContain('Участников: 1; минимум: 2');
+  expect(queued[0].body).toMatch(/^🟢 Минимум участников набран\n\n/);
+  expect(queued[1].body).toMatch(/^🔴 Участников меньше минимума\n\n/);
+  expect(queued[1].body).toContain('Участников: 1 / минимум 2');
   expect(queued[1].body).toContain("Вышел: Player 20's +1");
   await new PublicationService(pool).recover(api);
   await new PublicationService(pool).recover(api);

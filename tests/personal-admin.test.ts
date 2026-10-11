@@ -5,7 +5,7 @@ import {
   personalText,
   personalEventCallback,
 } from '../src/commands/personalAdmin';
-import { applyFormInput } from '../src/commands/adminFormValues';
+import { applyFormInput, formFieldHint } from '../src/commands/adminFormValues';
 import { adminSessions } from '../src/services/adminSessions';
 import type { AdminSession } from '../src/services/adminSessionService';
 import { eventDrafts } from '../src/services/eventDrafts';
@@ -84,6 +84,7 @@ it('shows organisation-labelled buttons and uses current access before showing a
   await personalMenu(ctx);
   expect(JSON.stringify(telegram.mock.calls)).toContain('Club A');
   expect(JSON.stringify(telegram.mock.calls)).toContain('Создать событие');
+  expect(JSON.stringify(telegram.mock.calls)).not.toContain('Подключить чат/тему');
   expect(ctx.adminActor).toEqual({
     organisationId: 1,
     actorId: 123,
@@ -92,6 +93,83 @@ it('shows organisation-labelled buttons and uses current access before showing a
     privateChat: true,
   });
   expect(adminSessions.change).toHaveBeenCalledWith(expect.anything(), {});
+});
+
+it('places organisation administration under Settings with contextual navigation', async () => {
+  const { ctx, telegram } = privateCallback(`ui:${session.token}:settings`);
+
+  await personalCallback(ctx);
+  const output = JSON.stringify(telegram.mock.calls);
+
+  expect(output).toContain('Администраторы');
+  expect(output).toContain('Подключить чат/тему');
+  expect(output).toContain('Параметры событий');
+  expect(output).toContain('← Назад');
+});
+
+it('does not intercept a group message named Menu as private administration', async () => {
+  const { ctx, telegram } = context({
+    update_id: 1,
+    message: {
+      message_id: 10,
+      date: 0,
+      chat: { id: -100123, type: 'supergroup', title: 'Test club' },
+      from: user,
+      text: 'Меню',
+    },
+  });
+  const next = jest.fn();
+
+  await personalText(ctx, next);
+  expect(next).toHaveBeenCalledTimes(1);
+  expect(telegram).not.toHaveBeenCalled();
+});
+
+it('offers a persistent private Menu keyboard and preserves the form when returning Home', async () => {
+  const form = { kind: 'event' as const, field: 'date', values: { venue: 'Hall' } };
+
+  jest.mocked(adminSessions.load).mockResolvedValue({ ...session, form });
+  const { ctx, telegram } = privateContext('/menu');
+
+  await personalMenu(ctx);
+  expect(JSON.stringify(telegram.mock.calls)).toContain('"keyboard":[[{"text":"Меню"}]]');
+  expect(JSON.stringify(telegram.mock.calls)).toContain('Продолжить форму');
+  expect(adminSessions.change).not.toHaveBeenCalledWith(
+    expect.anything(),
+    expect.objectContaining({ form: null }),
+  );
+});
+
+it('handles the bottom Menu button before date input without altering form values', async () => {
+  const form = { kind: 'event' as const, field: 'date', values: { venue: 'Hall' } };
+
+  jest.mocked(adminSessions.load).mockResolvedValue({ ...session, form });
+  const { ctx, telegram } = privateContext('Меню');
+
+  ctx.adminSession = { ...session, form };
+
+  await personalText(ctx, jest.fn());
+  expect(JSON.stringify(telegram.mock.calls)).toContain('Продолжить форму');
+  expect(JSON.stringify(telegram.mock.calls)).not.toContain('Некорректная дата');
+  expect(adminSessions.change).not.toHaveBeenCalledWith(
+    expect.anything(),
+    expect.objectContaining({ form: null }),
+  );
+});
+
+it.each(['date', 'startTime', 'currency', 'price', 'address', 'name'])(
+  'does not show unrelated clearing instructions for %s',
+  (field) => {
+    expect(formFieldHint(field)).not.toContain('«-»');
+    expect(formFieldHint(field)).not.toContain('Паркинг');
+  },
+);
+
+it('explains clearing only for fields which support it', () => {
+  expect(formFieldHint('parking')).toContain('«-»');
+  expect(formFieldHint('contact')).toContain('«-»');
+  expect(formFieldHint('registrationText')).toContain('автоматический');
+  expect(formFieldHint('aliases')).toContain('«-»');
 });
 
 it('clears revoked navigation state rather than showing an old form and offers only authorised orgs', async () => {
@@ -106,6 +184,7 @@ it('clears revoked navigation state rather than showing an old form and offers o
   });
   expect(JSON.stringify(telegram.mock.calls)).toContain('Нет доступных организаций');
   expect(JSON.stringify(telegram.mock.calls)).not.toContain('Создать событие');
+  expect(JSON.stringify(telegram.mock.calls)).not.toContain('is_persistent');
 });
 
 it('rejects stale/unowned panel tokens before creating a form or committing a draft', async () => {
@@ -271,7 +350,7 @@ it('creates a reviewed preview before showing a confirmation button', async () =
     'event',
     { venue: 'High Park', date: '2099-10-04' },
   );
-  expect(JSON.stringify(telegram.mock.calls)).toContain('Подтвердить и опубликовать');
+  expect(JSON.stringify(telegram.mock.calls)).toContain('Опубликовать');
   expect(adminSessions.change).toHaveBeenCalledWith(expect.anything(), {
     form: expect.objectContaining({ draftId: 'draft-uuid' }),
   });
@@ -346,7 +425,12 @@ it('restores a form after restart and supports Back and Cancel without losing co
   const menu = privateContext();
 
   await personalMenu(menu.ctx);
-  expect(JSON.stringify(menu.telegram.mock.calls)).toContain('Введите: 🗓 Дата');
+  expect(JSON.stringify(menu.telegram.mock.calls)).toContain('Продолжить форму');
+  const resume = privateCallback('ui:newtoken12345678:resume');
+
+  await personalCallback(resume.ctx);
+  expect(JSON.stringify(resume.telegram.mock.calls)).toContain('Введите: 🗓 Дата');
+  expect(JSON.stringify(resume.telegram.mock.calls)).not.toContain('«-»');
   const back = privateCallback(`ui:${session.token}:back`);
 
   await personalCallback(back.ctx);
@@ -626,7 +710,10 @@ it('keeps uncommon settings in a persistent advanced screen with organisation in
   const basic = privateContext();
 
   await personalMenu(basic.ctx);
-  expect(JSON.stringify(basic.telegram.mock.calls)).toContain('Дополнительные настройки');
+  const resumed = privateCallback('ui:newtoken12345678:resume');
+
+  await personalCallback(resumed.ctx);
+  expect(JSON.stringify(resumed.telegram.mock.calls)).toContain('Дополнительные настройки');
   expect(JSON.stringify(basic.telegram.mock.calls)).not.toContain('field:payment');
   const advanced = privateCallback(`ui:${session.token}:advanced`);
 

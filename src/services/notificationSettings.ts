@@ -124,7 +124,7 @@ export async function queueAttendanceDeliveries(
     return;
   }
 
-  const body = `${eventLabel(event)}\nID события: ${eventId}\n${kind === 'minimum_reached' ? 'минимум участников набран' : 'участников меньше минимума'}.\nУчастников: ${after}; минимум: ${min}.\n${changes.join('\n')}`;
+  const body = `${kind === 'minimum_reached' ? '🟢 Минимум участников набран' : '🔴 Участников меньше минимума'}\n\n${eventLabel(event, true)}\n\n👥 Участников: ${after} / минимум ${min}\n${changes.join('\n')}\n\nID события: ${eventId}`;
 
   await client.query(
     `INSERT INTO event_publications (organisation_id,event_id,destination_id,destination_name,chat_id,topic_id,kind,body,operation_id)

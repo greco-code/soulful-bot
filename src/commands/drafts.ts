@@ -62,7 +62,7 @@ async function reply(
       keyboard
         .text(
           publish
-            ? 'Подтвердить и опубликовать'
+            ? 'Опубликовать'
             : eventPreview
               ? 'Подтвердить изменения'
               : 'Проверено — сохранить',
@@ -71,7 +71,7 @@ async function reply(
         .row();
     } else if (eventId) {
       keyboard
-        .text('Подробности доставки', `ev:status:${eventId}`)
+        .text('Публикации', `ev:status:${eventId}`)
         .text('Событие', `ev:card:${eventId}`)
         .row();
     }
@@ -98,7 +98,7 @@ async function reply(
   if (ctx.callbackQuery && (options.confirmed || eventId)) {
     const keyboard = eventId
       ? new InlineKeyboard()
-          .text('Подробности доставки', `ev:status:${eventId}`)
+          .text('Публикации', `ev:status:${eventId}`)
           .text('Событие', `ev:card:${eventId}`)
       : undefined;
     const ids = await menuMessage(ctx, value, keyboard);
@@ -119,7 +119,7 @@ async function reply(
         draftId && i === chunks.length - 1
           ? new InlineKeyboard().text(
               publish
-                ? 'Подтвердить и опубликовать'
+                ? 'Опубликовать'
                 : eventPreview
                   ? 'Подтвердить изменения'
                   : 'Проверено — сохранить',
@@ -127,7 +127,7 @@ async function reply(
             )
           : eventId && i === chunks.length - 1
             ? new InlineKeyboard()
-                .text('Подробности доставки', `ev:status:${eventId}`)
+                .text('Публикации', `ev:status:${eventId}`)
                 .text('Событие', `ev:card:${eventId}`)
             : undefined,
     });

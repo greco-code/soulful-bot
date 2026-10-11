@@ -30,8 +30,35 @@ Use one focused commit per completed, verified step. Do not automatically push o
 - Checkpoint 8.6 complete: day-month dates resolve to persisted ISO dates, forms display effective venue hours and schedule validation protects preview/confirmation.
 - Checkpoint 8.7 complete: contextual Back, retained forms/list position, fresh panels below typed replies and retired-card protection; PostgreSQL 17/18 regressions verified and development updated.
 - Checkpoint 8.8 complete: versioned club-style messages, organisation-wide shared defaults, venue hours only and persistent advanced settings; approved development configuration applied without changing existing events/announcements.
+- Checkpoint 8.9 complete: simplified Home/Settings hierarchy, short publication buttons, spaced event/history/alert text, attendance direction markers, field-specific hints and a persistent private Menu shortcut that preserves forms. Development visual acceptance remains manual.
 - Next: finish the remaining 8.4 live checks before starting AI step 9; steps 9–12 and all completed checkpoint records remain intact.
 - Production database location, backups, credentials, and chat mappings have not been verified. Development setup is recorded below.
+
+## Checkpoint 8.9 — Administration menu clarity — complete
+
+Reviewed Home, organisation selection, event lists/cards, history, publication reports,
+guided fields/forms, preview confirmation, notification/pin controls, organisation admins
+and chat connection guidance. Home now focuses on events/venues/settings; administration
+and connection are under Settings with contextual Back. Organisation/screen/event sections
+are spaced, forms show compact text excerpts without modifying stored values, publication
+confirmation gets a full-width “Опубликовать”, and delivery controls are “Публикации”.
+History and new threshold alerts use green/red direction markers and readable headings.
+Clearing/date/time/price/currency hints are specific to the selected field.
+
+The persistent private “Меню” reply keyboard is enabled through /start or /menu for
+authorised admins. Its exact text is intercepted before form parsing, rechecks access,
+opens Home and retains the form for Resume; /menu has the same Home behaviour. Group
+messages are unaffected. Existing callback ownership, stale-panel checks, confirmation,
+history grouping/pagination, send recovery and publication bodies remain intact. Existing
+posts and queued alert bodies are not rewritten. No migration, dependency or AI added.
+
+Verification: 243 unit tests across 21 suites; 108 PostgreSQL integration tests on each
+of versions 17 and 18; lint:fix, lint, types, build and diff checks passed. Regression
+coverage includes all attendance directions, capitalised/spaced threshold notifications,
+field hints, Home/Settings placement, private Menu access and form preservation, group
+pass-through and existing navigation. Restarted only the dedicated development bot after
+verification; Telegram visual acceptance and the remaining 8.4 live gate still require
+manual checks. No production changes, push or deployment. Steps 9–12 remain unchanged.
 
 ## Menu navigation follow-up — complete
 

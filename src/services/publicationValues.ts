@@ -68,14 +68,14 @@ export function publicationReport(
   };
 
   return [
-    `Событие ${status.eventId}.`,
+    `Публикации события ${status.eventId}`,
     status.deleted ? 'Пост регистрации удалён. Повторная публикация отключена.' : '',
     !status.deleted && status.roster === 'failed'
       ? `Список участников не обновлён. После устранения ошибки: /publish_event ${status.eventId}`
       : !status.deleted && status.roster === 'pending'
         ? 'Список участников ожидает обновления.'
         : '',
-    `Доставка: ${status.destinations.filter((d) => d.state === 'sent').length}/${status.destinations.length} отправлено.`,
+    `Сообщения: ${status.destinations.filter((d) => d.state === 'sent').length}/${status.destinations.length} отправлено.`,
     ...status.destinations
       .filter(
         (d) => d.pin_state && (details || d.pin_state === 'failed' || d.pin_state === 'pending'),
@@ -89,9 +89,9 @@ export function publicationReport(
         `${destination.kind === 'registration' ? 'Регистрация' : destination.kind === 'announcement' ? 'Анонс' : 'Уведомление'} — ${destination.destination_name}: ${labels[destination.state]}${destination.retry_at && destination.retry_at.getTime() > Date.now() ? `; повтор после ${destination.retry_at.toLocaleString('ru-RU', { timeZone: 'America/Toronto' })} (Toronto)` : ''}${destination.error_code ? ` [${destination.error_code}]` : ''}`,
     ),
     status.destinations.length
-      ? `Статус: /publication_status ${status.eventId}`
+      ? `Проверить публикации: /publication_status ${status.eventId}`
       : 'Это событие создано до подключения публикации. Создайте новый preview.',
   ]
     .filter(Boolean)
-    .join('\n');
+    .join('\n\n');
 }

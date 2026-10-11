@@ -85,7 +85,7 @@ it('passes trusted actor/org/topic and explicit JSON to the service and shows a 
       text: '<Unsafe> & payment',
       message_thread_id: 5,
       reply_markup: {
-        inline_keyboard: [[{ text: 'Подтвердить и опубликовать', callback_data: 'draft:123' }]],
+        inline_keyboard: [[{ text: 'Опубликовать', callback_data: 'draft:123' }]],
       },
     }),
     undefined,

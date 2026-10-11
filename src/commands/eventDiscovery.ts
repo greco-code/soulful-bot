@@ -43,7 +43,7 @@ async function send(
   const org = user.privateChat
     ? (await organisations.list(user.actorId)).find((row) => row.id === user.organisationId)
     : undefined;
-  const body = org ? `${org.name} · ${text}` : text;
+  const body = org ? `${org.name}\n\n${text}` : text;
 
   const ids = await menuMessage(ctx, body, keyboard);
 
@@ -95,7 +95,7 @@ export async function showEvents(
 
   await send(
     ctx,
-    `${search ? `Поиск: ${search}` : past ? 'Прошедшие события' : 'Предстоящие события'} · страница ${page + 1}\n${rows.length ? 'Выберите событие:' : 'Событий нет.'}`,
+    `${search ? `Поиск: ${search}` : past ? 'Прошедшие события' : 'Предстоящие события'}\nСтраница ${page + 1}\n\n${rows.length ? 'Выберите событие:' : 'Событий нет.'}`,
     keyboard,
     null,
     search,
@@ -106,12 +106,10 @@ export async function showEvent(ctx: BotContext, id: number): Promise<void> {
   const row = await eventDiscovery.event(actor(ctx), id);
 
   const keyboard = new InlineKeyboard()
-    .text('Статус доставки', `ev:status:${id}`)
+    .text('Публикации', `ev:status:${id}`)
     .row()
     .text('История', `ev:history:${id}:0:0`)
     .text('Кто вышел', `ev:history:${id}:1:0`);
-
-  keyboard.row().text('← Назад', 'ev:return');
 
   if (ctx.chat?.type === 'private') {
     keyboard
@@ -122,9 +120,11 @@ export async function showEvent(ctx: BotContext, id: number): Promise<void> {
       .text('Закрепление', `ev:pins:${id}`);
   }
 
+  keyboard.row().text('← Назад', 'ev:return');
+
   await send(
     ctx,
-    `${eventLabel(row)}\nУчастников: ${row.attendance}/${row.max_attendees}\n${row.registration_deleted ? 'Пост регистрации удалён.\n' : ''}ID события: ${row.id}\n\n${row.description}`,
+    `${eventLabel(row, true)}\n\n👥 Участников: ${row.attendance}/${row.max_attendees}\n${row.registration_deleted ? 'Пост регистрации удалён.\n' : ''}ID события: ${row.id}\n\n${row.description}`,
     keyboard,
     id,
   );
@@ -181,7 +181,7 @@ export async function showHistory(
     .text('← Назад', `ev:card:${id}`);
   await send(
     ctx,
-    `${eventLabel(event)}\n${cancellations ? 'Выходы' : 'История'} · страница ${page + 1}\nДанные доступны с момента включения истории.\n\n${historyText(rows.slice(0, 10))}`,
+    `${cancellations ? 'Кто вышел' : 'История записей'}\nСтраница ${page + 1}\n\n${eventLabel(event, true)}\n\n${historyText(rows.slice(0, 10))}\n\nДанные доступны с момента включения истории.`,
     keyboard,
     id,
   );

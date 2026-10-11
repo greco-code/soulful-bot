@@ -2,6 +2,7 @@ import type { EventCard, HistoryOperation } from './eventDiscoveryService';
 
 export function eventLabel(
   event: Pick<EventCard, 'starts_at' | 'ends_at' | 'venue' | 'description'>,
+  multiline = false,
 ): string {
   if (!event.starts_at || !event.ends_at) {
     return `Дата не указана — ${event.description.split('\n')[0].slice(0, 80)}`;
@@ -29,17 +30,19 @@ export function eventLabel(
     ? time(event.ends_at)
     : `${event.ends_at.toLocaleDateString('ru-RU', { timeZone: 'America/Toronto', day: 'numeric', month: 'long' })}, ${time(event.ends_at)}`;
 
-  return `${date} — ${event.venue || 'Площадка не указана'} — ${time(event.starts_at)}–${end}`;
+  return multiline
+    ? `🗓 ${date}\n📍 ${event.venue || 'Площадка не указана'}\n🕐 ${time(event.starts_at)}–${end}`
+    : `${date} — ${event.venue || 'Площадка не указана'} — ${time(event.starts_at)}–${end}`;
 }
 
 export function historyText(rows: HistoryOperation[]): string {
   const labels: Record<string, string> = {
-    register: 'Запись',
-    unregister: 'Отмена записи',
-    add_guest: 'Добавление гостя',
-    remove_guest: 'Удаление гостя',
-    manual_add: 'Добавлено администратором',
-    manual_remove: 'Удалено администратором',
+    register: '🟢 Запись',
+    unregister: '🔴 Отмена записи',
+    add_guest: '🟢 Добавление гостя',
+    remove_guest: '🔴 Удаление гостя',
+    manual_add: '🟢 Добавлено администратором',
+    manual_remove: '🔴 Удалено администратором',
   };
 
   return (
@@ -53,7 +56,7 @@ export function historyText(rows: HistoryOperation[]): string {
           .join(' ');
         const date = row.created_at.toLocaleString('ru-RU', { timeZone: 'America/Toronto' });
 
-        return `${date} · ${labels[row.action] || 'Изменение'}\nИнициатор: ${actor}\n${row.names.map((name) => `  • ${name}`).join('\n')}`;
+        return `${labels[row.action] || 'Изменение'}\n${date}\nИнициатор: ${actor}\n${row.names.map((name) => `  • ${name}`).join('\n')}`;
       })
       .join('\n\n') || 'Записей нет.'
   );

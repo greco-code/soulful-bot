@@ -56,6 +56,7 @@ it('renders historical names and groups guests without internal actor IDs', () =
   ]);
 
   expect(result).toContain('George (@george)');
+  expect(result).toContain('🔴 Отмена записи');
   expect(result.match(/Отмена записи/g)).toHaveLength(1);
   expect(result.match(/George's \+1/g)).toHaveLength(2);
   expect(
@@ -70,6 +71,28 @@ it('renders historical names and groups guests without internal actor IDs', () =
       },
     ]),
   ).toContain('Инициатор: Участник');
+});
+
+it.each([
+  ['register', '🟢 Запись'],
+  ['add_guest', '🟢 Добавление гостя'],
+  ['manual_add', '🟢 Добавлено администратором'],
+  ['remove_guest', '🔴 Удаление гостя'],
+  ['manual_remove', '🔴 Удалено администратором'],
+  ['unknown', 'Изменение'],
+])('uses the correct attendance direction for %s', (action, label) => {
+  expect(
+    historyText([
+      {
+        id: '1',
+        action,
+        actor_name: 'George',
+        actor_username: null,
+        created_at: new Date('2026-10-11T16:00Z'),
+        names: ['Player'],
+      },
+    ]),
+  ).toContain(label);
 });
 
 it('rejects public destinations before loading history or Telegram metadata', async () => {

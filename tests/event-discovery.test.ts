@@ -102,7 +102,7 @@ it('returns from an event to its persisted search, past view and page after rest
   const rendered = JSON.stringify(telegram.mock.calls);
 
   expect(rendered).toContain('Предыдущая');
-  expect(rendered).toContain('страница 3');
+  expect(rendered).toContain('Страница 3');
 });
 
 it('keeps event list context while navigating to the card and status', async () => {
@@ -147,6 +147,8 @@ it('shows a plain-text event card with useful ID fallback, history and status bu
   expect(value).toContain('High Park');
   expect(value).toContain('4/12');
   expect(value).toContain('ev:history:7:1:0');
+  expect(value).toContain('Публикации');
+  expect(value).not.toContain('Статус доставки');
   expect(value).not.toContain('parse_mode');
 });
 
