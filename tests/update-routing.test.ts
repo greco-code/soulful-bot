@@ -56,7 +56,7 @@ it.each([true, false])(
     }));
     jest
       .mocked(eventDrafts.configuration)
-      .mockResolvedValue({ defaults: {}, venues: [], destinations: [] });
+      .mockResolvedValue({ revision: 0, defaults: {}, venues: [], destinations: [] });
 
     await instance.handleUpdate({
       update_id: 30,

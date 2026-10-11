@@ -86,7 +86,7 @@ beforeEach(() => {
   jest.mocked(adminSessions.people).mockResolvedValue([]);
   jest
     .mocked(eventDrafts.configuration)
-    .mockResolvedValue({ defaults: {}, venues: [], destinations: [] });
+    .mockResolvedValue({ revision: 0, defaults: {}, venues: [], destinations: [] });
 });
 
 it('refreshes the claimed menu after an invalid preview so correction buttons remain usable', async () => {
@@ -464,6 +464,7 @@ it('never consumes group chatter or commands as form values', async () => {
 
 it('displays effective venue hours after selection and retains explicit event hours', async () => {
   jest.mocked(eventDrafts.configuration).mockResolvedValue({
+    revision: 0,
     defaults: { startTime: '17:00', endTime: '22:00' },
     venues: [
       {
@@ -495,6 +496,7 @@ it('normalises dates before persisting and leaves rejected past input out of the
 
   try {
     jest.mocked(eventDrafts.configuration).mockResolvedValue({
+      revision: 0,
       defaults: { startTime: '17:00', endTime: '22:00' },
       venues: [],
       destinations: [],
@@ -919,6 +921,7 @@ it('places event controls after the durable completion receipt rather than editi
 
 it('keeps uncommon settings in a persistent advanced screen with organisation inheritance', async () => {
   jest.mocked(eventDrafts.configuration).mockResolvedValue({
+    revision: 0,
     defaults: { price: 20, currency: 'CAD', payment: 'Synthetic payment', min: 12, max: 25 },
     venues: [],
     destinations: [],

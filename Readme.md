@@ -880,7 +880,7 @@ and [grammY menu guidance](https://grammy.dev/plugins/menu), using the existing 
 implementation. Formatting stays deterministic; AI can propose reviewed wording later.
 
 
-### AI event requests (checkpoint 9.1)
+### AI administration (checkpoints 9.1–9.2)
 
 Save `GEMINI_API_KEY` in the ignored `.env.dev` and restart the development bot.
 `GEMINI_MODEL` defaults to pinned `gemini-3.8-flash`. Older `gemini-2.5-flash` and
@@ -899,8 +899,22 @@ message with `да` to publish or `нет` to cancel. Buttons remain an alternat
 For edits, reply to an event card with a request such as `Перенеси начало на 19:00`,
 or identify the event by saved venue/date. Every edit needs its own reviewed confirmation.
 
-Only event venue/date/hours are supported by AI in this checkpoint. Other settings,
-history and attendance remain available through commands/menus until later checkpoints.
+AI also supports saved venues and organisation-wide fees/currency/payment/limits/hours,
+signup/announcement templates and announcement-link preference. For example:
+
+- `Измени стоимость для организации на 25 CAD`.
+- `Для 90 Stadium Road установи время с 18:00 до 23:00`.
+- `Добавь площадку New Hall по адресу 2 Test Road, время 18:00–23:00`.
+- `Покажи настройки` or `Покажи площадки`.
+
+Changes always require a reviewed preview and `да`/`нет` reply or confirmation button.
+Reply to clarification questions rather than starting unrelated messages. Provide exact
+new address/parking/contact/payment/template text; AI cannot invent or rewrite those
+values. Clearing parking/contact or the signup introduction must be explicit. Venue
+hours can inherit organisation defaults; fees/payment/limits stay shared. Existing
+events and announcements retain their saved values. Venue rename/delete are unavailable.
+Notifications/pins/publication queries, history and attendance remain available through
+commands/menus until later AI checkpoints.
 The original request and limited venue/date choices go to Gemini; keep secrets out of
 requests. Saved payment/contact text, participant lists and database IDs are excluded
 from provider context. Google Free-tier data handling is described in its

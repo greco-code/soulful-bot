@@ -129,11 +129,12 @@ export class EventDraftService {
   }
 
   async configuration(actor: DraftActor): Promise<{
+    revision: number;
     defaults: Partial<Settings>;
     venues: (Venue & { id: number })[];
     destinations: Destination[];
   }> {
-    return this.authorised(actor, async (client, _revision, defaults) => {
+    return this.authorised(actor, async (client, revision, defaults) => {
       const venues = (
         await client.query<Venue & { id: number }>(
           'SELECT id,name,aliases,address,parking,contact,defaults FROM venues WHERE organisation_id=$1 ORDER BY name',
@@ -149,6 +150,7 @@ export class EventDraftService {
       ).rows;
 
       return {
+        revision,
         defaults,
         venues: venues.map((venue) => ({ ...venue, defaults: venueHours(venue.defaults) })),
         destinations,
@@ -209,8 +211,13 @@ export class EventDraftService {
     actor: DraftActor,
     kind: 'defaults' | 'venue' | 'event' | 'edit',
     input: unknown,
+    expectedSettingsRevision?: number,
   ): Promise<Preview> {
     return this.authorised(actor, async (client, revision, defaults) => {
+      if (expectedSettingsRevision !== undefined && expectedSettingsRevision !== revision) {
+        throw unavailable();
+      }
+
       let payload: DraftPayload;
       let preview: string;
       let targetEventId: number | null = null;

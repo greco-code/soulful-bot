@@ -34,7 +34,8 @@ Use one focused commit per completed, verified step. Do not automatically push o
 - Checkpoint 8.10 complete: shared administration menus in configured groups/topics, actor/chat/topic session isolation, selective reply-only prompts, fixed group organisation and preserved private history boundaries; interactive development acceptance remains manual.
 - Checkpoint 8.11 complete: live visibility checks for private alerts, recoverable menu-error controls, bounded roster presentation, safe rebound-session reset and direct menu-module separation; unused global-admin helpers removed from v2.
 - Checkpoint 9.1 complete: optional Gemini integration, strict event intents, authorised creation/editing and persisted reply-bound text confirmation. The initial model returned HTTP 404; the model-access follow-up below resolves it. Interactive Telegram AI acceptance remains manual.
-- Next: checkpoint 9.2 (venues/shared settings). George authorised development AI while interactive checks continue; they remain required before production. All earlier checkpoint records remain intact.
+- Checkpoint 9.2 complete: AI venue creation/edits, shared fees/payment/limits/hours/templates and local settings queries use reviewed source-bound drafts. PostgreSQL 17/18 regressions and synthetic provider checks passed.
+- Next: checkpoint 9.3 (notifications, pins, publication and discovery). Interactive Telegram checks remain required before production. All earlier checkpoint records remain intact.
 - Production database location, backups, credentials, and chat mappings have not been verified. Development setup is recorded below.
 
 ## Checkpoint 8.11 — Review fixes and limited cleanup — complete
@@ -339,8 +340,34 @@ George authorised development AI to start while the remaining interactive checks
 the live gate remains required before production release. Work through the canonical scope
 one checkpoint at a time: 9.1 provider/event drafts/text confirmation; 9.2 venues/settings;
 9.3 notifications/pins/publication/discovery; 9.4 admins/destinations/organisations;
-9.5 participant/manual attendance. Checkpoint 9.1 is complete locally; 9.2–9.5 remain pending. Step 10
+9.5 participant/manual attendance. Checkpoints 9.1–9.2 are implemented; 9.3–9.5 remain pending. Step 10
 retains history/questions and final AI acceptance; steps 11–12 are unchanged.
+
+#### 9.2 — AI venues and shared settings — complete
+
+Expanded the strict Gemini schema with venue saves, shared-setting patches and local
+venue/settings queries. Admins can create a named/addressed venue, edit its instructions,
+contact, aliases and hours, or restore organisation-hour inheritance. They can update
+organisation-wide fees/currency/payment/minimum/maximum/default hours and signup/announcement
+templates/link preferences. Every mutation uses the existing full preview and actor/chat/topic
+bound text or button confirmation. Missing details prompt for clarification; ordinary menu
+forms remain protected. Venue renaming/deletion are not introduced by this checkpoint.
+
+Financial/address/instruction/template changes must use exact admin-supplied text. Saved
+payment/contact/address/parking data stay local, and untouched fields are preserved. Settings
+patches merge inside the existing transaction; venue merges bind to the loaded settings
+revision to reject concurrent changes. Existing confirmations recheck organisation/source,
+roles, expiry and revision. No new tables, migrations, dependencies or generic action framework.
+New shared settings/venues do not rewrite already published events or announcements.
+
+Verified: 298 unit tests across 25 suites; 121 PostgreSQL tests on each of versions 17 and
+18; lint:fix, lint, type checks, build, unused-symbol and diff checks. Tests cover exact copy,
+missing-address clarification/resumption, unsafe nested/mixed actions, hour inheritance,
+saved instructions/payment preservation, no unreviewed execution, text yes/no with AI
+disabled, cross-organisation confirmation, replay, restart and concurrent settings edits.
+Two live synthetic Gemini requests returned validated settings/venue proposals. They did
+not save configuration or publish Telegram messages. Dedicated development bot restarted;
+interactive Telegram AI acceptance remains manual. No production changes, push or deployment.
 
 #### 9.1 — Gemini event drafts and conversational confirmation — complete locally
 

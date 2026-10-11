@@ -60,6 +60,7 @@ beforeEach(() => {
   jest.mocked(eventDiscovery.list).mockResolvedValue([]);
   jest.mocked(eventDiscovery.lookup).mockResolvedValue(null);
   jest.mocked(eventDrafts.configuration).mockResolvedValue({
+    revision: 3,
     defaults: { payment: 'SENSITIVE PAYMENT' },
     venues: [
       {
@@ -81,6 +82,124 @@ beforeEach(() => {
     token: 'new-token',
     form: patch.form === undefined ? old.form : patch.form,
   }));
+});
+
+it('prepares only the requested shared settings patch and does not execute it', async () => {
+  jest.mocked(interpretEvent).mockResolvedValue({
+    ...intent,
+    action: 'update_defaults',
+    venueRef: null,
+    date: null,
+    settingsPatch: { price: 25, payment: 'new@example.test' },
+  });
+  const { ctx } = privateContext('Set the price to 25 and payment to new@example.test');
+
+  await aiEvents(config)(ctx, jest.fn());
+  expect(eventDrafts.prepare).toHaveBeenCalledWith(expect.anything(), 'defaults', {
+    price: 25,
+    payment: 'new@example.test',
+  });
+  expect(confirm).not.toHaveBeenCalled();
+  expect(ctx.adminSession?.form?.kind).toBe('defaults');
+});
+
+it('edits venue hours while retaining local instructions and checking the settings revision', async () => {
+  jest.mocked(interpretEvent).mockResolvedValue({
+    ...intent,
+    action: 'save_venue',
+    date: null,
+    venuePatch: { startTime: '18:00', endTime: '23:00' },
+  });
+  const { ctx } = privateContext('Set Hall hours to 6–11 pm');
+
+  await aiEvents(config)(ctx, jest.fn());
+  expect(eventDrafts.prepare).toHaveBeenCalledWith(
+    expect.anything(),
+    'venue',
+    expect.objectContaining({
+      name: 'Hall',
+      address: 'SENSITIVE ADDRESS',
+      parking: 'SENSITIVE CONTACT',
+      defaults: { startTime: '18:00', endTime: '23:00' },
+    }),
+    3,
+  );
+  expect(JSON.stringify(jest.mocked(interpretEvent).mock.calls)).not.toContain('SENSITIVE');
+});
+
+it('clarifies a missing new venue address and never invents one', async () => {
+  jest.mocked(interpretEvent).mockResolvedValue({
+    ...intent,
+    action: 'save_venue',
+    venueRef: null,
+    date: null,
+    venuePatch: { name: 'New Hall' },
+  });
+  const { ctx, telegram } = privateContext('Add a venue named New Hall');
+
+  await aiEvents(config)(ctx, jest.fn());
+  expect(eventDrafts.prepare).not.toHaveBeenCalled();
+  expect(JSON.stringify(telegram.mock.calls)).toContain('адрес');
+  expect(ctx.adminSession?.form?.kind).toBe('venue');
+});
+
+it('continues venue clarification from the original request and prepares a reviewed draft', async () => {
+  jest.mocked(interpretEvent).mockResolvedValue({
+    ...intent,
+    action: 'save_venue',
+    venueRef: null,
+    date: null,
+    venuePatch: { name: 'New Hall', address: '2 New Road' },
+  });
+  const { ctx } = privateContext('2 New Road');
+
+  ctx.adminSession!.form = {
+    kind: 'venue',
+    field: null,
+    values: {},
+    ai: { request: 'Add New Hall', messageId: 90 },
+  };
+  ctx.message!.reply_to_message = { ...message, message_id: 90, from: botInfo };
+  await aiEvents(config)(ctx, jest.fn());
+  expect(interpretEvent).toHaveBeenCalledWith(
+    config,
+    'Add New Hall\nУточнение: 2 New Road',
+    expect.anything(),
+  );
+  expect(eventDrafts.prepare).toHaveBeenCalledWith(
+    expect.anything(),
+    'venue',
+    expect.objectContaining({ name: 'New Hall', address: '2 New Road' }),
+    3,
+  );
+  expect(ctx.adminSession?.form?.draftId).toBe('draft');
+});
+
+it('shows authorised configuration locally without passing saved payment text to the provider', async () => {
+  jest
+    .mocked(interpretEvent)
+    .mockResolvedValue({ ...intent, action: 'show_defaults', venueRef: null, date: null });
+  jest.mocked(eventDrafts.settings).mockResolvedValue('Saved settings');
+  const { ctx, telegram } = privateContext('Show settings');
+
+  await aiEvents(config)(ctx, jest.fn());
+  expect(eventDrafts.settings).toHaveBeenCalled();
+  expect(JSON.stringify(telegram.mock.calls)).toContain('Saved settings');
+  expect(eventDrafts.prepare).not.toHaveBeenCalled();
+});
+
+it('rejects model-invented payment or template text and mixed action fields', async () => {
+  const { ctx } = privateContext('Set price to 25');
+
+  jest.mocked(interpretEvent).mockResolvedValue({
+    ...intent,
+    action: 'update_defaults',
+    venueRef: null,
+    date: null,
+    settingsPatch: { payment: 'invented@example.test' },
+  });
+  await aiEvents(config)(ctx, jest.fn());
+  expect(eventDrafts.prepare).not.toHaveBeenCalled();
 });
 
 it('prepares an authorised event without publishing and sends only minimal provider context', async () => {
@@ -182,13 +301,20 @@ it('supports optional AI without changing non-AI routing', async () => {
   expect(interpretEvent).not.toHaveBeenCalled();
 });
 
-it.each(['да', 'нет'])(
-  'claims the current actor-bound review before processing %s without AI',
-  async (answer) => {
+it.each([
+  ['да', 'event'],
+  ['нет', 'event'],
+  ['да', 'defaults'],
+  ['нет', 'defaults'],
+  ['да', 'venue'],
+  ['нет', 'venue'],
+] as const)(
+  'claims the current actor-bound review before processing %s for %s without AI',
+  async (answer, kind) => {
     const { ctx } = privateContext(answer);
 
     ctx.adminSession!.form = {
-      kind: 'event',
+      kind,
       field: null,
       values: {},
       draftId: 'draft',

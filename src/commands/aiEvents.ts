@@ -4,6 +4,10 @@ import type { AppConfig } from '../config/config';
 import { interpretEvent } from '../ai/gemini';
 import { AiError } from '../ai/eventIntent';
 import type { EventChoices } from '../ai/eventIntent';
+import { configurationChange } from '../ai/configuration';
+import type { AdminSession, AdminForm } from '../services/adminSessionService';
+import type { Preview } from '../services/eventDraftService';
+import { venueSummary } from '../services/eventPresentation';
 import { adminSessions } from '../services/adminSessions';
 import { organisations } from '../services/organisations';
 import { eventDiscovery } from '../services/eventDiscovery';
@@ -17,6 +21,72 @@ import { logger } from '../utils/logger';
 
 const yes = /^(да|yes|confirm|подтверждаю|опубликовать|сохранить)[.!]?$/i;
 const no = /^(нет|no|cancel|отмена)[.!]?$/i;
+
+async function ask(
+  ctx: BotContext,
+  session: AdminSession,
+  kind: AdminForm['kind'],
+  request: string,
+  question: string,
+): Promise<void> {
+  const current = await adminSessions.change(session, {
+    newForm: !session.form,
+    form: { kind, field: null, values: {}, ai: { request } },
+  });
+
+  useSession(ctx, current);
+
+  const ids = await menuMessage(
+    ctx,
+    `${question}\n\nОтветьте на это сообщение.`,
+    new InlineKeyboard().text('Отмена', button(current, 'cancel')),
+  );
+
+  await adminSessions.rememberAiMessage(current, ids[ids.length - 1]);
+}
+
+async function review(
+  ctx: BotContext,
+  session: AdminSession,
+  kind: 'event' | 'edit' | 'venue' | 'defaults',
+  values: Record<string, unknown>,
+  preview: Preview,
+  request: string,
+): Promise<void> {
+  const current = await adminSessions.change(session, {
+    newForm: !session.form,
+    form: {
+      kind,
+      field: null,
+      values,
+      draftId: preview.id,
+      returnTo:
+        kind === 'edit'
+          ? 'event'
+          : kind === 'venue'
+            ? 'venues'
+            : kind === 'defaults'
+              ? 'settings'
+              : 'home',
+      ai: { request },
+    },
+  });
+
+  useSession(ctx, current);
+
+  const ids = await menuMessage(
+    ctx,
+    `${preview.text}\n\nОтветьте на этот предпросмотр «да», чтобы ${kind === 'event' ? 'опубликовать' : 'сохранить изменения'}, или «нет», чтобы отменить.`,
+    new InlineKeyboard()
+      .text(kind === 'event' ? 'Опубликовать' : 'Сохранить', button(current, 'confirm'))
+      .row()
+      .text('Изменить', button(current, 'back'))
+      .text('Отмена', button(current, 'cancel')),
+  );
+
+  await adminSessions.rememberAiMessage(current, ids[ids.length - 1]);
+  await eventDiscovery.saveCard(actor(current), ids[ids.length - 1], null, preview.id);
+}
 
 export function aiEvents(config: AppConfig['ai']) {
   return async (ctx: BotContext, next: () => Promise<void>): Promise<void> => {
@@ -71,9 +141,7 @@ export function aiEvents(config: AppConfig['ai']) {
         }
 
         if (yes.test(input) && !session.form?.draftId) {
-          throw new DraftInputError(
-            'Сначала уточните данные события. Публикация требует предпросмотра.',
-          );
+          throw new DraftInputError('Сначала уточните данные. Изменения требуют предпросмотра.');
         }
 
         const claimed = await adminSessions.change(session, {});
@@ -150,11 +218,65 @@ export function aiEvents(config: AppConfig['ai']) {
 
       if (intent.action === 'unsupported') {
         await ctx.reply(
-          'Пока ИИ умеет создавать события и менять площадку, дату и время. Остальные функции доступны через /menu.',
+          'ИИ умеет создавать и менять события, сохранять площадки и общие настройки. Остальные функции доступны через /menu.',
           { message_thread_id: user.topicId || undefined },
         );
 
         return;
+      }
+
+      if (intent.action === 'show_venues' || intent.action === 'show_defaults') {
+        if (
+          intent.settingsPatch ||
+          intent.venuePatch ||
+          intent.venueRef ||
+          intent.eventRef ||
+          intent.date ||
+          intent.endDate ||
+          intent.startTime ||
+          intent.endTime
+        ) {
+          throw new AiError('ai_invalid_response');
+        }
+
+        const body =
+          intent.action === 'show_defaults'
+            ? await eventDrafts.settings(owner)
+            : `Площадки:\n\n${configuration.venues.map(venueSummary).join('\n\n') || 'Площадок нет.'}`;
+        const current = await adminSessions.change(session, {});
+
+        useSession(ctx, current);
+        await menuMessage(ctx, body, new InlineKeyboard().text('Меню', button(current, 'home')));
+
+        return;
+      }
+
+      if (intent.action === 'save_venue' || intent.action === 'update_defaults') {
+        const proposal = configurationChange(intent, configuration, request);
+
+        if (proposal.question) {
+          await ask(ctx, session, proposal.kind, request, proposal.question);
+
+          return;
+        }
+
+        const preview =
+          proposal.kind === 'venue'
+            ? await eventDrafts.prepare(
+                owner,
+                proposal.kind,
+                proposal.values,
+                configuration.revision,
+              )
+            : await eventDrafts.prepare(owner, proposal.kind, proposal.values);
+
+        await review(ctx, session, proposal.kind, proposal.values, preview, request);
+
+        return;
+      }
+
+      if (intent.action !== 'clarify' && (intent.settingsPatch || intent.venuePatch)) {
+        throw new AiError('ai_invalid_response');
       }
 
       const venue = intent.venueRef ? venues[Number(intent.venueRef.slice(1)) - 1] : undefined;
@@ -191,20 +313,19 @@ export function aiEvents(config: AppConfig['ai']) {
                 ? 'Какое событие изменить? Укажите его дату и площадку или ответьте на его карточку.'
                 : 'Что изменить: площадку, дату или время?';
 
-        const current = await adminSessions.change(session, {
-          newForm: !session.form,
-          form: { kind, field: null, values: {}, ai: { request } },
-        });
-
-        useSession(ctx, current);
-
-        const ids = await menuMessage(
+        await ask(
           ctx,
-          `${question}\n\nОтветьте на это сообщение.`,
-          new InlineKeyboard().text('Отмена', button(current, 'cancel')),
+          session,
+          intent.venuePatch
+            ? 'venue'
+            : intent.settingsPatch
+              ? 'defaults'
+              : (session.form?.kind ?? kind),
+          request,
+          intent.venuePatch || intent.settingsPatch
+            ? 'Уточните площадку или общую настройку и точное новое значение.'
+            : question,
         );
-
-        await adminSessions.rememberAiMessage(current, ids[ids.length - 1]);
 
         return;
       }
@@ -243,32 +364,7 @@ export function aiEvents(config: AppConfig['ai']) {
       const draftValues = { ...values, ...changes };
       const preview = await eventDrafts.prepare(owner, kind, draftValues);
 
-      const current = await adminSessions.change(session, {
-        newForm: !session.form,
-        form: {
-          kind,
-          field: null,
-          values: draftValues,
-          draftId: preview.id,
-          returnTo: kind === 'edit' ? 'event' : 'home',
-          ai: { request },
-        },
-      });
-
-      useSession(ctx, current);
-
-      const ids = await menuMessage(
-        ctx,
-        `${preview.text}\n\nОтветьте на этот предпросмотр «да», чтобы ${kind === 'edit' ? 'сохранить изменения' : 'опубликовать'}, или «нет», чтобы отменить.`,
-        new InlineKeyboard()
-          .text(kind === 'event' ? 'Опубликовать' : 'Сохранить', button(current, 'confirm'))
-          .row()
-          .text('Изменить', button(current, 'back'))
-          .text('Отмена', button(current, 'cancel')),
-      );
-
-      await adminSessions.rememberAiMessage(current, ids[ids.length - 1]);
-      await eventDiscovery.saveCard(owner, ids[ids.length - 1], null, preview.id);
+      await review(ctx, session, kind, draftValues, preview, request);
     } catch (error) {
       logger.warn('AI event request rejected or failed', {
         error,

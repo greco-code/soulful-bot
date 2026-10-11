@@ -76,6 +76,67 @@ beforeEach(async () => {
 });
 afterAll(() => pool.end());
 
+it('confirms actor-bound shared settings after restart without changing published event snapshots', async () => {
+  const before = (
+    await pool.query('SELECT snapshot,description FROM events WHERE id=$1', [eventId])
+  ).rows[0];
+
+  const preview = await drafts.prepare(actor, 'defaults', {
+    price: 25,
+    payment: 'Updated synthetic payment',
+  });
+  let session = await sessions.load(10, 10);
+
+  session = await sessions.change(session, { organisationId: actor.organisationId });
+  session = await sessions.change(session, {
+    newForm: true,
+    form: {
+      kind: 'defaults',
+      field: null,
+      values: { price: 25 },
+      draftId: preview.id,
+      ai: { request: 'Set price 25' },
+    },
+  });
+  await sessions.rememberAiMessage(session, 90);
+  const restored = await new AdminSessionService(pool).load(10, 10);
+
+  expect(restored.form?.ai?.messageId).toBe(90);
+  await expect(drafts.confirm({ ...actor, organisationId: other }, preview.id)).rejects.toThrow();
+  const claimed = await sessions.change(restored, {});
+
+  expect(claimed.form?.ai?.messageId).toBeUndefined();
+  expect(await drafts.confirm(actor, claimed.form!.draftId!)).toEqual({ eventId: null });
+  expect((await drafts.configuration(actor)).defaults).toMatchObject({
+    price: 25,
+    payment: 'Updated synthetic payment',
+    currency: 'CAD',
+    max: 20,
+  });
+  expect(
+    (await pool.query('SELECT snapshot,description FROM events WHERE id=$1', [eventId])).rows[0],
+  ).toEqual(before);
+  await expect(drafts.confirm(actor, preview.id)).rejects.toThrow();
+});
+
+it('rejects stale venue context before draft creation and stale settings reviews before confirmation', async () => {
+  const config = await drafts.configuration(actor);
+
+  await drafts.confirm(actor, (await drafts.prepare(actor, 'defaults', { price: 25 })).id);
+  await expect(
+    drafts.prepare(actor, 'venue', { ...venue, defaults: { startTime: '18:00' } }, config.revision),
+  ).rejects.toThrow('устарел');
+  const preview = await drafts.prepare(actor, 'defaults', { payment: 'New payment' });
+
+  await drafts.confirm(actor, (await drafts.prepare(actor, 'defaults', { price: 30 })).id);
+  await expect(drafts.confirm(actor, preview.id)).rejects.toThrow('устарел');
+  expect((await drafts.configuration(actor)).defaults).toMatchObject({
+    price: 30,
+    payment: 'Synthetic payment',
+  });
+  expect((await drafts.configuration(actor)).venues[0].defaults).toEqual({});
+});
+
 it('restores AI reviews after restart, invalidates old replies on navigation and prevents delayed prompt takeover', async () => {
   let session = await sessions.load(10, 10);
 
