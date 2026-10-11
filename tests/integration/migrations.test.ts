@@ -154,7 +154,7 @@ it('scopes events by organisation, chat, topic, and source message even when mes
   expect((await getEventById(rows[0].id, a, 77))?.rows[0].description).toBe('Updated A');
   const bound = (await service.destinations(10, first))[0];
 
-  await expect(service.unbind(10, first, bound.id)).rejects.toMatchObject({ code: '23503' });
+  await expect(service.unbind(10, first, bound.id)).rejects.toThrow('используется');
   await expect(
     pool.query(
       `INSERT INTO events (description, max_attendees, organisation_id, chat_id, topic_id)

@@ -62,13 +62,15 @@ export function errorDetails(error: unknown): Record<string, string | number> {
   }
 
   if (error instanceof DraftInputError) {
-    const reason = error.message.includes('Площадка не найдена')
-      ? 'Venue missing or ambiguous'
-      : error.message.includes('Черновик недоступен')
-        ? 'Draft expired, stale or unavailable'
-        : error.message.includes('прав') || error.message.includes('Нужны права')
-          ? 'Admin authorisation or destination required'
-          : 'Invalid, missing or unsupported event/configuration input';
+    const reason = error.message.startsWith('Назначение используется')
+      ? 'Destination is referenced by retained events or publications'
+      : error.message.includes('Площадка не найдена')
+        ? 'Venue missing or ambiguous'
+        : error.message.includes('Черновик недоступен')
+          ? 'Draft expired, stale or unavailable'
+          : error.message.includes('прав') || error.message.includes('Нужны права')
+            ? 'Admin authorisation or destination required'
+            : 'Invalid, missing or unsupported event/configuration input';
 
     return { errorCode: 'invalid_input', reason };
   }

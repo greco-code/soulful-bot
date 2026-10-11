@@ -6,6 +6,7 @@ import { AiError } from '../ai/eventIntent';
 import type { EventChoices } from '../ai/eventIntent';
 import { configurationChange } from '../ai/configuration';
 import { handleAiDelivery } from './aiDelivery';
+import { handleAiSetup, type SetupPerson } from './aiSetup';
 import type { AdminSession, AdminForm } from '../services/adminSessionService';
 import type { Preview } from '../services/eventDraftService';
 import { venueSummary } from '../services/eventPresentation';
@@ -92,7 +93,7 @@ async function review(
 export function aiEvents(config: AppConfig['ai']) {
   return async (ctx: BotContext, next: () => Promise<void>): Promise<void> => {
     const input = ctx.message?.text?.trim();
-    const session = ctx.adminSession;
+    let session = ctx.adminSession;
     const reply = ctx.message?.reply_to_message;
 
     const addressed =
@@ -115,24 +116,48 @@ export function aiEvents(config: AppConfig['ai']) {
     try {
       const user = source(ctx);
 
-      if (!session || session.organisation_id === null) {
-        throw new DraftInputError('Сначала выберите организацию через /menu.');
+      if (!session) {
+        throw new DraftInputError(
+          'Сначала откройте личный чат или настроенный чат администраторов.',
+        );
       }
 
       if (
         session.actor_id !== String(user.actorId) ||
         session.chat_id !== String(user.chatId) ||
         (session.topic_id ?? 0) !== user.topicId ||
-        (ctx.destination && ctx.destination.organisation_id !== session.organisation_id) ||
-        !(await organisations.canManage(user.actorId, session.organisation_id))
+        (ctx.destination && ctx.destination.organisation_id !== session.organisation_id)
+      ) {
+        throw new DraftInputError('Нет доступа: нужны права администратора организации.');
+      }
+
+      const permitted = ctx.chat?.type === 'private' ? await organisations.list(user.actorId) : [];
+
+      const appAdmin =
+        ctx.chat?.type === 'private' && (await organisations.isAppAdmin(user.actorId));
+
+      const scoped =
+        session.organisation_id !== null &&
+        (await organisations.canManage(user.actorId, session.organisation_id));
+
+      const selectedOrganisationId = session.organisation_id;
+
+      const allowedOrganisations = permitted.filter(
+        (org) => scoped || org.id !== selectedOrganisationId,
+      );
+
+      if (
+        !scoped &&
+        (ctx.chat?.type !== 'private' || (!allowedOrganisations.length && !appAdmin))
       ) {
         throw new DraftInputError('Нет доступа: нужны права администратора организации.');
       }
 
       useSession(ctx, session);
-      const owner = actor(session);
+      const owner = scoped ? actor(session) : undefined;
 
       const responding = Boolean(
+        (scoped || session.organisation_id === null) &&
         session.form?.ai &&
         reply?.from?.id === ctx.me.id &&
         reply.message_id === session.form.ai.messageId,
@@ -143,8 +168,18 @@ export function aiEvents(config: AppConfig['ai']) {
           throw new DraftInputError('Ответьте на текущий предпросмотр или вопрос бота.');
         }
 
-        if (yes.test(input) && !session.form?.draftId && !session.form?.deliveryReview) {
+        if (
+          yes.test(input) &&
+          !session.form?.draftId &&
+          !session.form?.deliveryReview &&
+          !session.form?.setupReview &&
+          !(session.form?.kind === 'org_create' && session.form.reviewed)
+        ) {
           throw new DraftInputError('Сначала уточните данные. Изменения требуют предпросмотра.');
+        }
+
+        if (!scoped && session.form?.kind !== 'org_create') {
+          throw new DraftInputError('Нет доступа к организации этого предпросмотра.');
         }
 
         const claimed = await adminSessions.change(session, {});
@@ -188,6 +223,11 @@ export function aiEvents(config: AppConfig['ai']) {
         throw new DraftInputError('Запрос слишком длинный. Начните новый короткий запрос.');
       }
 
+      if (!scoped && session.organisation_id !== null && ctx.chat?.type === 'private') {
+        session = await adminSessions.change(session, { organisationId: null, form: null });
+        useSession(ctx, session);
+      }
+
       try {
         const text = '⏳ Обрабатываю запрос… Пожалуйста, подождите.';
 
@@ -209,14 +249,15 @@ export function aiEvents(config: AppConfig['ai']) {
       }
 
       // Services authorise before loading context. Financial text/rosters are never provider context.
-      const configuration = await eventDrafts.configuration(owner);
-      const upcoming = await eventDiscovery.list(owner);
-      const past = await eventDiscovery.list(owner, true);
+      const configuration = owner ? await eventDrafts.configuration(owner) : undefined;
+      const upcoming = owner ? await eventDiscovery.list(owner) : [];
+      const past = owner ? await eventDiscovery.list(owner, true) : [];
       const position = session.event_list;
 
-      const searched = position
-        ? await eventDiscovery.list(owner, position.past, position.page, position.search)
-        : [];
+      const searched =
+        position && owner
+          ? await eventDiscovery.list(owner, position.past, position.page, position.search)
+          : [];
 
       const events = [
         ...new Map(
@@ -225,17 +266,74 @@ export function aiEvents(config: AppConfig['ai']) {
           ),
         ).values(),
       ];
-      const repliedId = reply ? await eventDiscovery.lookup(owner, reply.message_id) : null;
 
-      if (repliedId && !events.some((row) => row.id === repliedId)) {
+      const repliedId =
+        reply && owner ? await eventDiscovery.lookup(owner, reply.message_id) : null;
+
+      if (repliedId && owner && !events.some((row) => row.id === repliedId)) {
         events.unshift(await eventDiscovery.event(owner, repliedId));
       }
 
-      const venues = configuration.venues.slice(0, 40);
+      const venues = configuration?.venues.slice(0, 40) ?? [];
       const candidates = events.slice(0, 31);
 
+      const needsPeople = /(админ|admin|administrator|созда.*организац|create.*organi)/i.test(
+        request,
+      );
+
+      const knownPeople: SetupPerson[] =
+        owner && needsPeople ? await adminSessions.people(owner) : [];
+      const normalizedRequest = request.toLocaleLowerCase('en-CA');
+
+      const people = knownPeople.filter(
+        (person) =>
+          (person.username &&
+            normalizedRequest.includes(`@${person.username.toLocaleLowerCase('en-CA')}`)) ||
+          (person.display_name &&
+            normalizedRequest.includes(person.display_name.toLocaleLowerCase('en-CA'))) ||
+          new RegExp(`(^|\\D)${person.user_id}(\\D|$)`).test(request),
+      );
+
+      const forwarded =
+        ctx.message?.forward_origin?.type === 'user'
+          ? ctx.message.forward_origin.sender_user
+          : undefined;
+      const person = reply?.from && !reply.from.is_bot ? reply.from : forwarded;
+
+      if (
+        needsPeople &&
+        person &&
+        !person.is_bot &&
+        !people.some((row) => row.user_id === String(person.id))
+      ) {
+        people.unshift({
+          user_id: String(person.id),
+          display_name: `${person.first_name} ${person.last_name || ''}`.trim(),
+          username: person.username || null,
+          admin: false,
+        });
+      }
+
+      const connectTarget = session.form?.ai?.connectTarget;
+
       const choices: EventChoices = {
-        destinations: configuration.destinations.slice(0, 40).map((destination, i) => ({
+        organisations: allowedOrganisations
+          .slice(0, 40)
+          .map((org, i) => ({ ref: `O${i + 1}`, name: org.name })),
+        people: people.slice(0, 50).map((person, i) => ({
+          ref: `U${i + 1}`,
+          name: person.display_name,
+          username: person.username,
+          admin: person.admin,
+        })),
+        currentChat: {
+          name:
+            connectTarget?.title ??
+            (ctx.chat && 'title' in ctx.chat ? ctx.chat.title || 'Текущий чат' : 'Личный чат'),
+          topic: connectTarget ? connectTarget.topicId > 0 : user.topicId > 0,
+        },
+        appAdmin,
+        destinations: (configuration?.destinations ?? []).slice(0, 40).map((destination, i) => ({
           ref: `D${i + 1}`,
           name: destination.chat_title
             ? `${destination.chat_title} — ${destination.name}`
@@ -260,6 +358,29 @@ export function aiEvents(config: AppConfig['ai']) {
           : null,
       };
       const intent = await interpretEvent(config, request, choices);
+
+      if (
+        await handleAiSetup(
+          ctx,
+          session,
+          intent,
+          configuration,
+          { organisations: allowedOrganisations, appAdmin, people },
+          request,
+        )
+      ) {
+        return;
+      }
+
+      if (!configuration || !owner) {
+        throw new DraftInputError(
+          'Сначала выберите организацию в личном чате: «Выбери организацию Название».',
+        );
+      }
+
+      if (connectTarget && intent.action !== 'clarify') {
+        throw new DraftInputError('Сначала завершите или отмените подключение чата.');
+      }
 
       if (await handleAiDelivery(ctx, session, intent, configuration, candidates, request)) {
         return;
@@ -427,7 +548,11 @@ export function aiEvents(config: AppConfig['ai']) {
         updateId: ctx.update.update_id,
       });
       await ctx.reply(
-        error instanceof DraftInputError
+        error instanceof DraftInputError ||
+          (error instanceof Error &&
+            ['Нет доступа', 'Нельзя удалить последнего администратора организации'].includes(
+              error.message,
+            ))
           ? error.message
           : error instanceof AiError && error.code === 'ai_quota'
             ? 'Лимит бесплатного ИИ исчерпан. Попробуйте позже или используйте /menu.'

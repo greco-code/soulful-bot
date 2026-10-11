@@ -87,11 +87,12 @@ export class OrganisationService {
     }
   }
 
-  private async requireManager(client: PoolClient, actor: number, org: number): Promise<void> {
+  private async requireManager(client: PoolClient, actor: number, org: number): Promise<number> {
     // All organisation mutations share this lock, including admin removal.
-    const exists = await client.query('SELECT id FROM organisations WHERE id = $1 FOR UPDATE', [
-      org,
-    ]);
+    const exists = await client.query<{ settings_revision: number }>(
+      'SELECT settings_revision FROM organisations WHERE id = $1 FOR UPDATE',
+      [org],
+    );
 
     const app = await client.query('SELECT user_id FROM app_admins WHERE user_id = $1 FOR SHARE', [
       actor,
@@ -105,6 +106,8 @@ export class OrganisationService {
     if (!exists.rowCount || (!app.rowCount && !member.rowCount)) {
       throw new Error('Нет доступа');
     }
+
+    return exists.rows[0].settings_revision;
   }
 
   async create(
@@ -183,10 +186,22 @@ export class OrganisationService {
     return rows;
   }
 
-  async setAdmin(actor: number, org: number, user: number, enabled: boolean): Promise<void> {
+  async setAdmin(
+    actor: number,
+    org: number,
+    user: number,
+    enabled: boolean,
+    expectedRevision?: number,
+  ): Promise<void> {
     positiveId(String(user));
     await this.transaction(async (client) => {
-      await this.requireManager(client, actor, org);
+      const revision = await this.requireManager(client, actor, org);
+
+      if (expectedRevision !== undefined && expectedRevision !== revision) {
+        throw new DraftInputError(
+          'Настройки организации изменились. Запросите новый предпросмотр.',
+        );
+      }
 
       if (enabled) {
         await client.query(
@@ -213,6 +228,11 @@ export class OrganisationService {
           [org, user],
         );
       }
+
+      await client.query(
+        'UPDATE organisations SET settings_revision=settings_revision+1 WHERE id=$1',
+        [org],
+      );
     });
   }
 
@@ -237,6 +257,7 @@ export class OrganisationService {
     name: string,
     selected: Purpose[],
     isPrivate: boolean,
+    expectedRevision?: number,
   ): Promise<void> {
     name = nameValue(name);
 
@@ -256,7 +277,13 @@ export class OrganisationService {
     }
 
     await this.transaction(async (client) => {
-      await this.requireManager(client, actor, org);
+      const revision = await this.requireManager(client, actor, org);
+
+      if (expectedRevision !== undefined && expectedRevision !== revision) {
+        throw new DraftInputError(
+          'Настройки организации изменились. Запросите новый предпросмотр.',
+        );
+      }
 
       // Never transfer another organisation's binding through an upsert.
       const result = await client.query(
@@ -291,14 +318,35 @@ export class OrganisationService {
     });
   }
 
-  async unbind(actor: number, org: number, destinationId: number): Promise<void> {
+  async unbind(
+    actor: number,
+    org: number,
+    destinationId: number,
+    expectedRevision?: number,
+  ): Promise<void> {
     await this.transaction(async (client) => {
-      await this.requireManager(client, actor, org);
+      const revision = await this.requireManager(client, actor, org);
 
-      const result = await client.query(
-        'DELETE FROM destinations WHERE organisation_id = $1 AND id = $2 RETURNING id',
-        [org, destinationId],
-      );
+      if (expectedRevision !== undefined && expectedRevision !== revision) {
+        throw new DraftInputError(
+          'Настройки организации изменились. Запросите новый предпросмотр.',
+        );
+      }
+
+      const result = await client
+        .query('DELETE FROM destinations WHERE organisation_id = $1 AND id = $2 RETURNING id', [
+          org,
+          destinationId,
+        ])
+        .catch((error: unknown) => {
+          if (error && typeof error === 'object' && 'code' in error && error.code === '23503') {
+            throw new DraftInputError(
+              'Назначение используется сохранёнными событиями или публикациями. Удаление отменено.',
+            );
+          }
+
+          throw error;
+        });
 
       if (!result.rowCount) {
         throw new Error('Назначение не найдено');

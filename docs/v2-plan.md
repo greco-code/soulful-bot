@@ -177,6 +177,10 @@ those checks remain required before production release. Implement this scope inc
 - **9.2:** Venues, shared settings/payment/template controls with reviewed text confirmation.
 - **9.3:** Notification/pin controls, publication status/retries and event discovery.
 - **9.4:** Organisation admins, destination/topic bindings and private organisation actions.
+  Resolve administrators from scoped known people, trusted Telegram replies or an explicit
+  supplied Telegram ID; never guess username identity. A new group/topic connection starts
+  in that chat and continues as an actor-bound private review for the selected organisation.
+  Confirm Telegram rights/privacy again before binding; unknown chat names are not addresses.
 - **9.5:** Participant signup/cancellation/guest actions and manual attendance administration.
 - **10:** Supported attendance/history questions and end-to-end AI acceptance.
 

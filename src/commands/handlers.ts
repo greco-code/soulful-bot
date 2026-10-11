@@ -1,5 +1,6 @@
 import { pinCommand } from './pins';
 import { aiEvents } from './aiEvents';
+import { aiConnect } from './aiConnect';
 import type { AppConfig } from '../config/config';
 import { setupPersonalAdministration } from './personalAdmin';
 import { setupEventDiscovery } from './eventDiscovery';
@@ -61,6 +62,7 @@ const helpCommand = async (ctx: BotContext) => {
 export const setupBotCommands = (bot: Bot<Context>, aiConfig?: AppConfig['ai']) => {
   bot.catch(handleBotError);
   bot.use(resolveOrganisation);
+  bot.on('message:text', aiConnect(aiConfig));
   bot.on('message:text', aiEvents(aiConfig));
   setupPersonalAdministration(bot);
   setupOrganisationCommands(bot);

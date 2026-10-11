@@ -1,4 +1,5 @@
 import { pinKinds, parsePins } from '../../services/pinService';
+import { checkTelegramBinding } from '../../services/telegramBinding';
 
 import { InlineKeyboard } from 'grammy';
 
@@ -33,6 +34,62 @@ export async function confirm(ctx: BotContext, session: AdminSession): Promise<v
 
   if (!form) {
     throw new DraftInputError('Нет активной формы.');
+  }
+
+  if (form.setupReview) {
+    if (!form.reviewed) {
+      throw new DraftInputError('Сначала проверьте предпросмотр.');
+    }
+
+    const user = actor(session);
+    const review = form.setupReview;
+
+    if (review.kind === 'bind') {
+      await checkTelegramBinding(ctx.api, user.actorId, ctx.me.id, review.target, review.isPrivate);
+    }
+
+    // Removing this actor/source can revoke menu access. Consume the review first.
+    session = await adminSessions.change(session, { form: null });
+    useSession(ctx, session);
+
+    if (review.kind === 'admin') {
+      await organisations.setAdmin(
+        user.actorId,
+        user.organisationId,
+        review.userId,
+        review.enabled,
+        review.revision,
+      );
+    } else if (review.kind === 'bind') {
+      await organisations.bind(
+        user.actorId,
+        user.organisationId,
+        review.target.chatId,
+        review.target.topicId,
+        review.name,
+        review.purposes,
+        review.isPrivate,
+        review.revision,
+      );
+      await organisations.recordChatTitle(
+        review.target.chatId,
+        review.target.topicId,
+        review.target.title,
+      );
+    } else {
+      await organisations.unbind(
+        user.actorId,
+        user.organisationId,
+        review.destinationId,
+        review.revision,
+      );
+    }
+
+    await ctx.reply('Настройка организации сохранена.', {
+      message_thread_id: session.topic_id || undefined,
+    });
+
+    return;
   }
 
   if (form.deliveryReview) {
@@ -299,7 +356,7 @@ export async function dispatch(
   } else if (action === 'field') {
     await field(ctx, session, value || '');
   } else if (action === 'back') {
-    if (form?.deliveryReview) {
+    if (form?.deliveryReview || form?.setupReview) {
       await showForm(ctx, session);
     } else if (!form) {
       await home(ctx, session);

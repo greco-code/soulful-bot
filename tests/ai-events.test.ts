@@ -80,6 +80,8 @@ beforeEach(() => {
     ...old,
     revision: old.revision + 1,
     token: 'new-token',
+    organisation_id:
+      patch.organisationId === undefined ? old.organisation_id : patch.organisationId,
     form: patch.form === undefined ? old.form : patch.form,
   }));
 });
@@ -152,6 +154,34 @@ it('continues normally if processing feedback cannot be sent', async () => {
   expect(eventDrafts.prepare).toHaveBeenCalled();
   expect(interpretEvent).toHaveBeenCalledTimes(1);
   expect(remove).not.toHaveBeenCalled();
+});
+
+it('selects a permitted organisation privately before any event/settings context is loaded', async () => {
+  const { ctx } = privateContext('Select Club');
+
+  ctx.adminSession!.organisation_id = null;
+  jest.mocked(interpretEvent).mockResolvedValue({
+    ...intent,
+    action: 'select_organisation',
+    venueRef: null,
+    date: null,
+    setup: { organisationRef: 'O1' },
+  });
+  await aiEvents(config)(ctx, jest.fn());
+  expect(eventDrafts.configuration).not.toHaveBeenCalled();
+  expect(ctx.adminSession?.organisation_id).toBe(1);
+});
+
+it('does not send a forwarded person to Gemini for an ordinary event request', async () => {
+  const { ctx } = privateContext();
+
+  ctx.message!.forward_origin = {
+    type: 'user',
+    date: 0,
+    sender_user: { id: 789, is_bot: false, first_name: 'Unrelated Person' },
+  };
+  await aiEvents(config)(ctx, jest.fn());
+  expect(JSON.stringify(jest.mocked(interpretEvent).mock.calls)).not.toContain('Unrelated Person');
 });
 
 it('prepares only the requested shared settings patch and does not execute it', async () => {

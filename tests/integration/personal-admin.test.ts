@@ -77,6 +77,141 @@ beforeEach(async () => {
 });
 afterAll(() => pool.end());
 
+it('rejects removal of retained event destinations with a readable reason and no partial deletion', async () => {
+  const config = await drafts.configuration(actor);
+  const destination = config.destinations.find((d) => d.chat_id === '-1001')!;
+
+  await expect(
+    organisations.unbind(10, actor.organisationId, destination.id, config.revision),
+  ).rejects.toThrow('используется');
+  expect(
+    (await organisations.destinations(10, actor.organisationId)).some(
+      (d) => d.id === destination.id,
+    ),
+  ).toBe(true);
+  expect((await drafts.configuration(actor)).revision).toBe(config.revision);
+});
+
+it('guards reviewed organisation-admin changes against stale roles and preserves the last administrator', async () => {
+  const config = await drafts.configuration(actor);
+  let session = await sessions.load(10, 10);
+
+  session = await sessions.change(session, { organisationId: actor.organisationId });
+  session = await sessions.change(session, {
+    newForm: true,
+    form: {
+      kind: 'defaults',
+      field: null,
+      values: {},
+      reviewed: true,
+      ai: { request: 'Add admin 11' },
+      setupReview: {
+        kind: 'admin',
+        userId: 11,
+        enabled: true,
+        revision: config.revision,
+        text: 'Reviewed admin change',
+      },
+    },
+  });
+  await sessions.rememberAiMessage(session, 90);
+  const restored = await new AdminSessionService(pool).load(10, 10);
+
+  expect(restored.form?.setupReview).toMatchObject({ userId: 11, revision: config.revision });
+  await organisations.setAdmin(10, actor.organisationId, 11, true, config.revision);
+  await expect(
+    organisations.setAdmin(10, actor.organisationId, 12, true, config.revision),
+  ).rejects.toThrow('изменились');
+  expect(await organisations.admins(10, actor.organisationId)).toEqual(['10', '11']);
+  const next = await drafts.configuration(actor);
+
+  await organisations.setAdmin(10, actor.organisationId, 11, false, next.revision);
+  await expect(
+    organisations.setAdmin(
+      10,
+      actor.organisationId,
+      10,
+      false,
+      (await drafts.configuration(actor)).revision,
+    ),
+  ).rejects.toThrow('последнего');
+});
+
+it('retains a trusted connection target through restart and navigation, and invalidates it on organisation switching', async () => {
+  let session = await sessions.load(10, 10);
+  const target = { chatId: -1008, topicId: 4, title: 'New group' };
+
+  session = await sessions.change(session, { organisationId: actor.organisationId });
+  session = await sessions.change(session, {
+    newForm: true,
+    form: {
+      kind: 'defaults',
+      field: null,
+      values: {},
+      ai: { request: 'Connect this topic', connectTarget: target },
+    },
+  });
+  await sessions.rememberAiMessage(session, 90);
+  const restored = await new AdminSessionService(pool).load(10, 10);
+  const changed = await sessions.change(restored, {});
+
+  expect(changed.form?.ai?.connectTarget).toEqual(target);
+  expect(changed.form?.ai?.messageId).toBeUndefined();
+  await organisations.setAdmin(1, other, 10, true);
+  const switched = await sessions.change(changed, { organisationId: other });
+
+  expect(switched.form).toBeNull();
+});
+
+it('guards binding/removal reviews and prevents another organisation from taking over a chat', async () => {
+  const config = await drafts.configuration(actor);
+
+  await organisations.bind(
+    10,
+    actor.organisationId,
+    -1008,
+    4,
+    'New admins',
+    ['admin'],
+    true,
+    config.revision,
+  );
+  await expect(
+    organisations.bind(
+      10,
+      actor.organisationId,
+      -1008,
+      4,
+      'Wrong stale name',
+      ['admin'],
+      true,
+      config.revision,
+    ),
+  ).rejects.toThrow('изменились');
+
+  const destination = (await organisations.destinations(10, actor.organisationId)).find(
+    (d) => d.chat_id === '-1008',
+  )!;
+
+  await expect(
+    organisations.bind(20, other, -1008, 4, 'Takeover', ['admin'], true),
+  ).rejects.toThrow('другой организации');
+  await expect(
+    organisations.unbind(10, actor.organisationId, destination.id, config.revision),
+  ).rejects.toThrow('изменились');
+  await organisations.unbind(
+    10,
+    actor.organisationId,
+    destination.id,
+    (await drafts.configuration(actor)).revision,
+  );
+  expect(
+    (await organisations.destinations(10, actor.organisationId)).some(
+      (d) => d.id === destination.id,
+    ),
+  ).toBe(false);
+});
+
 it('restores reviewed notification changes, claims once and rejects concurrent configuration and routing edits', async () => {
   const notification = new NotificationService(pool);
   const config = await drafts.configuration(actor);

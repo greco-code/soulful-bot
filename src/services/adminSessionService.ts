@@ -4,10 +4,12 @@ import { DraftInputError } from './eventDraftValues';
 import { requireAdminSource } from './adminAccess';
 import type { DraftActor } from './eventDraftService';
 import type { DeliveryReview } from './deliveryReview';
+import type { SetupReview, BindingTarget } from './setupReview';
 
 export interface AdminForm {
+  setupReview?: SetupReview;
   deliveryReview?: DeliveryReview;
-  ai?: { request: string; messageId?: number };
+  ai?: { request: string; messageId?: number; connectTarget?: BindingTarget };
   advanced?: boolean;
   returnTo?: 'home' | 'settings' | 'venues' | 'admins' | 'orgs' | 'event';
   id?: string;
@@ -173,8 +175,17 @@ export class AdminSessionService {
       const switched =
         patch.organisationId !== undefined && patch.organisationId !== session.organisation_id;
       const proposed = switched ? null : patch.form === undefined ? session.form : patch.form;
+
       // Menu navigation/edits invalidate conversational confirmation until a new AI message is reviewed.
-      const form = proposed?.ai ? { ...proposed, ai: { request: proposed.ai.request } } : proposed;
+      const form = proposed?.ai
+        ? {
+            ...proposed,
+            ai: {
+              request: proposed.ai.request,
+              ...(proposed.ai.connectTarget ? { connectTarget: proposed.ai.connectTarget } : {}),
+            },
+          }
+        : proposed;
 
       const result = await client.query<AdminSession>(
         `UPDATE admin_sessions SET organisation_id=$3,form=$4,

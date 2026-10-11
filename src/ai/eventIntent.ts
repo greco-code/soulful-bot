@@ -66,9 +66,46 @@ export const eventIntent = z.strictObject({
     'set_notifications',
     'show_pins',
     'set_pins',
+    'list_organisations',
+    'select_organisation',
+    'create_organisation',
+    'list_admins',
+    'add_org_admin',
+    'remove_org_admin',
+    'list_destinations',
+    'bind_destination',
+    'unbind_destination',
     'clarify',
     'unsupported',
   ]),
+  setup: z
+    .strictObject({
+      organisationRef: z
+        .string()
+        .regex(/^O[1-9]\d{0,2}$/)
+        .optional(),
+      userRef: z
+        .string()
+        .regex(/^(self|U[1-9]\d{0,2})$/)
+        .optional(),
+      userId: z
+        .string()
+        .regex(/^[1-9]\d{0,14}$/)
+        .optional(),
+      name: z.string().min(1).max(100).optional(),
+      destinationRef: z
+        .string()
+        .regex(/^(current|D[1-9]\d{0,2})$/)
+        .optional(),
+      purposes: z
+        .array(z.enum(['registrations', 'announcements', 'admin', 'notifications']))
+        .min(1)
+        .max(4)
+        .optional(),
+      isPrivate: z.boolean().optional(),
+    })
+    .nullable()
+    .optional(),
   deliveryScope: z.enum(['org', 'event']).nullable().optional(),
   notificationPatch: z
     .strictObject({
@@ -113,6 +150,10 @@ export const eventIntent = z.strictObject({
 export type EventIntent = z.infer<typeof eventIntent>;
 
 export interface EventChoices {
+  organisations?: { ref: string; name: string }[];
+  people?: { ref: string; name: string; username: string | null; admin: boolean }[];
+  currentChat?: { name: string; topic: boolean };
+  appAdmin?: boolean;
   destinations?: { ref: string; name: string; purposes: string[]; isPrivate: boolean }[];
   today: string;
   venues: { ref: string; name: string; aliases: string[] }[];
@@ -139,6 +180,19 @@ export function parseEventIntent(value: unknown): EventIntent {
   const intent = parsed.data;
 
   if (
+    (intent.setup &&
+      ![
+        'list_organisations',
+        'select_organisation',
+        'create_organisation',
+        'list_admins',
+        'add_org_admin',
+        'remove_org_admin',
+        'list_destinations',
+        'bind_destination',
+        'unbind_destination',
+        'clarify',
+      ].includes(intent.action)) ||
     (intent.action !== 'set_notifications' && intent.notificationPatch) ||
     (intent.action !== 'set_pins' && intent.pinPatch) ||
     (intent.action !== 'list_events' && intent.discovery) ||

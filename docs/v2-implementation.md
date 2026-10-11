@@ -36,7 +36,8 @@ Use one focused commit per completed, verified step. Do not automatically push o
 - Checkpoint 9.1 complete: optional Gemini integration, strict event intents, authorised creation/editing and persisted reply-bound text confirmation. The initial model returned HTTP 404; the model-access follow-up below resolves it. Interactive Telegram AI acceptance remains manual.
 - Checkpoint 9.2 complete: AI venue creation/edits, shared fees/payment/limits/hours/templates and local settings queries use reviewed source-bound drafts. PostgreSQL 17/18 regressions and synthetic provider checks passed.
 - Checkpoint 9.3 complete: reviewed AI notification/pin controls, safe publication retries/status and scoped event browsing/search. PostgreSQL 17/18 regressions and synthetic provider checks passed.
-- Next: checkpoint 9.4 (organisation admins, chat/topic bindings and private organisation actions). Interactive Telegram checks remain required before production. All earlier checkpoint records remain intact.
+- Checkpoint 9.4 complete locally: reviewed organisation-admin/binding controls, private organisation selection/creation and trusted new-chat handoff. Live setup generation is unverified because Gemini returned HTTP 503.
+- Next: checkpoint 9.5 (participant signup/cancellation/guest actions and manual attendance). Interactive Telegram checks remain required before production. All earlier checkpoint records remain intact.
 - Production database location, backups, credentials, and chat mappings have not been verified. Development setup is recorded below.
 
 ## Checkpoint 8.11 — Review fixes and limited cleanup — complete
@@ -341,8 +342,46 @@ George authorised development AI to start while the remaining interactive checks
 the live gate remains required before production release. Work through the canonical scope
 one checkpoint at a time: 9.1 provider/event drafts/text confirmation; 9.2 venues/settings;
 9.3 notifications/pins/publication/discovery; 9.4 admins/destinations/organisations;
-9.5 participant/manual attendance. Checkpoints 9.1–9.3 are implemented; 9.4–9.5 remain pending. Step 10
+9.5 participant/manual attendance. Checkpoints 9.1–9.4 are implemented; 9.5 remains pending. Step 10
 retains history/questions and final AI acceptance; steps 11–12 are unchanged.
+
+#### 9.4 — AI organisation administration and chat/topic setup — complete locally
+
+Added organisation listing/selection and reviewed creation in private chat, plus scoped
+admin listing/addition/removal and saved destination listing/binding/removal. Creation
+reuses the existing app-admin check and UUID replay protection. Model output cannot grant
+app-admin roles, supply arbitrary chat/topic IDs or change the selected organisation
+implicitly. Admin targets resolve from scoped known people, a trusted Telegram reply or
+forward, self, or an exact Telegram ID explicitly present in the request. Unrelated
+people are excluded from provider context; sensitive settings/results stay locally rendered.
+
+For a new group/topic, an explicit bot mention requesting connection checks the selected
+private organisation and Telegram user/bot permissions. It captures the actual source
+chat/topic and sends the same actor a private continuation prompt. Reply `продолжить`
+or supply missing details, review the resolved name/purposes/privacy, then confirm `да`.
+No binding occurs during handoff. Context survives restart/navigation for one hour,
+clears on organisation switching, and Resume cannot turn connection setup into an
+editable shared-settings form. Existing known bindings can be addressed by name.
+Unknown usernames/chat names are clarified rather than resolved to invented IDs.
+
+Role and binding changes use reviewed settings revisions under the existing organisation
+lock, recheck current permissions and invalidate older reviews. Last-admin protection and
+cross-organisation binding-takeover rejection remain. Telegram rights/privacy are checked
+again before a bind. Reviews are consumed before changes that may revoke this actor/source;
+failures require a new review. Destinations referenced by retained events/publications
+cannot be deleted and now return a readable rejection with sanitised English diagnostics.
+No new tables, migrations, dependencies or generic action framework.
+
+Verified: 321 unit tests across 27 suites; 128 PostgreSQL tests on each of versions 17 and
+18; lint:fix/lint, types, build, unused-symbol and diff checks passed. Coverage includes
+private-only organisation operations, app-admin creation restriction, explicit/scoped
+identity, reviewed role/binding execution, privacy/topic rights, revoked access, stale
+reviews, last admin, restart/selection clearing, takeover protection, retained destination
+constraints and provider-context minimisation. Live synthetic setup calls returned HTTP
+503; a diagnostic call confirmed provider service unavailability rather than a schema
+error. Real Gemini setup output and Telegram handoff/confirmation remain unverified.
+Dedicated development bot restarted; no production changes, push or deployment.
+Previous completed records and steps 9.5–12 remain intact.
 
 #### 9.3 — AI notifications, pins, publication and discovery — complete
 

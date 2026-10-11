@@ -880,7 +880,7 @@ and [grammY menu guidance](https://grammy.dev/plugins/menu), using the existing 
 implementation. Formatting stays deterministic; AI can propose reviewed wording later.
 
 
-### AI administration (checkpoints 9.1–9.3)
+### AI administration (checkpoints 9.1–9.4)
 
 Save `GEMINI_API_KEY` in the ignored `.env.dev` and restart the development bot.
 `GEMINI_MODEL` defaults to pinned `gemini-3.8-flash`. Older `gemini-2.5-flash` and
@@ -932,8 +932,33 @@ status and browsing queries are read-only. Reviews persist through restart for o
 and concurrent event/settings/routing changes require a new preview. Sent/uncertain messages
 are not resent; deleted posts are not recreated; Telegram cooldowns remain enforced.
 Pin preferences apply to new sends, disabling does not unpin old posts, and enabling
-notifications does not replay old alerts. Organisation administration, chat binding, history
-and attendance remain available through commands/menus until later AI checkpoints.
+notifications does not replay old alerts.
+
+AI organisation administration examples:
+
+- In private chat: `Покажи мои организации` or `Выбери организацию Soulful Test`.
+- In private chat, app-admin only: `Создай организацию New Club, первый администратор — я`.
+- `Покажи администраторов` or `Добавь @known_username администратором организации`.
+- Reply to a person's Telegram message with a bot mention to request an admin change.
+- `Покажи чаты и темы` or `Удали назначение Temporary admins`.
+- For an existing binding: `Используй Admins для администрирования и уведомлений`.
+
+Admin and routing changes need a preview and confirmation. Unknown usernames cannot
+be looked up reliably from Telegram: use a trusted reply/forward with visible sender,
+or explicitly provide the person's Telegram ID. The last org-admin cannot be removed;
+app-admin roles cannot be granted by AI. Referenced destinations cannot be deleted.
+Organisation selection/creation stay private, and other changes use the selected organisation.
+
+To connect a new group/topic, first select the organisation in private chat. Make the
+bot and yourself Telegram administrators, then send a bot mention **in that group/topic**,
+for example `@soulfulTestBot подключи эту тему как закрытое назначение анонсов с названием News`.
+The bot sends a private continuation prompt to the same user. Reply `продолжить`, review
+the captured chat/topic and proposed settings, then reply `да` or `нет`. This identifies
+the real chat/topic without manually finding its ID. User/bot rights and privacy are
+checked again before saving. Groups need delete-message permission; topics also need
+the bot's manage-topic permission. A conflicting/unfinished private form must be completed
+or cancelled first. Connection reviews survive restart for one hour; switching organisations
+clears them. History and attendance remain later AI checkpoints.
 The original request and limited venue/date choices go to Gemini; keep secrets out of
 requests. Saved payment/contact text, participant lists and database IDs are excluded
 from provider context. Google Free-tier data handling is described in its

@@ -42,10 +42,10 @@ export async function showForm(ctx: BotContext, session: AdminSession, notice = 
     return;
   }
 
-  if (form.deliveryReview) {
+  if (form.deliveryReview || form.setupReview) {
     await panel(
       ctx,
-      `${notice ? `${notice}\n\n` : ''}${form.deliveryReview.text}\n\nОтветьте на этот предпросмотр «да», чтобы подтвердить, или «нет», чтобы отменить.`,
+      `${notice ? `${notice}\n\n` : ''}${form.deliveryReview?.text ?? form.setupReview?.text}\n\nОтветьте на этот предпросмотр «да», чтобы подтвердить, или «нет», чтобы отменить.`,
       new InlineKeyboard()
         .text('Подтвердить', button(session, 'confirm'))
         .text('Отмена', button(session, 'cancel')),
@@ -59,6 +59,20 @@ export async function showForm(ctx: BotContext, session: AdminSession, notice = 
   }
 
   const keyboard = new InlineKeyboard();
+
+  if (form.ai?.connectTarget) {
+    await panel(
+      ctx,
+      `Подключение чата/темы\n\n${form.ai.connectTarget.title}\n\n${form.ai.request}\n\nОтветьте новыми данными или «продолжить», чтобы подготовить предпросмотр.`,
+      keyboard.text('Отмена', button(session, 'cancel')),
+    );
+
+    if (ctx.adminSession?.panel_message_id) {
+      await adminSessions.rememberAiMessage(session, ctx.adminSession.panel_message_id);
+    }
+
+    return;
+  }
 
   if (form.field) {
     const hint = formFieldHint(form.field);
@@ -201,6 +215,8 @@ export async function field(ctx: BotContext, session: AdminSession, name: string
   if (
     !form ||
     form.deliveryReview ||
+    form.setupReview ||
+    form.ai?.connectTarget ||
     !Object.prototype.hasOwnProperty.call(formLabels(form), name)
   ) {
     throw new DraftInputError('Форма недоступна. Откройте /menu.');
@@ -396,7 +412,7 @@ export async function preview(ctx: BotContext, session: AdminSession): Promise<v
     throw new DraftInputError('Нет активной формы.');
   }
 
-  if (form.deliveryReview) {
+  if (form.deliveryReview || form.setupReview || form.ai?.connectTarget) {
     await showForm(ctx, session);
 
     return;
