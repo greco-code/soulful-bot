@@ -119,7 +119,7 @@ export function formattedClubEvent(snapshot: EventSnapshot): string {
     `💰Стоимость $${price} ${settings.currency}`,
     venue.parking ? `🚗 ${venue.parking}` : '',
     venue.contact ? `☎️ ${venue.contact}` : '',
-    payment,
+    settings.price === 0 ? '' : payment,
   ]
     .filter(Boolean)
     .join('\n\n');

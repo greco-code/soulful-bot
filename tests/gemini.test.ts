@@ -40,6 +40,9 @@ it('requests strict JSON without executable tools, retries or paid fallback', as
   expect(request.model).toBe('gemini-3.5-flash-lite');
   expect(request.config?.thinkingConfig).toEqual({ thinkingLevel: 'LOW' });
   expect(request.config?.temperature).toBeUndefined();
+  expect(request.config?.responseJsonSchema).toEqual(
+    expect.objectContaining({ required: expect.arrayContaining(['eventPatch']) }),
+  );
 });
 
 it.each([400, 401, 403, 404, 429, 500])(

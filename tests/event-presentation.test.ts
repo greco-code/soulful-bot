@@ -173,3 +173,17 @@ it('handles noon, midnight, overnight dates and literal untrusted payment text w
   expect(renderAnnouncement({ ...snapshot, presentationVersion: 3 })).toContain('Воскресенье');
   expect(renderAnnouncement(snapshot)).toContain('воскресенье');
 });
+
+it('omits payment instructions from free club events without changing paid event copy', () => {
+  const free = renderEvent({
+    ...snapshot,
+    presentationVersion: 3,
+    settings: { ...snapshot.settings, price: 0 },
+  });
+
+  expect(free).toContain('💰Стоимость $0 CAD');
+  expect(free).not.toContain('Synthetic payment instructions');
+  expect(renderEvent({ ...snapshot, presentationVersion: 3 })).toContain(
+    'Synthetic payment instructions',
+  );
+});

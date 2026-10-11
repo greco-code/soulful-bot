@@ -5,6 +5,7 @@ import { interpretEvent } from '../ai/gemini';
 import { AiError } from '../ai/eventIntent';
 import type { EventChoices } from '../ai/eventIntent';
 import { configurationChange } from '../ai/configuration';
+import { eventRequestValues } from '../ai/eventRequest';
 import { handleAiDelivery } from './aiDelivery';
 import { handleAiSetup, type SetupPerson } from './aiSetup';
 import type { AdminSession, AdminForm } from '../services/adminSessionService';
@@ -30,17 +31,18 @@ async function ask(
   kind: AdminForm['kind'],
   request: string,
   question: string,
+  referenceTime?: string,
 ): Promise<void> {
   const current = await adminSessions.change(session, {
     newForm: !session.form,
-    form: { kind, field: null, values: {}, ai: { request } },
+    form: { kind, field: null, values: {}, ai: { request, referenceTime } },
   });
 
   useSession(ctx, current);
 
   const ids = await menuMessage(
     ctx,
-    `${question}\n\nОтветьте на это сообщение.`,
+    `${question}\n\n${ctx.chat?.type === 'private' ? 'Пришлите недостающие данные.' : 'Ответьте на это сообщение.'}`,
     new InlineKeyboard().text('Отмена', button(current, 'cancel')),
   );
 
@@ -217,7 +219,23 @@ export function aiEvents(config: AppConfig['ai']) {
         );
       }
 
-      const request = responding ? `${session.form!.ai!.request}\nУточнение: ${input}` : input;
+      const pending =
+        session.form?.ai &&
+        !session.form.draftId &&
+        !session.form.deliveryReview &&
+        !session.form.setupReview &&
+        !session.form.reviewed;
+
+      const explicitNew =
+        /^(?:создай|создать|открой|открыть|create|open|new event|новое событие)\b/i.test(input) ||
+        /^(?:создай|создать|открой|открыть)\s/i.test(input);
+      const continuing = !explicitNew && (responding || (ctx.chat?.type === 'private' && pending));
+
+      const referenceTime =
+        continuing && session.form?.ai?.referenceTime
+          ? session.form.ai.referenceTime
+          : new Date().toISOString();
+      const request = continuing ? `${session.form!.ai!.request}\nУточнение: ${input}` : input;
 
       if (request.length > 3000) {
         throw new DraftInputError('Запрос слишком длинный. Начните новый короткий запрос.');
@@ -341,7 +359,8 @@ export function aiEvents(config: AppConfig['ai']) {
           purposes: destination.purposes,
           isPrivate: destination.is_private,
         })),
-        today: torontoDate(),
+        today: torontoDate(new Date(referenceTime)),
+        now: referenceTime,
         venues: venues.map((venue, i) => ({
           ref: `V${i + 1}`,
           name: venue.name,
@@ -465,9 +484,9 @@ export function aiEvents(config: AppConfig['ai']) {
       const missing =
         intent.action === 'clarify'
           ? intent.missing
-          : kind === 'event' && !venue
+          : kind === 'event' && !venue && !intent.eventPatch?.location
             ? 'venue'
-            : kind === 'event' && !intent.date
+            : kind === 'event' && !intent.date && intent.eventPatch?.startInMinutes === undefined
               ? 'date'
               : kind === 'edit' && !selected
                 ? 'event'
@@ -501,6 +520,7 @@ export function aiEvents(config: AppConfig['ai']) {
           intent.venuePatch || intent.settingsPatch
             ? 'Уточните площадку или общую настройку и точное новое значение.'
             : question,
+          referenceTime,
         );
 
         return;
@@ -512,18 +532,19 @@ export function aiEvents(config: AppConfig['ai']) {
 
       const values = kind === 'edit' ? await eventDrafts.editable(owner, selected!.id) : {};
 
-      const settings =
-        typeof values.settings === 'object' && values.settings !== null ? values.settings : {};
-
-      const changes = {
-        ...(intent.venueRef ? { venueId: venue!.id, venue: venue!.name } : {}),
-        ...(intent.date ? { date: intent.date, endDate: intent.endDate ?? intent.date } : {}),
-        ...(intent.endDate ? { endDate: intent.endDate } : {}),
-        settings: {
-          ...settings,
-          ...(intent.startTime ? { startTime: intent.startTime } : {}),
-          ...(intent.endTime ? { endTime: intent.endTime } : {}),
-        },
+      const base = {
+        ...values,
+        ...(venue ? { venueId: venue.id, venue: venue.name } : {}),
+        ...(intent.eventPatch?.durationMinutes !== undefined &&
+        !intent.startTime &&
+        intent.eventPatch.startInMinutes === undefined &&
+        kind === 'event'
+          ? {
+              settings: {
+                startTime: venue?.defaults.startTime ?? configuration.defaults.startTime,
+              },
+            }
+          : {}),
       };
 
       if (
@@ -532,15 +553,24 @@ export function aiEvents(config: AppConfig['ai']) {
         !intent.date &&
         !intent.endDate &&
         !intent.startTime &&
-        !intent.endTime
+        !intent.endTime &&
+        !intent.eventPatch
       ) {
         throw new DraftInputError('Укажите, что изменить в событии.');
       }
 
-      const draftValues = { ...values, ...changes };
-      const preview = await eventDrafts.prepare(owner, kind, draftValues);
+      try {
+        const draftValues = eventRequestValues(intent, base, referenceTime, request);
+        const preview = await eventDrafts.prepare(owner, kind, draftValues);
 
-      await review(ctx, session, kind, draftValues, preview, request);
+        await review(ctx, session, kind, draftValues, preview, request);
+      } catch (error) {
+        if (!(error instanceof DraftInputError)) {
+          throw error;
+        }
+
+        await ask(ctx, session, kind, request, error.message, referenceTime);
+      }
     } catch (error) {
       logger.warn('AI administration request rejected or failed', {
         error,
@@ -558,7 +588,9 @@ export function aiEvents(config: AppConfig['ai']) {
             ? 'Лимит бесплатного ИИ исчерпан. Попробуйте позже или используйте /menu.'
             : error instanceof AiError && error.code === 'ai_configuration'
               ? 'Gemini отклонил запрос. Администратору приложения нужно проверить API-ключ и доступ к модели. Пока используйте /menu.'
-              : 'ИИ сейчас недоступен или не смог распознать запрос. Используйте /menu.',
+              : error instanceof AiError && error.code === 'ai_invalid_response'
+                ? 'Не удалось разобрать запрос. Уточните нужное действие; данные не изменены.'
+                : 'ИИ сейчас недоступен. Попробуйте позже или используйте /menu.',
         { message_thread_id: ctx.adminActor?.topicId || ctx.destination?.topic_id || undefined },
       );
     } finally {

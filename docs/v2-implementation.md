@@ -39,7 +39,38 @@ Use one focused commit per completed, verified step. Do not automatically push o
 - Checkpoint 9.4 complete locally: reviewed organisation-admin/binding controls, private organisation selection/creation and trusted new-chat handoff. Live setup generation is unverified because Gemini returned HTTP 503.
 - Next: checkpoint 9.5 (participant signup/cancellation/guest actions and manual attendance). Interactive Telegram checks remain required before production. All earlier checkpoint records remain intact.
 - Model quota follow-up complete: default/development model switched to pinned 3.5 Flash Lite after the 3.8 Flash daily allowance was exhausted; details below. Checkpoint 9.5 remains next.
+- Checkpoint 9.4a complete: complete conversational event requests, one-off locations,
+  event-only pricing and local relative scheduling; private pending-task context retained.
+  Checkpoint 9.5 remains next; earlier records and release gates remain intact.
 - Production database location, backups, credentials, and chat mappings have not been verified. Development setup is recorded below.
+
+## Checkpoint 9.4a — Complete conversational event requests — complete
+
+Added a bounded event-only patch for explicit location/address, price/currency, relative
+start and duration. Supplied one-off locations are reviewed event snapshots, never saved
+venues or guessed street addresses. Saved venue references retain their own instructions;
+the provider is instructed to match clear transliterations and unique street names.
+Required eventPatch in provider JSON prevents silently omitted new details; older local
+intents remain compatible. Event pricing leaves organisation defaults intact; free club
+posts omit payment instructions while paid copy and older presentations remain unchanged.
+
+Pass the trusted request clock and resolve minutes/durations locally in Toronto, including
+midnight and DST validation. Pending private clarifications accept ordinary text while
+retaining the request and its original clock; explicit new creation starts a fresh task.
+Schedule validation keeps the pending creation rather than losing it or selecting an
+unrelated existing event. Group routing and text confirmation stay actor/source/reply-bound.
+Malformed interpretations now have a distinct user message from provider outages.
+
+Verified: 331 unit tests; 129 integration tests on each PostgreSQL 17 and 18; lint:fix,
+lint, types, build, unused-code and diff checks passed. Covered one-off persistence and
+editing, unchanged saved venues/defaults, midnight/DST, pricing, private continuation,
+new-task reset and unchanged explicit confirmation guards. Final synthetic live checks
+passed for the supplied Russian High Park request, transliterated Stadium Road and a
+pending time correction, including free price, 60-minute offset and 180-minute duration.
+Earlier live attempts caught omitted event patches and redundant saved-location fields;
+schema/local handling were corrected before final acceptance. Development bot restarted;
+database and polling startup verified. No production changes, migration, push or deployment.
+Actual Telegram acceptance remains manual; model interpretation is not guaranteed.
 
 ## Model quota follow-up — 2026-10-11 — complete
 

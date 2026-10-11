@@ -523,3 +523,86 @@ it('retains local payment settings and revision during an AI time edit', async (
   );
   expect(JSON.stringify(jest.mocked(interpretEvent).mock.calls)).not.toContain('SENSITIVE');
 });
+
+it('continues private pending creation without Reply and supplies its original trusted clock', async () => {
+  const { ctx } = privateContext('через час по торонто');
+
+  ctx.adminSession!.form = {
+    kind: 'event',
+    field: null,
+    values: {},
+    ai: { request: 'Create at Hall today', messageId: 90, referenceTime: '2026-10-11T20:00:00Z' },
+  };
+  await aiEvents(config)(ctx, jest.fn());
+  expect(interpretEvent).toHaveBeenCalledWith(
+    config,
+    'Create at Hall today\nУточнение: через час по торонто',
+    expect.objectContaining({ now: '2026-10-11T20:00:00Z' }),
+  );
+});
+
+it('starts an explicit new creation without carrying an unrelated pending venue task', async () => {
+  const { ctx } = privateContext('Создай инвент на сегодня стадиум роуд');
+
+  ctx.adminSession!.form = {
+    kind: 'venue',
+    field: null,
+    values: {},
+    ai: { request: 'Save a new venue', messageId: 90 },
+  };
+  await aiEvents(config)(ctx, jest.fn());
+  expect(interpretEvent).toHaveBeenCalledWith(config, ctx.message!.text, expect.anything());
+});
+
+it('prepares one preview for an unsaved location with free pricing and relative duration', async () => {
+  const { ctx } = privateContext('High Park free in an hour for three hours');
+
+  jest.mocked(interpretEvent).mockResolvedValue({
+    ...intent,
+    venueRef: null,
+    date: null,
+    eventPatch: { location: 'High Park', price: 0, startInMinutes: 60, durationMinutes: 180 },
+  });
+  await aiEvents(config)(ctx, jest.fn());
+  expect(eventDrafts.prepare).toHaveBeenCalledWith(
+    expect.anything(),
+    'event',
+    expect.objectContaining({
+      venue: 'High Park',
+      oneOffVenue: expect.objectContaining({ address: 'High Park' }),
+      settings: expect.objectContaining({ price: 0 }),
+    }),
+  );
+  expect(ctx.adminSession?.form?.draftId).toBe('draft');
+});
+
+it('keeps creation context after schedule validation fails, instead of treating the correction as an edit', async () => {
+  const { ctx } = privateContext('Open at Hall today');
+
+  jest
+    .mocked(eventDrafts.prepare)
+    .mockRejectedValueOnce(
+      new (await import('../src/services/eventDraftValues')).DraftInputError(
+        'Начало должно быть в будущем.',
+      ),
+    );
+  await aiEvents(config)(ctx, jest.fn());
+  expect(ctx.adminSession?.form?.kind).toBe('event');
+  expect(ctx.adminSession?.form?.ai?.request).toBe('Open at Hall today');
+  expect(ctx.adminSession?.form?.ai?.referenceTime).toBeDefined();
+});
+
+it('still rejects plain private confirmation without replying to the reviewed preview', async () => {
+  const { ctx } = privateContext('да');
+
+  ctx.adminSession!.form = {
+    kind: 'event',
+    field: null,
+    values: {},
+    draftId: 'draft',
+    ai: { request: 'Original', messageId: 90 },
+  };
+  await aiEvents(config)(ctx, jest.fn());
+  expect(confirm).not.toHaveBeenCalled();
+  expect(interpretEvent).not.toHaveBeenCalled();
+});

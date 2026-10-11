@@ -258,6 +258,7 @@ export class EventDraftService {
         keys(data, [
           'venue',
           'venueId',
+          'oneOffVenue',
           'date',
           'endDate',
           'registrationId',
@@ -292,19 +293,33 @@ export class EventDraftService {
               ),
         );
 
+        const oneOffVenue =
+          data.oneOffVenue === undefined ? undefined : parseVenue(data.oneOffVenue);
+
+        if (
+          oneOffVenue &&
+          (chosenId !== undefined || oneOffVenue.name.toLocaleLowerCase('en-CA') !== selector)
+        ) {
+          throw new DraftInputError(
+            'Укажите одно место: сохранённую площадку или место только для этого события.',
+          );
+        }
+
         const keepVenue =
           existing &&
+          !oneOffVenue &&
           data.venueId === undefined &&
           (data.venue === undefined ||
             selector === existing.snapshot.venue.name.toLocaleLowerCase('en-CA'));
 
-        if (!keepVenue && matches.length !== 1) {
+        if (!oneOffVenue && !keepVenue && matches.length !== 1) {
           throw new DraftInputError(
             'Площадка не найдена или название неоднозначно. Укажите уникальное сохранённое имя.',
           );
         }
 
-        const chosenVenue = keepVenue && existing ? existing.snapshot.venue : matches[0];
+        const chosenVenue =
+          oneOffVenue ?? (keepVenue && existing ? existing.snapshot.venue : matches[0]);
         const venue = { ...chosenVenue, defaults: venueHours(chosenVenue.defaults) };
 
         const settings = resolveSettings(

@@ -535,3 +535,50 @@ it('keeps length checks after interpolating user templates into formatted messag
     }),
   ).rejects.toThrow('Текст анонса слишком длинный');
 });
+
+it('confirms a one-off free location without saving a venue or changing shared defaults and preserves it on edit', async () => {
+  await seed();
+
+  const preview = await service.prepare(actor, 'event', {
+    venue: 'High Park',
+    oneOffVenue: {
+      name: 'High Park',
+      address: 'High Park',
+      aliases: [],
+      parking: '',
+      contact: '',
+      defaults: {},
+    },
+    date: '2099-10-18',
+    settings: { price: 0, startTime: '18:00', endTime: '21:00' },
+  });
+  const { eventId } = await service.confirm(actor, preview.id);
+
+  const saved = (await pool.query('SELECT snapshot FROM events WHERE id=$1', [eventId])).rows[0]
+    .snapshot.snapshot;
+
+  expect(saved.venue.address).toBe('High Park');
+  expect(saved.settings.price).toBe(0);
+  expect((await service.configuration(actor)).venues).toHaveLength(1);
+  expect((await service.configuration(actor)).defaults.price).toBe(20);
+  const editable = await service.editable(actor, eventId!);
+
+  const edit = await service.prepare(actor, 'edit', {
+    ...editable,
+    settings: { ...saved.settings, endTime: '22:00' },
+  });
+
+  await service.confirm(actor, edit.id);
+  expect(
+    (await pool.query('SELECT snapshot FROM events WHERE id=$1', [eventId])).rows[0].snapshot
+      .snapshot.venue.address,
+  ).toBe('High Park');
+  await expect(
+    service.prepare(actor, 'event', {
+      venue: 'High Park',
+      venueId: 1,
+      oneOffVenue: saved.venue,
+      date: '2099-10-18',
+    }),
+  ).rejects.toThrow('одно место');
+});

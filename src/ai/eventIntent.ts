@@ -51,6 +51,20 @@ const notification = z.strictObject({
 });
 
 export const eventIntent = z.strictObject({
+  eventPatch: z
+    .strictObject({
+      location: z.string().min(1).max(100).optional(),
+      address: z.string().min(1).max(200).optional(),
+      price: z.number().min(0).max(100000).optional(),
+      currency: z
+        .string()
+        .regex(/^[A-Z]{3}$/)
+        .optional(),
+      startInMinutes: z.number().int().min(1).max(10080).optional(),
+      durationMinutes: z.number().int().min(1).max(10080).optional(),
+    })
+    .nullable()
+    .optional(),
   action: z.enum([
     'create_event',
     'edit_event',
@@ -150,6 +164,7 @@ export const eventIntent = z.strictObject({
 export type EventIntent = z.infer<typeof eventIntent>;
 
 export interface EventChoices {
+  now?: string;
   organisations?: { ref: string; name: string }[];
   people?: { ref: string; name: string; username: string | null; admin: boolean }[];
   currentChat?: { name: string; topic: boolean };
@@ -180,6 +195,7 @@ export function parseEventIntent(value: unknown): EventIntent {
   const intent = parsed.data;
 
   if (
+    (intent.eventPatch && !['create_event', 'edit_event', 'clarify'].includes(intent.action)) ||
     (intent.setup &&
       ![
         'list_organisations',

@@ -181,6 +181,19 @@ those checks remain required before production release. Implement this scope inc
   supplied Telegram ID; never guess username identity. A new group/topic connection starts
   in that chat and continues as an actor-bound private review for the selected organisation.
   Confirm Telegram rights/privacy again before binding; unknown chat names are not addresses.
+- **9.4a:** Complete conversational event requests before participant AI. Resolve supplied
+  venue names/aliases including clear transliterations; an unsaved explicit location can
+  be used only in that event without requiring a street address or creating a saved venue.
+  Preserve location/date/hours/price across private clarification messages without requiring
+  Telegram Reply. Explicit new requests replace pending clarification; groups still require
+  current actor/topic-bound replies or mentions. Text publication confirmation remains
+  explicitly reply-bound. Supply a trusted Toronto clock, resolve relative start/duration
+  locally against the original request time, and retain pending creation after validation
+  errors. Support event-only price/currency overrides, including free events, without
+  changing organisation defaults. Complete input produces one preview; ask only for
+  missing/ambiguous facts. Distinguish interpretation errors from provider unavailability.
+  Test midnight/DST, stale/foreign confirmations, scoped saved/one-off venue snapshots,
+  pricing and contextual follow-ups; preserve every earlier checkpoint and future step.
 - **9.5:** Participant signup/cancellation/guest actions and manual attendance administration.
 - **10:** Supported attendance/history questions and end-to-end AI acceptance.
 

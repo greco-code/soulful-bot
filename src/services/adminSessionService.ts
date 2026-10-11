@@ -9,7 +9,12 @@ import type { SetupReview, BindingTarget } from './setupReview';
 export interface AdminForm {
   setupReview?: SetupReview;
   deliveryReview?: DeliveryReview;
-  ai?: { request: string; messageId?: number; connectTarget?: BindingTarget };
+  ai?: {
+    request: string;
+    messageId?: number;
+    connectTarget?: BindingTarget;
+    referenceTime?: string;
+  };
   advanced?: boolean;
   returnTo?: 'home' | 'settings' | 'venues' | 'admins' | 'orgs' | 'event';
   id?: string;

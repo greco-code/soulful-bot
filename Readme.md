@@ -880,7 +880,7 @@ and [grammY menu guidance](https://grammy.dev/plugins/menu), using the existing 
 implementation. Formatting stays deterministic; AI can propose reviewed wording later.
 
 
-### AI administration (checkpoints 9.1–9.4)
+### AI administration (checkpoints 9.1–9.4a)
 
 Save `GEMINI_API_KEY` in the ignored `.env.dev` and restart the development bot.
 `GEMINI_MODEL` defaults to pinned `gemini-3.5-flash-lite`. Explicit `gemini-3.8-flash`, `gemini-2.5-flash` and
@@ -901,6 +901,14 @@ Reply to the bot's question to clarify. Review the full preview, then reply to t
 message with `да` to publish or `нет` to cancel. Buttons remain an alternative.
 For edits, reply to an event card with a request such as `Перенеси начало на 19:00`,
 or identify the event by saved venue/date. Every edit needs its own reviewed confirmation.
+
+Complete event requests can include a one-off location, relative start, duration and
+event-only price, for example `Создай событие сегодня через час, локация High Park,
+бесплатно, на 3 часа`. Unsaved locations do not require a street address and are not
+added to saved venues. Relative times use Toronto and the original request clock.
+Private follow-ups continue a pending question without requiring Telegram Reply;
+publication confirmation still requires replying to the current preview with `да`.
+Free club event posts omit payment instructions; shared defaults remain unchanged.
 
 AI also supports saved venues and organisation-wide fees/currency/payment/limits/hours,
 signup/announcement templates and announcement-link preference. For example:
