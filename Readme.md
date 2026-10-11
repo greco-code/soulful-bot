@@ -921,6 +921,9 @@ upcoming/past event browsing with date/venue filters. For example:
 - Reply to an event card: `Выключи закрепление регистрации для этого события`.
 - Reply to an event card: `Проверь публикации` or `Повтори неудачные отправки`.
 
+During an authorised AI request the bot shows a quiet `⏳ Обрабатываю запрос…`
+message in the same chat/topic and removes it after the result or error arrives.
+
 Specify organisation-wide preferences or an event; ambiguous scope asks for clarification.
 Use saved chat/topic names. Attendance alerts can only target eligible private destinations.
 Event searches remain in context so a follow-up can select an older event by its name/date.

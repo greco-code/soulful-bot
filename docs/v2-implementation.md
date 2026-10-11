@@ -346,6 +346,15 @@ retains history/questions and final AI acceptance; steps 11–12 are unchanged.
 
 #### 9.3 — AI notifications, pins, publication and discovery — complete
 
+Follow-up 2026-10-11: authorised AI requests show a quiet processing message before
+loading context/waiting for Gemini, labelled with the actor in admin chats and routed
+to the current topic. The temporary message is removed after the normal result/error.
+Failed progress send/cleanup is logged in English and does not block the response or
+repeat the AI call. Commands, local confirmations, disabled AI and rejected access
+do not show processing feedback. Verified 309 unit tests, lint:fix/lint, types, build
+and diff checks; no database logic changed, so PostgreSQL suites were not repeated.
+Dedicated development bot restarted. Step 9.4 remains pending; no production changes.
+
 Added strict intents for local event lists/cards, past/date/venue searches and pagination,
 publication status, reviewed safe publication retries and organisation/event notification
 and pin preferences. Destination references resolve only to saved scoped groups/topics;

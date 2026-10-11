@@ -84,6 +84,76 @@ beforeEach(() => {
   }));
 });
 
+it('shows a quiet processing message before waiting for AI and removes only that message after the preview', async () => {
+  const { ctx, telegram } = privateContext();
+  const remove = jest.spyOn(ctx.api, 'deleteMessage').mockResolvedValue(true);
+
+  telegram.mockImplementationOnce(async () => ({
+    ok: true,
+    result: { ...message, from: botInfo, message_id: 88 },
+  }));
+
+  let finish: (value: typeof intent) => void = () => {
+    throw new Error('Provider not started');
+  };
+
+  let started: () => void = () => {
+    throw new Error('Provider not started');
+  };
+
+  const began = new Promise<void>((resolve) => {
+    started = resolve;
+  });
+
+  const pending = new Promise<typeof intent>((resolve) => {
+    finish = resolve;
+  });
+
+  jest.mocked(interpretEvent).mockImplementationOnce(() => {
+    started();
+
+    return pending;
+  });
+  const running = aiEvents(config)(ctx, jest.fn());
+
+  await began;
+  expect(JSON.stringify(telegram.mock.calls)).toContain(
+    '⏳ Обрабатываю запрос… Пожалуйста, подождите.',
+  );
+  expect(JSON.stringify(telegram.mock.calls)).toContain('"disable_notification":true');
+  expect(eventDrafts.prepare).not.toHaveBeenCalled();
+  expect(remove).not.toHaveBeenCalled();
+  finish(intent);
+  await running;
+  expect(remove).toHaveBeenCalledWith(123, 88);
+  expect(eventDrafts.prepare).toHaveBeenCalled();
+});
+
+it('cleans up processing feedback on provider failure and keeps a failed cleanup from hiding the error', async () => {
+  const { ctx, telegram } = privateContext();
+
+  const remove = jest
+    .spyOn(ctx.api, 'deleteMessage')
+    .mockRejectedValue(new Error('Synthetic deletion failure'));
+
+  jest.mocked(interpretEvent).mockRejectedValueOnce(new AiError('ai_quota'));
+  await aiEvents(config)(ctx, jest.fn());
+  expect(remove).toHaveBeenCalled();
+  expect(JSON.stringify(telegram.mock.calls)).toContain('Лимит бесплатного');
+  expect(interpretEvent).toHaveBeenCalledTimes(1);
+});
+
+it('continues normally if processing feedback cannot be sent', async () => {
+  const { ctx, telegram } = privateContext();
+  const remove = jest.spyOn(ctx.api, 'deleteMessage').mockResolvedValue(true);
+
+  telegram.mockRejectedValueOnce(new Error('Synthetic progress send failure'));
+  await aiEvents(config)(ctx, jest.fn());
+  expect(eventDrafts.prepare).toHaveBeenCalled();
+  expect(interpretEvent).toHaveBeenCalledTimes(1);
+  expect(remove).not.toHaveBeenCalled();
+});
+
 it('prepares only the requested shared settings patch and does not execute it', async () => {
   jest.mocked(interpretEvent).mockResolvedValue({
     ...intent,
@@ -227,7 +297,7 @@ it('rejects non-admins before retrieving context or calling Gemini', async () =>
 });
 
 it('accepts an explicit bot mention only in its actor-bound configured admin topic', async () => {
-  const { ctx } = context({
+  const { ctx, telegram } = context({
     update_id: 1,
     message: {
       ...message,
@@ -240,6 +310,8 @@ it('accepts an explicit bot mention only in its actor-bound configured admin top
   ctx.adminSession = { ...session, chat_id: '-100123', topic_id: 5 };
   await aiEvents(config)(ctx, jest.fn());
   expect(eventDrafts.prepare).toHaveBeenCalled();
+  expect(JSON.stringify(telegram.mock.calls)).toContain('Test · ⏳ Обрабатываю запрос');
+  expect(JSON.stringify(telegram.mock.calls)).toContain('"message_thread_id":5');
 });
 
 it('ignores ordinary group conversation and manual form input', async () => {

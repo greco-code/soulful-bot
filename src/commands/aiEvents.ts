@@ -110,6 +110,8 @@ export function aiEvents(config: AppConfig['ai']) {
       return;
     }
 
+    let progressId: number | undefined;
+
     try {
       const user = source(ctx);
 
@@ -184,6 +186,26 @@ export function aiEvents(config: AppConfig['ai']) {
 
       if (request.length > 3000) {
         throw new DraftInputError('Запрос слишком длинный. Начните новый короткий запрос.');
+      }
+
+      try {
+        const text = '⏳ Обрабатываю запрос… Пожалуйста, подождите.';
+
+        const progress = await ctx.reply(
+          ctx.chat?.type === 'private' ? text : `${ctx.from!.first_name} · ${text}`,
+          {
+            message_thread_id: user.topicId || undefined,
+            disable_notification: true,
+          },
+        );
+
+        progressId = progress.message_id;
+      } catch (error) {
+        logger.warn('AI processing message could not be sent; request continues', {
+          error,
+          operation: 'ai_progress',
+          updateId: ctx.update.update_id,
+        });
       }
 
       // Services authorise before loading context. Financial text/rosters are never provider context.
@@ -414,6 +436,18 @@ export function aiEvents(config: AppConfig['ai']) {
               : 'ИИ сейчас недоступен или не смог распознать запрос. Используйте /menu.',
         { message_thread_id: ctx.adminActor?.topicId || ctx.destination?.topic_id || undefined },
       );
+    } finally {
+      if (progressId !== undefined && ctx.chat) {
+        try {
+          await ctx.api.deleteMessage(ctx.chat.id, progressId);
+        } catch (error) {
+          logger.warn('AI processing message could not be removed; result is retained', {
+            error,
+            operation: 'ai_progress_cleanup',
+            updateId: ctx.update.update_id,
+          });
+        }
+      }
     }
   };
 }

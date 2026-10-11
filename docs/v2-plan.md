@@ -183,6 +183,9 @@ those checks remain required before production release. Implement this scope inc
 Every checkpoint preserves the permissions, minimised context and button-optional scope below.
 
 - Use the official Gemini SDK with a configurable free-tier model and no automatic paid fallback. Commands/buttons continue working during AI failures.
+  Show a quiet, actor/topic-specific processing message after authorisation while
+  preparing context and awaiting AI. Remove it after the result/error; status-message
+  failures must not trigger another AI call or block the normal response.
   Default to pinned `gemini-3.8-flash` with low thinking; Google rejects 2.5 Flash
   generation for new users. Verify model access with a synthetic request, not listing alone.
 - Process explicit mentions/replies from authorised admins in approved admin destinations. Use typed internal actions; no MCP server is needed.
