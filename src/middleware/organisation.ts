@@ -3,15 +3,25 @@ import type { BotContext } from '../types';
 import { organisations } from '../services/organisations';
 import type { EventScope } from '../services/organisationService';
 
+export function chatTopic(ctx: BotContext): number {
+  const message = ctx.message || ctx.callbackQuery?.message;
+
+  // Reply chains in ordinary supergroups are not configurable forum topics.
+  return message && 'is_topic_message' in message && message.is_topic_message
+    ? message.message_thread_id || 0
+    : 0;
+}
+
 export function eventScope(ctx: BotContext): EventScope | null {
   if (!ctx.destination || !ctx.chat) {
     return null;
   }
 
-  const message = ctx.message || ctx.callbackQuery?.message;
-  const topicId = message && 'message_thread_id' in message ? message.message_thread_id || 0 : 0;
-
-  return { organisationId: ctx.destination.organisation_id, chatId: ctx.chat.id, topicId };
+  return {
+    organisationId: ctx.destination.organisation_id,
+    chatId: ctx.chat.id,
+    topicId: chatTopic(ctx),
+  };
 }
 
 export async function resolveOrganisation(
@@ -54,8 +64,7 @@ export async function resolveOrganisation(
     return;
   }
 
-  const message = ctx.message || ctx.callbackQuery?.message;
-  const topicId = message && 'message_thread_id' in message ? message.message_thread_id || 0 : 0;
+  const topicId = chatTopic(ctx);
 
   if (ctx.chat) {
     ctx.destination = (await organisations.resolve(ctx.chat.id, topicId)) || undefined;
@@ -102,7 +111,7 @@ export async function requireRegistrationDestination(
 ): Promise<void> {
   if (!eventScope(ctx) || !ctx.destination?.purposes.includes('registrations')) {
     await ctx.reply('Этот чат/тема не настроены для регистрации.', {
-      message_thread_id: ctx.message?.message_thread_id,
+      message_thread_id: chatTopic(ctx) || undefined,
     });
 
     return;

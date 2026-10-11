@@ -754,6 +754,8 @@ targets the initiating admin; ordinary conversation, other users, wrong topics a
 prompts are ignored as input. Inline buttons keep Back/Cancel/Menu, current access and
 ownership checks. Group menus do not install the bottom reply keyboard. Forms, current
 prompt and panel survive restart with the same one-hour expiry; `/menu` offers Resume.
+Ordinary supergroup reply threads use the chat's topic-zero binding; only actual
+forum-topic messages select a configured topic. A reply-chain ID is not a topic binding.
 Migration `012_group_administration.sql` preserves private sessions and adds topic scope
 and current input-prompt identity. No legacy migration is modified.
 

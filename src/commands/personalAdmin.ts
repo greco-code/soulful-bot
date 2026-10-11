@@ -25,6 +25,7 @@ import { publicationReport } from '../services/publicationValues';
 import { menuMessage } from '../utils/menuMessage';
 import { logger } from '../utils/logger';
 import { MessageText } from '../const';
+import { chatTopic } from '../middleware/organisation';
 import {
   formLabels,
   visibleFormLabels,
@@ -1333,7 +1334,7 @@ export async function personalText(ctx: BotContext, next: () => Promise<void>): 
     (!ctx.destination?.purposes.includes('admin') ||
       ctx.adminSession.actor_id !== String(ctx.from?.id) ||
       ctx.adminSession.chat_id !== String(ctx.chat?.id) ||
-      (ctx.adminSession.topic_id ?? 0) !== (ctx.message?.message_thread_id ?? 0) ||
+      (ctx.adminSession.topic_id ?? 0) !== chatTopic(ctx) ||
       !ctx.adminSession.input_message_id ||
       ctx.message.reply_to_message?.message_id !== ctx.adminSession.input_message_id ||
       ctx.message.reply_to_message.from?.id !== ctx.me.id)

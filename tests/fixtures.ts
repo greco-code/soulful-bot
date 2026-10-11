@@ -44,6 +44,7 @@ export const message = {
   text: 'Game night',
   from: user,
   message_thread_id: 5,
+  is_topic_message: true as const,
   reply_to_message: undefined,
   reply_markup: { inline_keyboard: [[{ text: 'Join', callback_data: 'add:7' }]] },
 };

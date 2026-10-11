@@ -115,6 +115,11 @@ flows. Verify two admins and two topics, revoked roles/bindings, stale callbacks
 private history, creation/editing confirmation and publication/topic routing. Finish
 the remaining 8.4 live gate before AI; completed checkpoints and steps 9–12 stay intact.
 
+Reply routing distinguishes an actual forum-topic message (`is_topic_message`) from
+an ordinary supergroup reply thread. Ordinary groups and the General topic use the
+configured topic-zero source; an incidental reply-thread ID must not change the source
+or silently discard a valid prompted reply.
+
 ## Architecture and implementation sequence
 
 ### 1. Protect production and establish tests
@@ -142,6 +147,9 @@ the remaining 8.4 live gate before AI; completed checkpoints and steps 9–12 st
 
 - Use the official Gemini SDK with a configurable free-tier model and no automatic paid fallback. Commands/buttons continue working during AI failures.
 - Process explicit mentions/replies from authorised admins in approved admin destinations. Use typed internal actions; no MCP server is needed.
+- Provide natural-language parity for existing controls in private and configured admin chats: event discovery/creation/editing/publication/status/retries, attendee administration/history, venues/hours, shared settings (fees/currency/payment/capacity), signup/announcement templates, notifications/destinations, pins, organisation admins and chat/topic bindings. Organisation selection remains private and shows only permitted organisations; organisation creation and app-wide actions remain private and app-admin restricted. Resolve people/chats/topics through trusted current context or known records; ask for clarification when names are ambiguous or unknown.
+- Extend authorised natural-language signup/cancellation and guest addition/removal to regular participants in registration destinations, using their Telegram identity and existing attendance/capacity/replay rules. Never give participant requests admin access, sensitive history or access to another organisation.
+- Make buttons optional for all these workflows: ask clarifying questions conversationally, show the resolved action/preview, and accept an explicit text confirmation/rejection tied to the current actor/chat/topic/organisation/action/revision. Confirmation is validated locally and rechecks permissions; another person's “yes”, ordinary chat, expired reviews and replayed confirmations cannot execute anything. Payment, role, routing and other configuration changes also require review. Keep commands/buttons as a fallback during quota/provider failures; free AI availability cannot be guaranteed.
 - Authorise before retrieving context. Derive organisation/user identity from trusted application context. Validate model arguments with Zod, then enforce ownership, permissions, business rules, and allowed destinations in application code.
 - Require previews and confirmation for AI-requested publication and event changes. Bind confirmation to the actor, organisation, action, and draft revision; revalidate before execution and prevent replay.
 - Provide no shell, raw SQL, credentials, filesystem, arbitrary network access, or unrestricted Telegram sending. Treat prompts, stored text, and model output as untrusted; escape Telegram formatting and filter returned fields.

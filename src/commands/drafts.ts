@@ -7,7 +7,7 @@ import { positiveId } from '../services/organisationService';
 import { InlineKeyboard } from 'grammy';
 import type { Bot, Context } from 'grammy';
 import type { BotContext } from '../types';
-import { eventScope } from '../middleware/organisation';
+import { eventScope, chatTopic } from '../middleware/organisation';
 import { eventDrafts } from '../services/eventDrafts';
 import { DraftInputError, object, integer } from '../services/eventDraftValues';
 import type { DraftActor } from '../services/eventDraftService';
@@ -52,8 +52,7 @@ async function reply(
   } = {},
 ): Promise<void> {
   const { draftId, publish, eventId, eventPreview } = options;
-  const message = ctx.message || ctx.callbackQuery?.message;
-  const topic = message && 'message_thread_id' in message ? message.message_thread_id : undefined;
+  const topic = chatTopic(ctx) || undefined;
 
   if (ctx.adminSession) {
     const keyboard = new InlineKeyboard();

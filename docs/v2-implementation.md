@@ -37,6 +37,19 @@ Use one focused commit per completed, verified step. Do not automatically push o
 
 ## Checkpoint 8.10 — Administration in configured groups/topics — complete
 
+Follow-up 2026-10-11: corrected ordinary-supergroup reply routing. An incidental
+reply-thread ID previously became a destination/topic ID and silently bypassed the
+group form. Source lookup, form guards, draft replies and destination bindings now
+use actual topic-message identity; ordinary replies use topic zero. Read-only checks
+confirmed the approved development admin group is a non-forum supergroup. Added a
+full-handler regression for an ordinary reply with a thread ID, retaining actual forum
+topic routing and ignoring ordinary conversation. Verified 256 unit tests, lint:fix,
+lint, types, build and diff checks; no schema/SQL change requiring migration. Dedicated
+development bot restarted; acceptance of a fresh Telegram reply remains manual.
+Expanded pending AI requirements to natural-language parity for existing admin and
+participant actions with optional buttons, scoped text confirmations and unchanged
+role/privacy/provider-failure safeguards; no AI implementation in this follow-up.
+
 Added the checkpoint to the canonical roadmap without changing completed sections or
 future steps. Reused existing screens/services for group /menu, event controls, reviewed
 creation/editing, venues/defaults, notifications, pins and organisation admins. Group
@@ -285,9 +298,9 @@ database initialisation and polling verified. Actual new Telegram appearance rem
 development check, as do 8.4's outstanding live acceptance scenarios. No production changes,
 push or deployment. The full roadmap and future steps remain intact.
 
-### 9. AI event creation and updates — pending
+### 9. AI control of existing workflows — pending
 
-Add the official Gemini SDK and schema validation. Interpret authorised English/Russian requests into existing application actions with scoped context and confirmation. Test adversarial input, ambiguous dates/venues, stale confirmations, and free-quota failures using fixed model responses.
+Add the official Gemini SDK and schema validation. Provide conversational parity for existing admin controls: events/publication/attendance, venues, shared settings/payment/templates, notifications/pins, organisation admins and chat/topic bindings. Keep organisation creation/selection and app-wide access private. Regular participants may request only their own signup/cancellation/guest actions in registration destinations. Clarifications and locally validated actor/source/revision-bound text confirmations make buttons optional; existing commands/buttons remain provider-failure fallbacks. Test adversarial input, ambiguous dates/venues/names, stale/foreign/replayed confirmations and free-quota failures using fixed model responses. Do not expose raw SQL/network/credentials or invent username/chat resolution.
 
 ### 10. AI attendance/history questions and development checks — pending
 

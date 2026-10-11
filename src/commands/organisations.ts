@@ -3,6 +3,7 @@ import { logger } from '../utils/logger';
 import type { Bot, Context } from 'grammy';
 import { organisations } from '../services/organisations';
 import { positiveId, purposes, Purpose } from '../services/organisationService';
+import { chatTopic } from '../middleware/organisation';
 
 class SetupInputError extends Error {}
 
@@ -43,7 +44,7 @@ export async function organisationCommand(ctx: Context): Promise<void> {
   const actor = ctx.from?.id;
 
   const reply = (text: string) =>
-    ctx.reply(text, { message_thread_id: ctx.message?.message_thread_id });
+    ctx.reply(text, { message_thread_id: chatTopic(ctx) || undefined });
 
   if (!actor || !command) {
     return;
@@ -141,11 +142,7 @@ export async function organisationCommand(ctx: Context): Promise<void> {
             throw new SetupInputError('Боту нужны права удаления сообщений');
           }
 
-          if (
-            ctx.message?.message_thread_id &&
-            chat.type === 'supergroup' &&
-            !bot.can_manage_topics
-          ) {
+          if (chatTopic(ctx) && chat.type === 'supergroup' && !bot.can_manage_topics) {
             throw new SetupInputError('Для темы боту нужны права управления темами');
           }
         }
@@ -154,18 +151,14 @@ export async function organisationCommand(ctx: Context): Promise<void> {
           actor,
           org,
           chatId,
-          ctx.message?.message_thread_id || 0,
+          chatTopic(ctx),
           tokens.join(' '),
           selected as Purpose[],
           isPrivate,
         );
 
         if ('title' in chat && chat.title) {
-          await organisations.recordChatTitle(
-            chatId,
-            ctx.message?.message_thread_id || 0,
-            chat.title,
-          );
+          await organisations.recordChatTitle(chatId, chatTopic(ctx), chat.title);
         }
 
         await reply('Чат/тема назначены организации.');
