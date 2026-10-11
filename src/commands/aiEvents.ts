@@ -1,0 +1,290 @@
+import { InlineKeyboard } from 'grammy';
+import type { BotContext } from '../types';
+import type { AppConfig } from '../config/config';
+import { interpretEvent } from '../ai/gemini';
+import { AiError } from '../ai/eventIntent';
+import type { EventChoices } from '../ai/eventIntent';
+import { adminSessions } from '../services/adminSessions';
+import { organisations } from '../services/organisations';
+import { eventDiscovery } from '../services/eventDiscovery';
+import { eventDrafts } from '../services/eventDrafts';
+import { DraftInputError, torontoDate } from '../services/eventDraftValues';
+import { actor, source, useSession, button } from './adminMenu/context';
+import { confirm, dispatch } from './adminMenu/actions';
+import { menuMessage } from '../utils/menuMessage';
+import { mentionsBot } from '../utils/botMention';
+import { logger } from '../utils/logger';
+
+const yes = /^(да|yes|confirm|подтверждаю|опубликовать|сохранить)[.!]?$/i;
+const no = /^(нет|no|cancel|отмена)[.!]?$/i;
+
+export function aiEvents(config: AppConfig['ai']) {
+  return async (ctx: BotContext, next: () => Promise<void>): Promise<void> => {
+    const input = ctx.message?.text?.trim();
+    const session = ctx.adminSession;
+    const reply = ctx.message?.reply_to_message;
+
+    const addressed =
+      ctx.chat?.type === 'private' || mentionsBot(ctx) || reply?.from?.id === ctx.me.id;
+
+    if (!input || input.startsWith('/') || input === 'Меню' || !addressed || session?.form?.field) {
+      await next();
+
+      return;
+    }
+
+    if (!config && !session?.form?.ai) {
+      await next();
+
+      return;
+    }
+
+    try {
+      const user = source(ctx);
+
+      if (!session || session.organisation_id === null) {
+        throw new DraftInputError('Сначала выберите организацию через /menu.');
+      }
+
+      if (
+        session.actor_id !== String(user.actorId) ||
+        session.chat_id !== String(user.chatId) ||
+        (session.topic_id ?? 0) !== user.topicId ||
+        (ctx.destination && ctx.destination.organisation_id !== session.organisation_id) ||
+        !(await organisations.canManage(user.actorId, session.organisation_id))
+      ) {
+        throw new DraftInputError('Нет доступа: нужны права администратора организации.');
+      }
+
+      useSession(ctx, session);
+      const owner = actor(session);
+
+      const responding = Boolean(
+        session.form?.ai &&
+        reply?.from?.id === ctx.me.id &&
+        reply.message_id === session.form.ai.messageId,
+      );
+
+      if (yes.test(input) || no.test(input)) {
+        if (!responding) {
+          throw new DraftInputError('Ответьте на текущий предпросмотр или вопрос бота.');
+        }
+
+        if (yes.test(input) && !session.form?.draftId) {
+          throw new DraftInputError(
+            'Сначала уточните данные события. Публикация требует предпросмотра.',
+          );
+        }
+
+        const claimed = await adminSessions.change(session, {});
+
+        useSession(ctx, claimed);
+
+        if (no.test(input)) {
+          await dispatch(ctx, claimed, 'cancel');
+        } else {
+          await confirm(ctx, claimed);
+        }
+
+        return;
+      }
+
+      if (!config) {
+        throw new AiError('ai_unavailable');
+      }
+
+      if (session.form && !session.form.ai) {
+        throw new DraftInputError(
+          'Есть незавершённая форма. Продолжите её или отмените через /menu.',
+        );
+      }
+
+      if (
+        ctx.chat?.type !== 'private' &&
+        session.form?.ai &&
+        reply?.from?.id === ctx.me.id &&
+        !responding &&
+        !mentionsBot(ctx)
+      ) {
+        throw new DraftInputError(
+          'Вопрос устарел. Ответьте на последний вопрос бота или начните новый запрос с упоминания.',
+        );
+      }
+
+      const request = responding ? `${session.form!.ai!.request}\nУточнение: ${input}` : input;
+
+      if (request.length > 3000) {
+        throw new DraftInputError('Запрос слишком длинный. Начните новый короткий запрос.');
+      }
+
+      // Services authorise before loading context. Financial text/rosters are never provider context.
+      const configuration = await eventDrafts.configuration(owner);
+      const events = await eventDiscovery.list(owner);
+      const repliedId = reply ? await eventDiscovery.lookup(owner, reply.message_id) : null;
+
+      if (repliedId && !events.some((row) => row.id === repliedId)) {
+        events.unshift(await eventDiscovery.event(owner, repliedId));
+      }
+
+      const venues = configuration.venues.slice(0, 40);
+      const candidates = events.slice(0, 11);
+
+      const choices: EventChoices = {
+        today: torontoDate(),
+        venues: venues.map((venue, i) => ({
+          ref: `V${i + 1}`,
+          name: venue.name,
+          aliases: venue.aliases,
+        })),
+        events: candidates.map((event, i) => ({
+          ref: `E${i + 1}`,
+          venue: event.venue,
+          startsAt: event.starts_at?.toISOString() ?? null,
+          endsAt: event.ends_at?.toISOString() ?? null,
+        })),
+        repliedEventRef: repliedId
+          ? `E${candidates.findIndex((row) => row.id === repliedId) + 1}`
+          : null,
+      };
+      const intent = await interpretEvent(config, request, choices);
+
+      if (intent.action === 'unsupported') {
+        await ctx.reply(
+          'Пока ИИ умеет создавать события и менять площадку, дату и время. Остальные функции доступны через /menu.',
+          { message_thread_id: user.topicId || undefined },
+        );
+
+        return;
+      }
+
+      const venue = intent.venueRef ? venues[Number(intent.venueRef.slice(1)) - 1] : undefined;
+
+      const selected = intent.eventRef
+        ? candidates[Number(intent.eventRef.slice(1)) - 1]
+        : undefined;
+      const kind = intent.action === 'edit_event' ? 'edit' : 'event';
+
+      const missing =
+        intent.action === 'clarify'
+          ? intent.missing
+          : kind === 'event' && !venue
+            ? 'venue'
+            : kind === 'event' && !intent.date
+              ? 'date'
+              : kind === 'edit' && !selected
+                ? 'event'
+                : null;
+
+      if ((intent.venueRef && !venue) || (intent.eventRef && !selected)) {
+        throw new DraftInputError(
+          'Площадка или событие не найдены. Уточните сохранённое название и дату.',
+        );
+      }
+
+      if (missing || intent.action === 'clarify') {
+        const question =
+          missing === 'venue'
+            ? `Укажите сохранённую площадку: ${venues.map((row) => row.name).join(', ') || 'площадок пока нет'}.`
+            : missing === 'date'
+              ? 'На какую дату открыть событие? Например, «18 октября».'
+              : missing === 'event'
+                ? 'Какое событие изменить? Укажите его дату и площадку или ответьте на его карточку.'
+                : 'Что изменить: площадку, дату или время?';
+
+        const current = await adminSessions.change(session, {
+          newForm: !session.form,
+          form: { kind, field: null, values: {}, ai: { request } },
+        });
+
+        useSession(ctx, current);
+
+        const ids = await menuMessage(
+          ctx,
+          `${question}\n\nОтветьте на это сообщение.`,
+          new InlineKeyboard().text('Отмена', button(current, 'cancel')),
+        );
+
+        await adminSessions.rememberAiMessage(current, ids[ids.length - 1]);
+
+        return;
+      }
+
+      if (intent.eventRef && kind === 'event') {
+        throw new AiError('ai_invalid_response');
+      }
+
+      const values = kind === 'edit' ? await eventDrafts.editable(owner, selected!.id) : {};
+
+      const settings =
+        typeof values.settings === 'object' && values.settings !== null ? values.settings : {};
+
+      const changes = {
+        ...(intent.venueRef ? { venueId: venue!.id, venue: venue!.name } : {}),
+        ...(intent.date ? { date: intent.date, endDate: intent.endDate ?? intent.date } : {}),
+        ...(intent.endDate ? { endDate: intent.endDate } : {}),
+        settings: {
+          ...settings,
+          ...(intent.startTime ? { startTime: intent.startTime } : {}),
+          ...(intent.endTime ? { endTime: intent.endTime } : {}),
+        },
+      };
+
+      if (
+        kind === 'edit' &&
+        !intent.venueRef &&
+        !intent.date &&
+        !intent.endDate &&
+        !intent.startTime &&
+        !intent.endTime
+      ) {
+        throw new DraftInputError('Укажите, что изменить в событии.');
+      }
+
+      const draftValues = { ...values, ...changes };
+      const preview = await eventDrafts.prepare(owner, kind, draftValues);
+
+      const current = await adminSessions.change(session, {
+        newForm: !session.form,
+        form: {
+          kind,
+          field: null,
+          values: draftValues,
+          draftId: preview.id,
+          returnTo: kind === 'edit' ? 'event' : 'home',
+          ai: { request },
+        },
+      });
+
+      useSession(ctx, current);
+
+      const ids = await menuMessage(
+        ctx,
+        `${preview.text}\n\nОтветьте на этот предпросмотр «да», чтобы ${kind === 'edit' ? 'сохранить изменения' : 'опубликовать'}, или «нет», чтобы отменить.`,
+        new InlineKeyboard()
+          .text(kind === 'event' ? 'Опубликовать' : 'Сохранить', button(current, 'confirm'))
+          .row()
+          .text('Изменить', button(current, 'back'))
+          .text('Отмена', button(current, 'cancel')),
+      );
+
+      await adminSessions.rememberAiMessage(current, ids[ids.length - 1]);
+      await eventDiscovery.saveCard(owner, ids[ids.length - 1], null, preview.id);
+    } catch (error) {
+      logger.warn('AI event request rejected or failed', {
+        error,
+        operation: 'ai_event',
+        updateId: ctx.update.update_id,
+      });
+      await ctx.reply(
+        error instanceof DraftInputError
+          ? error.message
+          : error instanceof AiError && error.code === 'ai_quota'
+            ? 'Лимит бесплатного ИИ исчерпан. Попробуйте позже или используйте /menu.'
+            : error instanceof AiError && error.code === 'ai_configuration'
+              ? 'Gemini отклонил запрос. Администратору приложения нужно проверить API-ключ и доступ к модели. Пока используйте /menu.'
+              : 'ИИ сейчас недоступен или не смог распознать запрос. Используйте /menu.',
+        { message_thread_id: ctx.adminActor?.topicId || ctx.destination?.topic_id || undefined },
+      );
+    }
+  };
+}

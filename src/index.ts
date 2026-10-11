@@ -55,7 +55,7 @@ initDb()
   .then(async () => {
     await organisations.bootstrapAppAdmin(appConfig.adminId);
 
-    setupBotCommands(bot);
+    setupBotCommands(bot, appConfig.ai);
     setDeliveryWake(deliveries.wake);
     deliveries.wake();
 

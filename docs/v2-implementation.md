@@ -33,7 +33,8 @@ Use one focused commit per completed, verified step. Do not automatically push o
 - Checkpoint 8.9 complete: simplified Home/Settings hierarchy, short publication buttons, spaced event/history/alert text, attendance direction markers, field-specific hints and a persistent private Menu shortcut that preserves forms. Development visual acceptance remains manual.
 - Checkpoint 8.10 complete: shared administration menus in configured groups/topics, actor/chat/topic session isolation, selective reply-only prompts, fixed group organisation and preserved private history boundaries; interactive development acceptance remains manual.
 - Checkpoint 8.11 complete: live visibility checks for private alerts, recoverable menu-error controls, bounded roster presentation, safe rebound-session reset and direct menu-module separation; unused global-admin helpers removed from v2.
-- Next: finish the remaining 8.4 live checks before starting AI step 9; steps 9–12 and all completed checkpoint records remain intact.
+- Checkpoint 9.1 complete locally: optional Gemini integration, strict event intents, authorised creation/editing and persisted reply-bound text confirmation. Live generation remains unverified: the development key returns HTTP 404.
+- Next: checkpoint 9.2 (venues/shared settings). George authorised development AI while interactive checks continue; they remain required before production. All earlier checkpoint records remain intact.
 - Production database location, backups, credentials, and chat mappings have not been verified. Development setup is recorded below.
 
 ## Checkpoint 8.11 — Review fixes and limited cleanup — complete
@@ -330,9 +331,50 @@ database initialisation and polling verified. Actual new Telegram appearance rem
 development check, as do 8.4's outstanding live acceptance scenarios. No production changes,
 push or deployment. The full roadmap and future steps remain intact.
 
-### 9. AI control of existing workflows — pending
+### 9. AI control of existing workflows — in progress
 
 Add the official Gemini SDK and schema validation. Provide conversational parity for existing admin controls: events/publication/attendance, venues, shared settings/payment/templates, notifications/pins, organisation admins and chat/topic bindings. Keep organisation creation/selection and app-wide access private. Regular participants may request only their own signup/cancellation/guest actions in registration destinations. Clarifications and locally validated actor/source/revision-bound text confirmations make buttons optional; existing commands/buttons remain provider-failure fallbacks. Test adversarial input, ambiguous dates/venues/names, stale/foreign/replayed confirmations and free-quota failures using fixed model responses. Do not expose raw SQL/network/credentials or invent username/chat resolution.
+
+George authorised development AI to start while the remaining interactive checks continue;
+the live gate remains required before production release. Work through the canonical scope
+one checkpoint at a time: 9.1 provider/event drafts/text confirmation; 9.2 venues/settings;
+9.3 notifications/pins/publication/discovery; 9.4 admins/destinations/organisations;
+9.5 participant/manual attendance. Checkpoint 9.1 is complete locally; 9.2–9.5 remain pending. Step 10
+retains history/questions and final AI acceptance; steps 11–12 are unchanged.
+
+#### 9.1 — Gemini event drafts and conversational confirmation — complete locally
+
+Optional `GEMINI_API_KEY`/pinned `GEMINI_MODEL` configuration uses the official
+`@google/genai` SDK and Zod strict JSON validation. These dependencies implement the
+provider boundary and shared runtime/schema validation; unrelated versions remain
+unchanged. No model tools, MCP server, schema migration, automatic retries or paid
+provider fallback. An enabled billing account can still incur Google's charges;
+use a Free-tier project with billing disabled.
+
+Private selected-organisation requests and explicit mentions/replies in configured
+admin chats/topics prepare existing reviewed event drafts. Venue/date/hours are the
+only supported changes. Saved venue hours/payment/templates remain locally resolved.
+Provider context contains reference choices and dates, excluding payment/contact text,
+rosters, credentials and internal database IDs. User requests themselves go to Gemini;
+administrators should not put secrets in them. Permissions/source are checked before
+context loading and again through existing confirmation services.
+
+Clarification and review state persist in actor/chat/topic-scoped JSONB forms with
+the existing one-hour lifetime. Reply `да`/`нет` to the current bot question/preview;
+confirmation claims the current revision before the existing action executes. Stale,
+foreign and navigated-away reviews cannot confirm. Commands/buttons remain available
+when AI is absent, invalid, unavailable or quota-limited. Settings/attendance AI
+controls remain later increments.
+
+Verified: 283 unit tests; 119 PostgreSQL integration tests on each of 17 and 18;
+lint:fix, lint, types, build, unused-symbol and diff checks. Coverage includes strict
+output, sanitised provider errors, optional configuration, scoped mentions, forbidden
+references, preserved edit settings, reply confirmation/rejection, persisted reviews,
+expiration and delayed/stale-session protection. Live synthetic Gemini requests returned
+HTTP 404 with the saved development key using both SDK and direct API; listing model
+names succeeded. No raw provider errors or credentials were logged. Interactive AI
+generation remains unverified until provider access is resolved. No production changes,
+push or deployment; steps 9.2–12 and previous checkpoint records remain intact.
 
 ### 10. AI attendance/history questions and development checks — pending
 

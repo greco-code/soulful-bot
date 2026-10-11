@@ -74,7 +74,19 @@ jest.mock('../src/services/adminSessions', () => ({
     change: jest.fn(),
     rememberPanel: jest.fn(),
     rememberPrompt: jest.fn(),
+    rememberAiMessage: jest.fn(),
     remember: jest.fn(),
     people: jest.fn(),
   },
+}));
+
+export const aiGenerate = jest.fn<
+  Promise<{ text?: string }>,
+  [import('@google/genai').GenerateContentParameters]
+>(() => {
+  throw new Error('Tests must mock AI responses');
+});
+
+jest.mock('@google/genai', () => ({
+  GoogleGenAI: jest.fn(() => ({ models: { generateContent: aiGenerate } })),
 }));

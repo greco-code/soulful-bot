@@ -165,6 +165,23 @@ all completed records and future AI/release steps intact.
 
 ### 4. Add controlled AI administration
 
+George authorised starting development AI while the remaining interactive checks continue;
+those checks remain required before production release. Implement this scope incrementally:
+
+- **9.1:** Optional validated Gemini configuration, official SDK, strict schema output,
+  authorised private/admin-chat event creation/editing, conversational clarification and
+  persisted actor/source-bound text confirmation/rejection. Reuse existing drafts,
+  venue hours, snapshots, previews, publication and revision safeguards. No arbitrary
+  model-generated messages, tools, payment/configuration edits or participant data in
+  this checkpoint. Pin a free-tier model; missing key/quota/error leaves commands working.
+- **9.2:** Venues, shared settings/payment/template controls with reviewed text confirmation.
+- **9.3:** Notification/pin controls, publication status/retries and event discovery.
+- **9.4:** Organisation admins, destination/topic bindings and private organisation actions.
+- **9.5:** Participant signup/cancellation/guest actions and manual attendance administration.
+- **10:** Supported attendance/history questions and end-to-end AI acceptance.
+
+Every checkpoint preserves the permissions, minimised context and button-optional scope below.
+
 - Use the official Gemini SDK with a configurable free-tier model and no automatic paid fallback. Commands/buttons continue working during AI failures.
 - Process explicit mentions/replies from authorised admins in approved admin destinations. Use typed internal actions; no MCP server is needed.
 - Provide natural-language parity for existing controls in private and configured admin chats: event discovery/creation/editing/publication/status/retries, attendee administration/history, venues/hours, shared settings (fees/currency/payment/capacity), signup/announcement templates, notifications/destinations, pins, organisation admins and chat/topic bindings. Organisation selection remains private and shows only permitted organisations; organisation creation and app-wide actions remain private and app-admin restricted. Resolve people/chats/topics through trusted current context or known records; ask for clarification when names are ambiguous or unknown.

@@ -880,6 +880,34 @@ and [grammY menu guidance](https://grammy.dev/plugins/menu), using the existing 
 implementation. Formatting stays deterministic; AI can propose reviewed wording later.
 
 
+### AI event requests (checkpoint 9.1)
+
+Save `GEMINI_API_KEY` in the ignored `.env.dev` and restart the development bot.
+`GEMINI_MODEL` defaults to pinned `gemini-2.5-flash`; `gemini-2.5-flash-lite` is
+also supported. Use a Google Free-tier project with billing disabled; the application
+does not switch providers/models or retry quota failures. Model choice alone does not
+prevent charges on a billing-enabled Google project. Removing the key disables AI.
+
+Select an organisation via `/menu` in private chat, then write
+`Открой событие на следующее воскресенье на 90 Stadium Road`.
+In a configured admin chat/topic, mention the bot, for example
+`@soulfulTestBot открой событие на следующее воскресенье на 90 Stadium Road`.
+Reply to the bot's question to clarify. Review the full preview, then reply to that
+message with `да` to publish or `нет` to cancel. Buttons remain an alternative.
+For edits, reply to an event card with a request such as `Перенеси начало на 19:00`,
+or identify the event by saved venue/date. Every edit needs its own reviewed confirmation.
+
+Only event venue/date/hours are supported by AI in this checkpoint. Other settings,
+history and attendance remain available through commands/menus until later checkpoints.
+The original request and limited venue/date choices go to Gemini; keep secrets out of
+requests. Saved payment/contact text, participant lists and database IDs are excluded
+from provider context. Google Free-tier data handling is described in its
+[pricing documentation](https://ai.google.dev/gemini-api/docs/pricing).
+Missing key, quota exhaustion and provider errors leave commands/menus available.
+HTTP 400/401/403/404 errors need an app administrator to check key/model access.
+Conversational reviews expire after one hour and survive a bot restart; navigation
+invalidates old text confirmations.
+
 ### Readable event messages (checkpoint 8.5)
 
 New event previews/posts use deterministic Russian text with a friendly date,

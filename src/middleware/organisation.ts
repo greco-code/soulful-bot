@@ -2,6 +2,7 @@ import { adminSessions } from '../services/adminSessions';
 import type { BotContext } from '../types';
 import { organisations } from '../services/organisations';
 import type { EventScope } from '../services/organisationService';
+import { mentionsBot } from '../utils/botMention';
 
 export function chatTopic(ctx: BotContext): number {
   const message = ctx.message || ctx.callbackQuery?.message;
@@ -57,6 +58,7 @@ export async function resolveOrganisation(
   if (
     !ctx.callbackQuery &&
     !ctx.message?.entities?.some((entity) => entity.type === 'bot_command') &&
+    !mentionsBot(ctx) &&
     ctx.message?.reply_to_message?.from?.id !== ctx.me.id
   ) {
     await next();

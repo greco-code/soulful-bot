@@ -3,6 +3,11 @@ import { DraftInputError } from '../services/eventDraftValues';
 
 const reasons = new Map(
   Object.entries({
+    ai_quota: 'AI free-tier quota exceeded; no action executed',
+    ai_configuration:
+      'Gemini rejected the configured key, model or request (HTTP 400/401/403/404); check provider access',
+    ai_unavailable: 'AI provider unavailable; no action executed',
+    ai_invalid_response: 'AI output did not match the allowed action schema',
     '23505': 'Unique constraint violation',
     '23503': 'Foreign key constraint violation',
     '23514': 'Check constraint violation',

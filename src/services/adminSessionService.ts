@@ -5,6 +5,7 @@ import { requireAdminSource } from './adminAccess';
 import type { DraftActor } from './eventDraftService';
 
 export interface AdminForm {
+  ai?: { request: string; messageId?: number };
   advanced?: boolean;
   returnTo?: 'home' | 'settings' | 'venues' | 'admins' | 'orgs' | 'event';
   id?: string;
@@ -169,7 +170,9 @@ export class AdminSessionService {
 
       const switched =
         patch.organisationId !== undefined && patch.organisationId !== session.organisation_id;
-      const form = switched ? null : patch.form === undefined ? session.form : patch.form;
+      const proposed = switched ? null : patch.form === undefined ? session.form : patch.form;
+      // Menu navigation/edits invalidate conversational confirmation until a new AI message is reviewed.
+      const form = proposed?.ai ? { ...proposed, ai: { request: proposed.ai.request } } : proposed;
 
       const result = await client.query<AdminSession>(
         `UPDATE admin_sessions SET organisation_id=$3,form=$4,
@@ -213,6 +216,14 @@ export class AdminSessionService {
   async rememberPrompt(session: AdminSession, messageId: number): Promise<void> {
     await this.pool.query(
       `UPDATE admin_sessions SET input_message_id=$3 WHERE actor_id=$1 AND chat_id=$2 AND revision=$4 AND topic_id=$5`,
+      [session.actor_id, session.chat_id, messageId, session.revision, session.topic_id ?? 0],
+    );
+  }
+
+  async rememberAiMessage(session: AdminSession, messageId: number): Promise<void> {
+    await this.pool.query(
+      `UPDATE admin_sessions SET form=jsonb_set(form,'{ai,messageId}',to_jsonb($3::INTEGER))
+      WHERE actor_id=$1 AND chat_id=$2 AND revision=$4 AND topic_id=$5 AND form->'ai' IS NOT NULL`,
       [session.actor_id, session.chat_id, messageId, session.revision, session.topic_id ?? 0],
     );
   }

@@ -5,6 +5,7 @@ export interface AppConfig {
   botToken: string;
   adminId: number;
   database: PoolConfig;
+  ai?: { apiKey: string; model: string };
 }
 
 function required(env: NodeJS.ProcessEnv, key: string): string {
@@ -52,7 +53,35 @@ export function readConfig(env: NodeJS.ProcessEnv): AppConfig {
     }
   }
 
-  return { environment, botToken, adminId, database: readDatabaseConfig(env) };
+  const ai = readAiConfig(env);
+
+  return {
+    environment,
+    botToken,
+    adminId,
+    database: readDatabaseConfig(env),
+    ...(ai ? { ai } : {}),
+  };
+}
+
+export function readAiConfig(env: NodeJS.ProcessEnv): AppConfig['ai'] {
+  const apiKey = env.GEMINI_API_KEY?.trim();
+
+  if (!apiKey) {
+    return undefined;
+  }
+
+  if (apiKey === 'your_key_here' || apiKey === 'API-KEY' || /\s/.test(apiKey)) {
+    throw new Error('GEMINI_API_KEY must be a saved API key without whitespace');
+  }
+
+  const model = env.GEMINI_MODEL || 'gemini-2.5-flash';
+
+  if (!['gemini-2.5-flash', 'gemini-2.5-flash-lite'].includes(model)) {
+    throw new Error('GEMINI_MODEL must be a supported pinned free-tier model');
+  }
+
+  return { apiKey, model };
 }
 
 // Database tools share TLS/identity validation without requiring Telegram credentials.

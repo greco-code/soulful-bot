@@ -76,6 +76,40 @@ beforeEach(async () => {
 });
 afterAll(() => pool.end());
 
+it('restores AI reviews after restart, invalidates old replies on navigation and prevents delayed prompt takeover', async () => {
+  let session = await sessions.load(10, 10);
+
+  session = await sessions.change(session, { organisationId: actor.organisationId });
+  const preview = await drafts.prepare(actor, 'event', { venue: 'Test Hall', date: '2099-10-18' });
+
+  session = await sessions.change(session, {
+    newForm: true,
+    form: {
+      kind: 'event',
+      field: null,
+      values: {},
+      draftId: preview.id,
+      ai: { request: 'Open Sunday' },
+    },
+  });
+  await sessions.rememberAiMessage(session, 90);
+  const restored = await new AdminSessionService(pool).load(10, 10);
+
+  expect(restored.form?.ai).toEqual({ request: 'Open Sunday', messageId: 90 });
+  expect(restored.form?.draftId).toBe(preview.id);
+  await expect(drafts.confirm({ ...actor, actorId: 11 }, preview.id)).rejects.toThrow();
+  const navigated = await sessions.change(restored, {});
+
+  expect(navigated.form?.ai?.messageId).toBeUndefined();
+  await sessions.rememberAiMessage(restored, 91);
+  expect((await sessions.load(10, 10)).form?.ai?.messageId).toBeUndefined();
+  await expect(sessions.change(restored, {})).rejects.toThrow('Форма изменена');
+  await pool.query(
+    "UPDATE admin_sessions SET form_expires_at=CURRENT_TIMESTAMP-INTERVAL '1 second' WHERE actor_id=10",
+  );
+  expect((await sessions.load(10, 10)).form).toBeNull();
+});
+
 it('resets only the rebound group session and rejects its old token while preserving unrelated sessions', async () => {
   await organisations.bind(10, actor.organisationId, -1005, 0, 'Temporary admins', ['admin'], true);
   let old = await sessions.load(10, -1005);

@@ -1,0 +1,57 @@
+import { GoogleGenAI } from '@google/genai';
+import { interpretEvent } from '../src/ai/gemini';
+import { aiGenerate } from './setup';
+
+const config = { apiKey: 'synthetic-private-key', model: 'gemini-2.5-flash' };
+
+const choices = {
+  today: '2026-10-11',
+  venues: [{ ref: 'V1', name: 'Hall', aliases: [] }],
+  events: [],
+  repliedEventRef: null,
+};
+
+beforeEach(() => aiGenerate.mockReset());
+
+it('requests strict JSON without executable tools, retries or paid fallback', async () => {
+  const intent = {
+    action: 'create_event',
+    venueRef: 'V1',
+    eventRef: null,
+    date: '2026-10-18',
+    endDate: null,
+    startTime: null,
+    endTime: null,
+    missing: null,
+  };
+
+  aiGenerate.mockResolvedValue({ text: JSON.stringify(intent) });
+  expect(await interpretEvent(config, 'Open Sunday at Hall', choices)).toEqual(intent);
+  expect(GoogleGenAI).toHaveBeenCalledWith(
+    expect.objectContaining({
+      vertexai: false,
+      httpOptions: expect.objectContaining({ retryOptions: { attempts: 1 } }),
+    }),
+  );
+  const request = aiGenerate.mock.calls[0][0];
+
+  expect(request.config?.tools).toBeUndefined();
+  expect(JSON.stringify(request)).not.toContain(config.apiKey);
+  expect(request.model).toBe('gemini-2.5-flash');
+});
+
+it.each([400, 401, 403, 404, 429, 500])(
+  'sanitises provider failures (%s) without retrying',
+  async (status) => {
+    aiGenerate.mockRejectedValue({ status, message: 'Private key and provider response' });
+    await expect(interpretEvent(config, 'Request', choices)).rejects.toThrow(
+      status === 429 ? 'ai_quota' : status < 429 ? 'ai_configuration' : 'ai_unavailable',
+    );
+    expect(aiGenerate).toHaveBeenCalledTimes(1);
+  },
+);
+
+it('rejects malformed output and model-supplied credentials or actions', async () => {
+  aiGenerate.mockResolvedValue({ text: '{"action":"shell","command":"delete database"}' });
+  await expect(interpretEvent(config, 'Request', choices)).rejects.toThrow('ai_invalid_response');
+});
