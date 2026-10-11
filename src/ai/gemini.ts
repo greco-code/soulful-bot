@@ -70,11 +70,10 @@ export async function interpretEvent(
         responseMimeType: 'application/json',
         responseJsonSchema: z.toJSONSchema(eventIntent),
         maxOutputTokens: 2048,
-        thinkingConfig:
-          config.model === 'gemini-3.8-flash'
-            ? { thinkingLevel: ThinkingLevel.LOW }
-            : { thinkingBudget: 0 },
-        temperature: 0,
+        thinkingConfig: config.model.startsWith('gemini-3.')
+          ? { thinkingLevel: ThinkingLevel.LOW }
+          : { thinkingBudget: 0 },
+        ...(config.model.startsWith('gemini-2.5-') ? { temperature: 0 } : {}),
       },
     });
 

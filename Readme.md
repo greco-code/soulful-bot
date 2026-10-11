@@ -883,12 +883,15 @@ implementation. Formatting stays deterministic; AI can propose reviewed wording 
 ### AI administration (checkpoints 9.1–9.4)
 
 Save `GEMINI_API_KEY` in the ignored `.env.dev` and restart the development bot.
-`GEMINI_MODEL` defaults to pinned `gemini-3.8-flash`. Older `gemini-2.5-flash` and
+`GEMINI_MODEL` defaults to pinned `gemini-3.5-flash-lite`. Explicit `gemini-3.8-flash`, `gemini-2.5-flash` and
 `gemini-2.5-flash-lite` overrides remain supported for accounts with access; Google
 rejects 2.5 Flash generation for new users even when model listing succeeds.
 Use a Google Free-tier project with billing disabled; the application
 does not switch providers/models or retry quota failures. Model choice alone does not
 prevent charges on a billing-enabled Google project. Removing the key disables AI.
+Check the project's actual limits in [AI Studio](https://aistudio.google.com/rate-limit).
+On 2026-10-11, development Flash Lite allows 500 requests/day and 15/minute;
+3.8 Flash allows only 20/day and 5/minute. Live development checks share these quotas.
 
 Select an organisation via `/menu` in private chat, then write
 `Открой событие на следующее воскресенье на 90 Stadium Road`.

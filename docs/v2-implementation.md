@@ -38,7 +38,31 @@ Use one focused commit per completed, verified step. Do not automatically push o
 - Checkpoint 9.3 complete: reviewed AI notification/pin controls, safe publication retries/status and scoped event browsing/search. PostgreSQL 17/18 regressions and synthetic provider checks passed.
 - Checkpoint 9.4 complete locally: reviewed organisation-admin/binding controls, private organisation selection/creation and trusted new-chat handoff. Live setup generation is unverified because Gemini returned HTTP 503.
 - Next: checkpoint 9.5 (participant signup/cancellation/guest actions and manual attendance). Interactive Telegram checks remain required before production. All earlier checkpoint records remain intact.
+- Model quota follow-up complete: default/development model switched to pinned 3.5 Flash Lite after the 3.8 Flash daily allowance was exhausted; details below. Checkpoint 9.5 remains next.
 - Production database location, backups, credentials, and chat mappings have not been verified. Development setup is recorded below.
+
+## Model quota follow-up — 2026-10-11 — complete
+
+Updated the default, allowlist, development override, example and current documentation
+to `gemini-3.5-flash-lite`. Existing pinned overrides remain available. Gemini 3 models
+use low thinking without deprecated sampling parameters; 2.5 overrides keep their
+existing zero-budget/temperature settings. No provider fallback, SDK upgrade, database
+change or change to permission/confirmation safeguards. Earlier checkpoint records
+and all pending steps remain intact.
+
+Verified: 321 unit tests, lint:fix, lint, types, build and diff checks passed. Regression
+tests failed before implementation and now verify the default and Lite request settings.
+Six synthetic live development requests checked creation with relative dates/default
+hours, pricing/currency, notification scope and English/Russian administrator selection.
+Five resolved as expected; the first English admin request omitted its target and would
+require clarification through existing local guards. English and Russian follow-ups
+resolved the supplied synthetic person. Model interpretation is not guaranteed; manual
+Telegram acceptance remains required. No roles, bindings, events or Telegram messages
+were changed by these checks. Dedicated development bot restarted; startup verified.
+
+Account dashboard: Flash Lite 15 requests/minute, 500/day, 250K input tokens/minute;
+3.8 Flash was exhausted at 20/20 daily requests. Live development checks share quotas;
+mocked tests do not. No production changes, billing changes, push or deployment.
 
 ## Checkpoint 8.11 — Review fixes and limited cleanup — complete
 

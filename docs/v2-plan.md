@@ -190,7 +190,10 @@ Every checkpoint preserves the permissions, minimised context and button-optiona
   Show a quiet, actor/topic-specific processing message after authorisation while
   preparing context and awaiting AI. Remove it after the result/error; status-message
   failures must not trigger another AI call or block the normal response.
-  Default to pinned `gemini-3.8-flash` with low thinking; Google rejects 2.5 Flash
+  Default to pinned `gemini-3.5-flash-lite` with low thinking. The development
+  project's dashboard shows 500 requests/day and 15/minute for this model,
+  compared with 20/day and 5/minute for 3.8 Flash; verify actual account limits
+  rather than treating free availability as guaranteed. Google rejects 2.5 Flash
   generation for new users. Verify model access with a synthetic request, not listing alone.
 - Process explicit mentions/replies from authorised admins in approved admin destinations. Use typed internal actions; no MCP server is needed.
 - Provide natural-language parity for existing controls in private and configured admin chats: event discovery/creation/editing/publication/status/retries, attendee administration/history, venues/hours, shared settings (fees/currency/payment/capacity), signup/announcement templates, notifications/destinations, pins, organisation admins and chat/topic bindings. Organisation selection remains private and shows only permitted organisations; organisation creation and app-wide actions remain private and app-admin restricted. Resolve people/chats/topics through trusted current context or known records; ask for clarification when names are ambiguous or unknown.
