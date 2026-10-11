@@ -65,7 +65,7 @@ export async function menuMessage(
 
   ids.push(messageId);
 
-  if (ctx.adminSession && ctx.chat?.type === 'private') {
+  if (ctx.adminSession) {
     await adminSessions.rememberPanel(ctx.adminSession, messageId);
     ctx.adminSession.panel_message_id = messageId;
   }

@@ -73,6 +73,7 @@ jest.mock('../src/services/adminSessions', () => ({
     load: jest.fn(),
     change: jest.fn(),
     rememberPanel: jest.fn(),
+    rememberPrompt: jest.fn(),
     remember: jest.fn(),
     people: jest.fn(),
   },

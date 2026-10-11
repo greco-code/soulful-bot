@@ -46,7 +46,8 @@ export async function resolveOrganisation(
   // Ordinary conversation does not need database context or wake sleeping compute.
   if (
     !ctx.callbackQuery &&
-    !ctx.message?.entities?.some((entity) => entity.type === 'bot_command')
+    !ctx.message?.entities?.some((entity) => entity.type === 'bot_command') &&
+    ctx.message?.reply_to_message?.from?.id !== ctx.me.id
   ) {
     await next();
 
@@ -76,6 +77,20 @@ export async function resolveOrganisation(
       `${ctx.from.first_name} ${ctx.from.last_name || ''}`.trim(),
       ctx.from.username,
     );
+
+    if (
+      ctx.destination.purposes.includes('admin') &&
+      ctx.chat &&
+      (await organisations.canManage(ctx.from.id, ctx.destination.organisation_id))
+    ) {
+      ctx.adminSession = await adminSessions.load(ctx.from.id, ctx.chat.id, undefined, topicId);
+      ctx.adminActor = {
+        organisationId: ctx.destination.organisation_id,
+        actorId: ctx.from.id,
+        chatId: ctx.chat.id,
+        topicId,
+      };
+    }
   }
 
   await next();

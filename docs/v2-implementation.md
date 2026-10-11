@@ -31,8 +31,36 @@ Use one focused commit per completed, verified step. Do not automatically push o
 - Checkpoint 8.7 complete: contextual Back, retained forms/list position, fresh panels below typed replies and retired-card protection; PostgreSQL 17/18 regressions verified and development updated.
 - Checkpoint 8.8 complete: versioned club-style messages, organisation-wide shared defaults, venue hours only and persistent advanced settings; approved development configuration applied without changing existing events/announcements.
 - Checkpoint 8.9 complete: simplified Home/Settings hierarchy, short publication buttons, spaced event/history/alert text, attendance direction markers, field-specific hints and a persistent private Menu shortcut that preserves forms. Development visual acceptance remains manual.
+- Checkpoint 8.10 complete: shared administration menus in configured groups/topics, actor/chat/topic session isolation, selective reply-only prompts, fixed group organisation and preserved private history boundaries; interactive development acceptance remains manual.
 - Next: finish the remaining 8.4 live checks before starting AI step 9; steps 9–12 and all completed checkpoint records remain intact.
 - Production database location, backups, credentials, and chat mappings have not been verified. Development setup is recorded below.
+
+## Checkpoint 8.10 — Administration in configured groups/topics — complete
+
+Added the checkpoint to the canonical roadmap without changing completed sections or
+future steps. Reused existing screens/services for group /menu, event controls, reviewed
+creation/editing, venues/defaults, notifications, pins and organisation admins. Group
+sessions inherit the destination organisation; switching/creation remains private.
+Migration 012 preserves existing sessions and scopes sessions/panels/forms/prompts by
+actor/chat/topic. Existing migrations 001–011 remain unchanged.
+
+Field prompts use selective ForceReply addressed through Telegram text mentions, with
+the current prompt ID persisted independently of the inline panel. Only the owning
+admin's reply in the same topic is consumed; chatter, other actors/bots, wrong topics
+and stale prompts pass through. Navigation clears old prompt identity; correction and
+Resume create fresh prompts. Panels are labelled by admin, scoped receipts retain topics,
+and current binding/role/token/revision checks remain enforced. Group history still
+checks actual Telegram visibility and private designation. No bottom keyboard in groups,
+new dependencies or alternate menu framework.
+
+Verification: 255 unit tests; 113 PostgreSQL integration tests on each of versions 17
+and 18; lint:fix, lint, types, build and diff checks passed. Covered two admins/topics,
+private/group separation, prompt persistence/invalidation, revoked roles/bindings,
+group event creation/editing/publication routing, private history denial, ordinary
+conversation, reply ownership, group/private controls and populated backup/restore.
+Applied migration 012 only to Neon development and restarted the dedicated test bot;
+database/polling startup verified. Actual group UI remains a manual development check,
+along with the rest of the 8.4 gate before AI. No production changes, push or deployment.
 
 ## Checkpoint 8.9 — Administration menu clarity — complete
 

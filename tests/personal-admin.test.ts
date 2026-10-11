@@ -11,7 +11,7 @@ import type { AdminSession } from '../src/services/adminSessionService';
 import { eventDrafts } from '../src/services/eventDrafts';
 import { organisations } from '../src/services/organisations';
 import { eventDiscovery } from '../src/services/eventDiscovery';
-import { context, user } from './fixtures';
+import { context, user, botInfo, message } from './fixtures';
 import { DraftInputError } from '../src/services/eventDraftValues';
 
 const session: AdminSession = {
@@ -55,6 +55,17 @@ function privateCallback(data: string) {
   });
 }
 
+function groupContext(text = '/menu') {
+  const fixture = context({
+    update_id: 1,
+    message: { ...message, text, reply_to_message: undefined },
+  });
+
+  fixture.ctx.destination = { ...fixture.ctx.destination!, purposes: ['admin'], is_private: true };
+
+  return fixture;
+}
+
 beforeEach(() => {
   jest.mocked(adminSessions.load).mockResolvedValue({ ...session });
   jest.mocked(adminSessions.change).mockImplementation(async (old, patch) => ({
@@ -76,6 +87,179 @@ beforeEach(() => {
   jest
     .mocked(eventDrafts.configuration)
     .mockResolvedValue({ defaults: {}, venues: [], destinations: [] });
+});
+
+it('opens an organisation-bound group menu with inline controls and no private navigation', async () => {
+  const group = { ...session, chat_id: '-100123', topic_id: 5 };
+
+  jest.mocked(adminSessions.load).mockResolvedValue(group);
+  const { ctx, telegram } = groupContext();
+
+  await personalMenu(ctx);
+  expect(adminSessions.load).toHaveBeenCalledWith(123, -100123, undefined, 5);
+  expect(ctx.adminActor).toMatchObject({ chatId: -100123, topicId: 5, privateChat: false });
+  const output = JSON.stringify(telegram.mock.calls);
+
+  expect(output).toContain('Создать событие');
+  expect(output).toContain('message_thread_id');
+  expect(output).not.toContain('is_persistent');
+  expect(output).not.toContain('Сменить организацию');
+});
+
+it('uses a selective reply prompt for a group field and persists it separately from the panel', async () => {
+  const group = {
+    ...session,
+    chat_id: '-100123',
+    topic_id: 5,
+    form: { kind: 'event' as const, field: 'date', values: {} },
+  };
+
+  jest.mocked(adminSessions.load).mockResolvedValue(group);
+  const { ctx, telegram } = privateCallback(`ui:${session.token}:resume`);
+
+  Object.assign(ctx.callbackQuery!.message!, { chat: message.chat, message_thread_id: 5 });
+  ctx.destination = { ...ctx.destination!, purposes: ['admin'], is_private: true };
+
+  await personalCallback(ctx);
+  const output = JSON.stringify(telegram.mock.calls);
+
+  expect(output).toContain('"force_reply":true');
+  expect(output).toContain('"selective":true');
+  expect(output).toContain('text_mention');
+  expect(adminSessions.rememberPrompt).toHaveBeenCalledWith(
+    expect.objectContaining({ topic_id: 5 }),
+    99,
+  );
+});
+
+it.each(['chatter', 'other-admin', 'old-prompt', 'other-topic', 'other-bot'])(
+  'ignores group input from %s',
+  async (kind) => {
+    const { ctx, telegram } = groupContext('18.10');
+
+    ctx.adminSession = {
+      ...session,
+      chat_id: '-100123',
+      topic_id: 5,
+      input_message_id: 20,
+      form: { kind: 'event', field: 'date', values: {} },
+    };
+    ctx.message!.reply_to_message = { ...message, message_id: 20, from: botInfo };
+
+    if (kind === 'chatter') {
+      ctx.message!.reply_to_message = undefined;
+    }
+
+    if (kind === 'other-admin') {
+      ctx.message!.from = { ...user, id: 456 };
+    }
+
+    if (kind === 'old-prompt') {
+      ctx.message!.reply_to_message!.message_id = 19;
+    }
+
+    if (kind === 'other-topic') {
+      ctx.message!.message_thread_id = 6;
+    }
+
+    if (kind === 'other-bot') {
+      ctx.message!.reply_to_message!.from = { ...botInfo, id: 998 };
+    }
+
+    const next = jest.fn();
+
+    await personalText(ctx, next);
+    expect(next).toHaveBeenCalledTimes(1);
+    expect(adminSessions.change).not.toHaveBeenCalled();
+    expect(telegram).not.toHaveBeenCalled();
+  },
+);
+
+it('accepts the owning admin reply after restart and renders the next panel in its topic', async () => {
+  const { ctx, telegram } = groupContext('18.10');
+
+  ctx.adminSession = {
+    ...session,
+    chat_id: '-100123',
+    topic_id: 5,
+    input_message_id: 20,
+    form: { kind: 'event', field: 'date', values: {} },
+  };
+  ctx.message!.reply_to_message = { ...message, message_id: 20, from: botInfo };
+  const next = jest.fn();
+
+  await personalText(ctx, next);
+  expect(next).not.toHaveBeenCalled();
+  expect(adminSessions.change).toHaveBeenCalledWith(expect.anything(), {
+    form: expect.objectContaining({
+      field: null,
+      values: expect.objectContaining({ date: expect.stringMatching(/-10-18$/) }),
+    }),
+  });
+  expect(JSON.stringify(telegram.mock.calls)).toContain('"message_thread_id":5');
+});
+
+it('rejects organisation switching from a group even for app admins', async () => {
+  jest.mocked(organisations.isAppAdmin).mockResolvedValue(true);
+  jest
+    .mocked(adminSessions.load)
+    .mockResolvedValue({ ...session, chat_id: '-100123', topic_id: 5 });
+  const { ctx, telegram } = privateCallback(`ui:${session.token}:select:2`);
+
+  Object.assign(ctx.callbackQuery!.message!, { chat: message.chat, message_thread_id: 5 });
+  ctx.destination = { ...ctx.destination!, purposes: ['admin'] };
+
+  await personalCallback(ctx);
+  expect(adminSessions.change).not.toHaveBeenCalledWith(
+    expect.anything(),
+    expect.objectContaining({ organisationId: 2 }),
+  );
+  expect(JSON.stringify(telegram.mock.calls)).toContain('личном чате');
+});
+
+it('finishes group self-removal without attempting to switch its organisation', async () => {
+  jest
+    .mocked(adminSessions.load)
+    .mockResolvedValue({ ...session, chat_id: '-100123', topic_id: 5 });
+  jest.mocked(organisations.canManage).mockResolvedValue(false);
+  const { ctx, telegram } = privateCallback(`ui:${session.token}:remove:123`);
+
+  Object.assign(ctx.callbackQuery!.message!, { chat: message.chat, message_thread_id: 5 });
+  ctx.destination = { ...ctx.destination!, purposes: ['admin'] };
+
+  await personalCallback(ctx);
+  expect(organisations.setAdmin).toHaveBeenCalledWith(123, 1, 123, false);
+  expect(adminSessions.change).not.toHaveBeenCalledWith(
+    expect.anything(),
+    expect.objectContaining({ organisationId: null }),
+  );
+  expect(JSON.stringify(telegram.mock.calls)).toContain('Администратор удалён');
+  expect(JSON.stringify(telegram.mock.calls)).toContain('"message_thread_id":5');
+});
+
+it('previews group creation using the group source and keeps publication confirmation in its topic', async () => {
+  const group = {
+    ...session,
+    chat_id: '-100123',
+    topic_id: 5,
+    form: { kind: 'event' as const, field: null, values: { venue: 'Hall', date: '2099-10-18' } },
+  };
+
+  jest.mocked(adminSessions.load).mockResolvedValue(group);
+  jest.mocked(eventDrafts.prepare).mockResolvedValue({ id: 'group-draft', text: 'Reviewed event' });
+  const { ctx, telegram } = privateCallback(`ui:${session.token}:preview`);
+
+  Object.assign(ctx.callbackQuery!.message!, { chat: message.chat, message_thread_id: 5 });
+  ctx.destination = { ...ctx.destination!, purposes: ['admin'] };
+
+  await personalCallback(ctx);
+  expect(eventDrafts.prepare).toHaveBeenCalledWith(
+    expect.objectContaining({ chatId: -100123, topicId: 5, privateChat: false }),
+    'event',
+    group.form.values,
+  );
+  expect(JSON.stringify(telegram.mock.calls)).toContain('Опубликовать');
+  expect(ctx.adminSession?.form?.draftId).toBe('group-draft');
 });
 
 it('shows organisation-labelled buttons and uses current access before showing a selected org', async () => {

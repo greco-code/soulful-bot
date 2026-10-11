@@ -740,6 +740,25 @@ Personal-chat menus and guided editing are implemented; pinning remains checkpoi
 
 ## Personal-chat administration (checkpoint 8.3)
 
+### Admin groups/topics (checkpoint 8.10)
+
+`/menu` also opens the same controls in a chat/topic bound with the `admin` purpose.
+Its organisation comes from that binding. Events, reviewed creation/editing, venues,
+organisation defaults, notifications, pins and organisation admins use the shared
+screens/services. Organisation creation/switching stays private. History still requires
+a genuinely private admin destination; a public topic does not make a group private.
+
+Each admin has a separate panel/form per chat and topic, labelled with their name.
+For text fields, reply to the bot's current addressed input prompt. Selective ForceReply
+targets the initiating admin; ordinary conversation, other users, wrong topics and old
+prompts are ignored as input. Inline buttons keep Back/Cancel/Menu, current access and
+ownership checks. Group menus do not install the bottom reply keyboard. Forms, current
+prompt and panel survive restart with the same one-hour expiry; `/menu` offers Resume.
+Migration `012_group_administration.sql` preserves private sessions and adds topic scope
+and current input-prompt identity. No legacy migration is modified.
+
+### Private administration
+
 Send `/start` or `/menu` directly to the bot. Organisation admins can select only
 organisations they manage; app admins can select all and create organisations.
 The private chat does not need a destination binding. A selected organisation is

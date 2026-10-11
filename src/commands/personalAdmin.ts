@@ -45,12 +45,22 @@ const notificationLabels = {
   below_minimum: 'Меньше минимума',
 };
 
-function source(ctx: BotContext): { actorId: number; chatId: number } {
-  if (ctx.chat?.type !== 'private' || !ctx.from || ctx.chat.id !== ctx.from.id) {
-    throw new DraftInputError('Используйте личный чат с ботом.');
+function source(ctx: BotContext): { actorId: number; chatId: number; topicId: number } {
+  if (
+    !ctx.from ||
+    !ctx.chat ||
+    (ctx.chat.type === 'private'
+      ? ctx.chat.id !== ctx.from.id
+      : !ctx.destination?.purposes.includes('admin'))
+  ) {
+    throw new DraftInputError('Используйте личный чат или настроенный чат/тему администраторов.');
   }
 
-  return { actorId: ctx.from.id, chatId: ctx.chat.id };
+  return {
+    actorId: ctx.from.id,
+    chatId: ctx.chat.id,
+    topicId: ctx.chat.type === 'private' ? 0 : (ctx.destination?.topic_id ?? 0),
+  };
 }
 
 function actor(session: AdminSession): DraftActor {
@@ -62,8 +72,8 @@ function actor(session: AdminSession): DraftActor {
     organisationId: session.organisation_id,
     actorId: Number(session.actor_id),
     chatId: Number(session.chat_id),
-    topicId: 0,
-    privateChat: true,
+    topicId: session.topic_id ?? 0,
+    privateChat: Number(session.chat_id) > 0,
   };
 }
 
@@ -98,7 +108,12 @@ async function panel(
       )
     : undefined;
   const body = org && !isHome ? `${org.name}\n\n${value}` : value;
-  const ids = await menuMessage(ctx, body, keyboard);
+
+  const labelled =
+    ctx.chat?.type !== 'private' && ctx.from
+      ? `${ctx.from.first_name} · Панель администратора\n\n${body}`
+      : body;
+  const ids = await menuMessage(ctx, labelled, keyboard);
 
   if (ctx.adminActor) {
     for (const id of ids) {
@@ -167,7 +182,10 @@ async function home(ctx: BotContext, session: AdminSession): Promise<void> {
     .text('Настройки', button(session, 'settings'))
     .row();
 
-  if (list.length > 1 || (await organisations.isAppAdmin(Number(session.actor_id)))) {
+  if (
+    ctx.chat?.type === 'private' &&
+    (list.length > 1 || (await organisations.isAppAdmin(Number(session.actor_id))))
+  ) {
     keyboard.text('Сменить организацию', button(session, 'orgs'));
   }
 
@@ -203,6 +221,22 @@ async function showForm(ctx: BotContext, session: AdminSession, notice = ''): Pr
       `${notice ? `${notice}\n\n` : ''}Введите: ${formLabels(form)[form.field]}.${hint ? `\n\n${hint}` : ''}`,
       keyboard.text('← Назад', button(session, 'back')).text('Отмена', button(session, 'cancel')),
     );
+
+    if (ctx.chat?.type !== 'private' && ctx.from) {
+      const name = ctx.from.first_name;
+
+      const prompt = await ctx.reply(
+        `${name}, ответьте на это сообщение: ${formLabels(form)[form.field]}.`,
+        {
+          message_thread_id: session.topic_id || undefined,
+          entities: [{ type: 'text_mention', offset: 0, length: name.length, user: ctx.from }],
+          reply_markup: { force_reply: true, selective: true },
+        },
+      );
+
+      await adminSessions.rememberPrompt(session, prompt.message_id);
+      session.input_message_id = prompt.message_id;
+    }
 
     return;
   }
@@ -747,9 +781,12 @@ async function confirm(ctx: BotContext, session: AdminSession): Promise<void> {
       if (form.kind === 'event') {
         await ctx.reply(
           publicationReport(await publications.publish(user, result.eventId, ctx.api)),
+          { message_thread_id: session.topic_id || undefined },
         );
       } else {
-        await ctx.reply('Изменения сохранены. Обновление поста поставлено в очередь.');
+        await ctx.reply('Изменения сохранены. Обновление поста поставлено в очередь.', {
+          message_thread_id: session.topic_id || undefined,
+        });
       }
 
       ctx.freshMenu = true;
@@ -758,7 +795,7 @@ async function confirm(ctx: BotContext, session: AdminSession): Promise<void> {
 
       return;
     } else {
-      await ctx.reply('Настройки сохранены.');
+      await ctx.reply('Настройки сохранены.', { message_thread_id: session.topic_id || undefined });
     }
   }
 
@@ -804,6 +841,10 @@ async function dispatch(
 ): Promise<void> {
   useSession(ctx, session);
   const form = session.form;
+
+  if (ctx.chat?.type !== 'private' && ['orgs', 'select', 'neworg'].includes(action)) {
+    throw new DraftInputError('Управление организациями доступно в личном чате с ботом.');
+  }
 
   if (action === 'home') {
     await home(ctx, session);
@@ -1010,10 +1051,14 @@ async function dispatch(
     const user = actor(session);
 
     await organisations.setAdmin(user.actorId, user.organisationId, Number(value), false);
-    await ctx.reply('Администратор удалён.');
+    await ctx.reply('Администратор удалён.', { message_thread_id: session.topic_id || undefined });
     ctx.freshMenu = true;
 
     if (!(await organisations.canManage(user.actorId, user.organisationId))) {
+      if (ctx.chat?.type !== 'private') {
+        return;
+      }
+
       session = await adminSessions.change(session, { organisationId: null, form: null });
       useSession(ctx, session);
       await choices(ctx, session);
@@ -1110,11 +1155,12 @@ async function failure(ctx: BotContext, error: unknown, correction = false): Pro
     error instanceof DraftInputError || known
       ? error.message
       : 'Не удалось выполнить действие. Откройте /menu и проверьте состояние.',
+    { message_thread_id: ctx.destination?.topic_id || undefined },
   );
 }
 
 export async function personalMenu(ctx: BotContext): Promise<void> {
-  if (ctx.chat?.type !== 'private') {
+  if (ctx.chat?.type !== 'private' && !ctx.destination?.purposes.includes('admin')) {
     await ctx.reply(MessageText.Welcome, { message_thread_id: ctx.message?.message_thread_id });
 
     return;
@@ -1122,12 +1168,16 @@ export async function personalMenu(ctx: BotContext): Promise<void> {
 
   try {
     const user = source(ctx);
-    let session = await adminSessions.load(user.actorId, user.chatId);
+    let session = await adminSessions.load(user.actorId, user.chatId, undefined, user.topicId);
 
     if (
       session.organisation_id !== null &&
       !(await organisations.canManage(user.actorId, session.organisation_id))
     ) {
+      if (ctx.chat?.type !== 'private') {
+        throw new DraftInputError('Нет доступа: нужны права администратора организации.');
+      }
+
       session = await adminSessions.change(session, { organisationId: null, form: null });
     }
 
@@ -1135,6 +1185,7 @@ export async function personalMenu(ctx: BotContext): Promise<void> {
     useSession(ctx, session);
 
     if (
+      ctx.chat?.type === 'private' &&
       ctx.message?.text !== 'Меню' &&
       ((await organisations.list(user.actorId)).length ||
         (await organisations.isAppAdmin(user.actorId)))
@@ -1162,7 +1213,7 @@ export async function personalCallback(ctx: BotContext): Promise<void> {
   try {
     const user = source(ctx);
     const [, token, action, value, extra, last] = ctx.callbackQuery?.data?.split(':') || [];
-    let session = await adminSessions.load(user.actorId, user.chatId, token);
+    let session = await adminSessions.load(user.actorId, user.chatId, token, user.topicId);
 
     if (
       session.panel_message_id &&
@@ -1223,7 +1274,7 @@ export async function personalEventCallback(ctx: BotContext): Promise<void> {
 
   try {
     const user = source(ctx);
-    let session = await adminSessions.load(user.actorId, user.chatId);
+    let session = await adminSessions.load(user.actorId, user.chatId, undefined, user.topicId);
 
     useSession(ctx, session);
 
@@ -1271,11 +1322,21 @@ export async function personalText(ctx: BotContext, next: () => Promise<void>): 
     return;
   }
 
+  if (!ctx.adminSession?.form?.field || !ctx.message?.text || ctx.message.text.startsWith('/')) {
+    await next();
+
+    return;
+  }
+
   if (
-    ctx.chat?.type !== 'private' ||
-    !ctx.adminSession?.form?.field ||
-    !ctx.message?.text ||
-    ctx.message.text.startsWith('/')
+    ctx.chat?.type !== 'private' &&
+    (!ctx.destination?.purposes.includes('admin') ||
+      ctx.adminSession.actor_id !== String(ctx.from?.id) ||
+      ctx.adminSession.chat_id !== String(ctx.chat?.id) ||
+      (ctx.adminSession.topic_id ?? 0) !== (ctx.message?.message_thread_id ?? 0) ||
+      !ctx.adminSession.input_message_id ||
+      ctx.message.reply_to_message?.message_id !== ctx.adminSession.input_message_id ||
+      ctx.message.reply_to_message.from?.id !== ctx.me.id)
   ) {
     await next();
 

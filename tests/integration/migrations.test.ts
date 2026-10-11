@@ -178,10 +178,11 @@ it('applies the baseline once and verifies it without mutating schema on startup
     '009_menu_panel.sql',
     '010_message_pins.sql',
     '011_menu_navigation.sql',
+    '012_group_administration.sql',
   ]);
   expect(await applyMigrations(pool)).toEqual([]);
   await expect(assertMigrationsCurrent(pool)).resolves.toBeUndefined();
-  expect((await pool.query('SELECT count(*) FROM schema_migrations')).rows[0].count).toBe('11');
+  expect((await pool.query('SELECT count(*) FROM schema_migrations')).rows[0].count).toBe('12');
 });
 
 it('runs the development CLI without bot credentials and refuses production mode', async () => {
@@ -277,6 +278,7 @@ it('serialises concurrent migration runners', async () => {
     '009_menu_panel.sql',
     '010_message_pins.sql',
     '011_menu_navigation.sql',
+    '012_group_administration.sql',
   ]);
 });
 
@@ -357,7 +359,11 @@ it('detects a pending migration before bot startup', async () => {
       await readFile('migrations/010_message_pins.sql'),
     );
     await copyFile('migrations/011_menu_navigation.sql', join(isolated, '011_menu_navigation.sql'));
-    await writeFile(join(isolated, '012_next.sql'), 'CREATE TABLE next_step (id INTEGER);');
+    await copyFile(
+      'migrations/012_group_administration.sql',
+      join(isolated, '012_group_administration.sql'),
+    );
+    await writeFile(join(isolated, '013_next.sql'), 'CREATE TABLE next_step (id INTEGER);');
     await expect(assertMigrationsCurrent(pool, isolated)).rejects.toThrow('pending');
     expect(
       (await pool.query("SELECT to_regclass('next_step') AS table_name")).rows[0].table_name,
@@ -479,6 +485,16 @@ it('restores a custom-format backup with data, constraints, sequences, and migra
   );
   await pool.query("INSERT INTO telegram_chat_limits VALUES (-1009, '2099-01-01')");
 
+  const groupSessions = new AdminSessionService(pool);
+
+  const groupSession = await groupSessions.change(await groupSessions.load(123, -1009), {
+    newForm: true,
+    form: { kind: 'event', field: 'date', values: { venue: 'Backup venue' } },
+  });
+
+  await groupSessions.rememberPanel(groupSession, 557);
+  await groupSessions.rememberPrompt(groupSession, 558);
+
   const dump = execFileSync('docker', [
     'exec',
     container,
@@ -547,7 +563,10 @@ it('restores a custom-format backup with data, constraints, sequences, and migra
       'admin_sessions',
       'known_users',
     ]) {
-      const query = `SELECT * FROM ${table} ORDER BY 1`;
+      const query =
+        table === 'admin_sessions'
+          ? 'SELECT * FROM admin_sessions ORDER BY actor_id,chat_id,topic_id'
+          : `SELECT * FROM ${table} ORDER BY 1`;
 
       expect((await restored.query(query)).rows).toEqual((await pool.query(query)).rows);
     }
@@ -557,6 +576,14 @@ it('restores a custom-format backup with data, constraints, sequences, and migra
       event_id: null,
     });
     expect((await new AdminSessionService(restored).load(123, 123)).panel_message_id).toBe(556);
+    expect(
+      await new AdminSessionService(restored).load(123, -1009, groupSession.token),
+    ).toMatchObject({
+      topic_id: 0,
+      panel_message_id: 557,
+      input_message_id: 558,
+      form: { field: 'date', values: { venue: 'Backup venue' } },
+    });
     expect((await new AdminSessionService(restored).load(123, 123)).event_list).toEqual({
       past: true,
       page: 2,
@@ -643,6 +670,7 @@ it('expires step-6 event previews because their confirmation did not authorise p
       '009_menu_panel.sql',
       '010_message_pins.sql',
       '011_menu_navigation.sql',
+      '012_group_administration.sql',
     ]);
     expect(
       (await pool.query('SELECT expires_at <= CURRENT_TIMESTAMP AS expired FROM admin_drafts'))

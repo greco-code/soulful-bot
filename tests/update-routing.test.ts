@@ -4,6 +4,8 @@ import { handleBotError } from '../src/utils/botErrors';
 import { organisations } from '../src/services/organisations';
 import { attendance } from '../src/services/attendance';
 import { publications } from '../src/services/publications';
+import { adminSessions } from '../src/services/adminSessions';
+import { eventDrafts } from '../src/services/eventDrafts';
 import { logger } from '../src/utils/logger';
 import { botInfo, message, user, destination, context } from './fixtures';
 
@@ -19,6 +21,59 @@ function bot() {
 
   return instance;
 }
+
+it('routes a group reply to the current admin form while ignoring ordinary conversation', async () => {
+  const instance = bot();
+
+  instance.api.config.use(
+    jest.fn(async () => ({
+      ok: true,
+      result: { ...message, message_id: 99, from: botInfo },
+    })) as Transformer,
+  );
+  jest.mocked(organisations.resolve).mockResolvedValue({ ...destination, purposes: ['admin'] });
+  jest.mocked(organisations.list).mockResolvedValue([{ id: 1, name: 'Club' }]);
+  jest.mocked(adminSessions.load).mockResolvedValue({
+    actor_id: '123',
+    chat_id: '-100123',
+    topic_id: 5,
+    organisation_id: 1,
+    token: 'group-token',
+    revision: 1,
+    input_message_id: 20,
+    form_expires_at: new Date('2099-01-01'),
+    form: { kind: 'venue', field: 'address', values: { name: 'Hall' } },
+  });
+  jest.mocked(adminSessions.change).mockImplementation(async (session, patch) => ({
+    ...session,
+    form: patch.form === undefined ? session.form : patch.form,
+  }));
+  jest
+    .mocked(eventDrafts.configuration)
+    .mockResolvedValue({ defaults: {}, venues: [], destinations: [] });
+
+  await instance.handleUpdate({
+    update_id: 30,
+    message: { ...message, text: 'Normal conversation', entities: [] },
+  });
+  expect(adminSessions.load).not.toHaveBeenCalled();
+  await instance.handleUpdate({
+    update_id: 31,
+    message: {
+      ...message,
+      text: '1 Test Street',
+      entities: [],
+      reply_to_message: { ...message, message_id: 20, from: botInfo },
+    },
+  });
+  expect(adminSessions.load).toHaveBeenCalledWith(123, -100123, undefined, 5);
+  expect(adminSessions.change).toHaveBeenCalledWith(expect.anything(), {
+    form: expect.objectContaining({
+      field: null,
+      values: { name: 'Hall', address: '1 Test Street' },
+    }),
+  });
+});
 
 it('allows consecutive messages and commands from the same user without a cooldown', async () => {
   const instance = bot();

@@ -17,6 +17,8 @@ export interface AdminForm {
 
 export interface AdminSession {
   event_list?: EventListPosition | null;
+  topic_id?: number;
+  input_message_id?: number | null;
   actor_id: string;
   chat_id: string;
   organisation_id: number | null;
@@ -54,24 +56,57 @@ export class AdminSessionService {
     }
   }
 
-  async load(actorId: number, chatId: number, token?: string): Promise<AdminSession> {
-    if (actorId !== chatId || !Number.isSafeInteger(actorId) || actorId < 1) {
-      throw new DraftInputError('Меню доступно в личном чате с ботом.');
+  async load(actorId: number, chatId: number, token?: string, topicId = 0): Promise<AdminSession> {
+    if (
+      !Number.isSafeInteger(actorId) ||
+      actorId < 1 ||
+      !Number.isSafeInteger(chatId) ||
+      (chatId >= 0 && actorId !== chatId) ||
+      !Number.isSafeInteger(topicId) ||
+      topicId < 0 ||
+      (chatId === actorId && topicId !== 0)
+    ) {
+      throw new DraftInputError(
+        'Меню доступно в личном чате или настроенном чате/теме администраторов.',
+      );
     }
 
     return this.transaction(async (client) => {
+      let organisationId: number | null = null;
+
+      if (chatId < 0) {
+        const destination = (
+          await client.query<{ organisation_id: number }>(
+            "SELECT organisation_id FROM destinations WHERE chat_id=$1 AND topic_id=$2 AND 'admin'=ANY(purposes)",
+            [chatId, topicId],
+          )
+        ).rows[0];
+
+        if (!destination) {
+          throw new DraftInputError('Этот чат/тема не настроены для admin.');
+        }
+
+        organisationId = destination.organisation_id;
+        await client.query('SELECT id FROM organisations WHERE id=$1 FOR SHARE', [organisationId]);
+        await requireAdminSource(client, { actorId, chatId, topicId, organisationId });
+      }
+
       await client.query(
-        `INSERT INTO admin_sessions (actor_id,chat_id,token) VALUES ($1,$2,$3) ON CONFLICT DO NOTHING`,
-        [actorId, chatId, randomBytes(8).toString('hex')],
+        `INSERT INTO admin_sessions (actor_id,chat_id,token,topic_id,organisation_id) VALUES ($1,$2,$3,$4,$5) ON CONFLICT DO NOTHING`,
+        [actorId, chatId, randomBytes(8).toString('hex'), topicId, organisationId],
       );
 
       const row = (
         await client.query<AdminSession & { panel_expired: boolean; form_expired: boolean }>(
           `SELECT *,panel_expires_at<=CURRENT_TIMESTAMP AS panel_expired,
-        form_expires_at<=CURRENT_TIMESTAMP AS form_expired FROM admin_sessions WHERE actor_id=$1 AND chat_id=$2 FOR UPDATE`,
-          [actorId, chatId],
+        form_expires_at<=CURRENT_TIMESTAMP AS form_expired FROM admin_sessions WHERE actor_id=$1 AND chat_id=$2 AND topic_id=$3 FOR UPDATE`,
+          [actorId, chatId, topicId],
         )
       ).rows[0];
+
+      if (chatId < 0 && row.organisation_id !== organisationId) {
+        throw new DraftInputError('Назначение чата изменилось. Меню недоступно.');
+      }
 
       if (token !== undefined && (row.token !== token || row.panel_expired)) {
         throw new DraftInputError('Меню устарело. Откройте /menu.');
@@ -79,9 +114,10 @@ export class AdminSessionService {
 
       if (row.form_expired) {
         await client.query(
-          'UPDATE admin_sessions SET form=NULL,form_expires_at=NULL,revision=revision+1 WHERE actor_id=$1 AND chat_id=$2',
-          [actorId, chatId],
+          'UPDATE admin_sessions SET form=NULL,form_expires_at=NULL,input_message_id=NULL,revision=revision+1 WHERE actor_id=$1 AND chat_id=$2 AND topic_id=$3',
+          [actorId, chatId, topicId],
         );
+        row.input_message_id = null;
         row.form = null;
         row.form_expires_at = null;
         row.revision++;
@@ -104,14 +140,18 @@ export class AdminSessionService {
       const organisationId =
         patch.organisationId === undefined ? session.organisation_id : patch.organisationId;
 
+      if (Number(session.chat_id) < 0 && organisationId !== session.organisation_id) {
+        throw new DraftInputError('Смена организации доступна только в личном чате.');
+      }
+
       if (organisationId !== null) {
         await client.query('SELECT id FROM organisations WHERE id=$1 FOR SHARE', [organisationId]);
         await requireAdminSource(client, {
           actorId: Number(session.actor_id),
           chatId: Number(session.chat_id),
-          topicId: 0,
+          topicId: session.topic_id ?? 0,
           organisationId,
-          privateChat: true,
+          privateChat: Number(session.chat_id) > 0,
         });
       }
 
@@ -122,8 +162,8 @@ export class AdminSessionService {
       const result = await client.query<AdminSession>(
         `UPDATE admin_sessions SET organisation_id=$3,form=$4,
         form_expires_at=CASE WHEN $4::JSONB IS NULL THEN NULL WHEN $5::BOOLEAN THEN CURRENT_TIMESTAMP+INTERVAL '1 hour' ELSE form_expires_at END,
-        token=$6,revision=revision+1,panel_expires_at=CURRENT_TIMESTAMP+INTERVAL '1 hour',event_list=$8
-        WHERE actor_id=$1 AND chat_id=$2 AND revision=$7
+        token=$6,revision=revision+1,panel_expires_at=CURRENT_TIMESTAMP+INTERVAL '1 hour',event_list=$8,input_message_id=NULL
+        WHERE actor_id=$1 AND chat_id=$2 AND revision=$7 AND topic_id=$9
         AND ($4::JSONB IS NULL OR $5::BOOLEAN OR form_expires_at IS NULL OR form_expires_at>CURRENT_TIMESTAMP) RETURNING *`,
         [
           session.actor_id,
@@ -138,6 +178,7 @@ export class AdminSessionService {
             : patch.eventList === undefined
               ? (session.event_list ?? null)
               : patch.eventList,
+          session.topic_id ?? 0,
         ],
       );
 
@@ -152,8 +193,15 @@ export class AdminSessionService {
   async rememberPanel(session: AdminSession, messageId: number): Promise<void> {
     // A delayed response cannot replace a newer session's navigation target.
     await this.pool.query(
-      `UPDATE admin_sessions SET panel_message_id=$3 WHERE actor_id=$1 AND chat_id=$2 AND revision=$4`,
-      [session.actor_id, session.chat_id, messageId, session.revision],
+      `UPDATE admin_sessions SET panel_message_id=$3 WHERE actor_id=$1 AND chat_id=$2 AND revision=$4 AND topic_id=$5`,
+      [session.actor_id, session.chat_id, messageId, session.revision, session.topic_id ?? 0],
+    );
+  }
+
+  async rememberPrompt(session: AdminSession, messageId: number): Promise<void> {
+    await this.pool.query(
+      `UPDATE admin_sessions SET input_message_id=$3 WHERE actor_id=$1 AND chat_id=$2 AND revision=$4 AND topic_id=$5`,
+      [session.actor_id, session.chat_id, messageId, session.revision, session.topic_id ?? 0],
     );
   }
 

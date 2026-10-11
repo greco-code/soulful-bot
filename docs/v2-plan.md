@@ -95,6 +95,26 @@ Provide a persistent “Меню” reply-keyboard shortcut beside the input in 
 
 Research basis: Telegram supports [custom reply keyboards and inline keyboards](https://core.telegram.org/bots/features#keyboards). The single Home shortcut is our choice to avoid a second competing navigation tree or accidental form input.
 
+### 8.10 — Administration menus in configured groups/topics
+
+Reuse administration menus and guided forms in destinations bound for admin interaction.
+The destination fixes the organisation; organisation switching/creation and app-wide
+administration remain private. Support event browsing/creation/editing, venues, shared
+settings, notification/pin controls and organisation admins with existing permission
+checks. History remains restricted to genuinely private admin destinations.
+
+Persist independent sessions/forms/panels per actor, chat and topic. Only the initiating
+admin may operate their panel or submit its field value. In groups, accept text only as
+a reply to the current bot input prompt, use selective ForceReply for that admin, and
+ignore ordinary chatter, other admins' replies, stale prompts and wrong topics. Keep
+inline navigation/confirmation buttons and contextual Back; the bottom reply keyboard
+remains private. Recheck destination binding, organisation role and ownership on every
+action, preserve expiry/replay safeguards, and recover forms after restart. Add only the
+required session scope/prompt migration; preserve all existing migrations and private
+flows. Verify two admins and two topics, revoked roles/bindings, stale callbacks/replies,
+private history, creation/editing confirmation and publication/topic routing. Finish
+the remaining 8.4 live gate before AI; completed checkpoints and steps 9–12 stay intact.
+
 ## Architecture and implementation sequence
 
 ### 1. Protect production and establish tests

@@ -55,7 +55,7 @@ async function reply(
   const message = ctx.message || ctx.callbackQuery?.message;
   const topic = message && 'message_thread_id' in message ? message.message_thread_id : undefined;
 
-  if (ctx.chat?.type === 'private' && ctx.adminSession) {
+  if (ctx.adminSession) {
     const keyboard = new InlineKeyboard();
 
     if (draftId) {

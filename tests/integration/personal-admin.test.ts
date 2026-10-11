@@ -76,6 +76,118 @@ beforeEach(async () => {
 });
 afterAll(() => pool.end());
 
+it('isolates group forms by admin and topic and restores prompts after restart', async () => {
+  await organisations.setAdmin(1, actor.organisationId, 11, true);
+  await organisations.bind(10, actor.organisationId, -1003, 7, 'Admin topic', ['admin'], true);
+  let first = await sessions.load(10, -1003);
+
+  first = await sessions.change(first, {
+    newForm: true,
+    form: {
+      kind: 'event',
+      field: 'date',
+      values: { venue: 'Test Hall' },
+    },
+  });
+  await sessions.rememberPrompt(first, 101);
+  await sessions.rememberPanel(first, 100);
+
+  const restarted = new AdminSessionService(pool);
+
+  expect(await restarted.load(10, -1003, first.token)).toMatchObject({
+    organisation_id: actor.organisationId,
+    input_message_id: 101,
+    panel_message_id: 100,
+    form: { values: { venue: 'Test Hall' } },
+  });
+  expect((await restarted.load(11, -1003)).form).toBeNull();
+  expect((await restarted.load(10, -1003, undefined, 7)).form).toBeNull();
+  expect((await restarted.load(10, 10)).form).toBeNull();
+  await expect(restarted.load(11, -1003, first.token)).rejects.toThrow('устарело');
+  await expect(restarted.load(10, -1003, first.token, 7)).rejects.toThrow('устарело');
+  await expect(restarted.load(10, -1003, undefined, 8)).rejects.toThrow('admin');
+});
+
+it('rechecks group roles/bindings and forbids group organisation switching', async () => {
+  const session = await sessions.load(10, -1003);
+
+  await organisations.setAdmin(1, other, 10, true);
+  await expect(sessions.change(session, { organisationId: other })).rejects.toThrow('личном');
+  await expect(sessions.load(20, -1003)).rejects.toThrow('Нет доступа');
+  await pool.query("UPDATE destinations SET purposes=ARRAY['notifications'] WHERE chat_id=-1003");
+  await expect(sessions.load(10, -1003)).rejects.toThrow('admin');
+  await expect(sessions.change(session, {})).rejects.toThrow('admin');
+});
+
+it('invalidates old group input prompts when navigation or field state changes', async () => {
+  let session = await sessions.load(10, -1003);
+
+  session = await sessions.change(session, {
+    newForm: true,
+    form: {
+      kind: 'event',
+      field: 'date',
+      values: {},
+    },
+  });
+  await sessions.rememberPrompt(session, 101);
+  const next = await sessions.change(await sessions.load(10, -1003), {});
+
+  await sessions.rememberPrompt(session, 102);
+  expect((await sessions.load(10, -1003)).input_message_id).toBeNull();
+  await sessions.rememberPrompt(next, 103);
+  expect((await sessions.load(10, -1003)).input_message_id).toBe(103);
+});
+
+it('creates and edits an event from the bound group with the same reviewed service flow', async () => {
+  const session = await sessions.load(10, -1003);
+
+  const groupActor: DraftActor = {
+    actorId: Number(session.actor_id),
+    chatId: Number(session.chat_id),
+    topicId: session.topic_id ?? 0,
+    organisationId: session.organisation_id!,
+  };
+
+  const preview = await drafts.prepare(groupActor, 'event', {
+    venue: 'Test Hall',
+    date: '2099-10-11',
+  });
+  const created = await drafts.confirm(groupActor, preview.id);
+
+  expect(
+    (await new PublicationService(pool).status(groupActor, created.eventId!)).destinations,
+  ).toEqual(expect.arrayContaining([expect.objectContaining({ chat_id: '-1001', topic_id: 5 })]));
+  const values = await drafts.editable(groupActor, created.eventId!);
+
+  await drafts.confirm(
+    groupActor,
+    (
+      await drafts.prepare(groupActor, 'edit', {
+        ...values,
+        settings: { ...(values.settings as Record<string, unknown>), price: 25 },
+      })
+    ).id,
+  );
+  expect((await discovery.event(groupActor, created.eventId!)).description).toContain('$25 CAD');
+});
+
+it('denies a revoked group admin and retains the private history boundary', async () => {
+  await organisations.setAdmin(1, actor.organisationId, 11, true);
+  const session = await sessions.load(10, -1003);
+
+  await organisations.setAdmin(1, actor.organisationId, 10, false);
+  await expect(sessions.load(10, -1003)).rejects.toThrow('Нет доступа');
+  await expect(sessions.change(session, {})).rejects.toThrow('Нет доступа');
+  await organisations.bind(11, actor.organisationId, -1004, 0, 'Public admins', ['admin'], false);
+  await expect(
+    discovery.history(
+      { actorId: 11, chatId: -1004, topicId: 0, organisationId: actor.organisationId },
+      eventId,
+    ),
+  ).rejects.toThrow('Нет доступа');
+});
+
 it('persists form returns and list position across restart and clears position on organisation switch', async () => {
   let session = await sessions.change(await sessions.load(10, 10), {
     organisationId: actor.organisationId,

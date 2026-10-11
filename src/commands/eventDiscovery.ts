@@ -36,16 +36,22 @@ async function send(
 ): Promise<void> {
   const user = actor(ctx);
 
-  if (keyboard && ctx.adminSession && ctx.chat?.type === 'private') {
+  if (keyboard && ctx.adminSession) {
     keyboard.row().text('Меню', `ui:${ctx.adminSession.token}:home`);
   }
 
-  const org = user.privateChat
-    ? (await organisations.list(user.actorId)).find((row) => row.id === user.organisationId)
-    : undefined;
+  const org =
+    ctx.adminSession || user.privateChat
+      ? (await organisations.list(user.actorId)).find((row) => row.id === user.organisationId)
+      : undefined;
   const body = org ? `${org.name}\n\n${text}` : text;
 
-  const ids = await menuMessage(ctx, body, keyboard);
+  const labelled =
+    ctx.adminSession && ctx.chat?.type !== 'private' && ctx.from
+      ? `${ctx.from.first_name} · Панель администратора\n\n${body}`
+      : body;
+
+  const ids = await menuMessage(ctx, labelled, keyboard);
 
   for (const id of ids) {
     await eventDiscovery.saveCard(
@@ -69,7 +75,7 @@ export async function showEvents(
 
   ctx.eventList = { past, page, search };
 
-  if (ctx.adminSession && ctx.chat?.type === 'private') {
+  if (ctx.adminSession) {
     ctx.adminSession = await adminSessions.change(ctx.adminSession, { eventList: ctx.eventList });
   }
 
@@ -89,7 +95,7 @@ export async function showEvents(
 
   keyboard.row().text(past ? 'Предстоящие' : 'Прошедшие', `ev:reset:${past ? 0 : 1}`);
 
-  if (ctx.adminSession && ctx.chat?.type === 'private') {
+  if (ctx.adminSession) {
     keyboard.row().text('← Назад', `ui:${ctx.adminSession.token}:home`);
   }
 
@@ -111,7 +117,7 @@ export async function showEvent(ctx: BotContext, id: number): Promise<void> {
     .text('История', `ev:history:${id}:0:0`)
     .text('Кто вышел', `ev:history:${id}:1:0`);
 
-  if (ctx.chat?.type === 'private') {
+  if (ctx.adminSession || ctx.chat?.type === 'private') {
     keyboard
       .row()
       .text('Изменить событие', `ev:edit:${id}`)
