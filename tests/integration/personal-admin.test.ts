@@ -6,6 +6,7 @@ import { EventDraftService } from '../../src/services/eventDraftService';
 import { EventDiscoveryService } from '../../src/services/eventDiscoveryService';
 import { NotificationService } from '../../src/services/notificationService';
 import { PublicationService } from '../../src/services/publicationService';
+import { PinService } from '../../src/services/pinService';
 import type { DraftActor } from '../../src/services/eventDraftService';
 
 const port = Number(process.env.TEST_PG_PORT);
@@ -75,6 +76,82 @@ beforeEach(async () => {
   ).eventId!;
 });
 afterAll(() => pool.end());
+
+it('restores reviewed notification changes, claims once and rejects concurrent configuration and routing edits', async () => {
+  const notification = new NotificationService(pool);
+  const config = await drafts.configuration(actor);
+  const expected = { settingsRevision: config.revision, eventRevision: 0 };
+  let session = await sessions.load(10, 10);
+
+  session = await sessions.change(session, { organisationId: actor.organisationId });
+  session = await sessions.change(session, {
+    newForm: true,
+    form: {
+      kind: 'edit',
+      field: null,
+      values: { eventId },
+      reviewed: true,
+      ai: { request: 'Enable event alerts' },
+      deliveryReview: {
+        kind: 'notifications',
+        eventId,
+        patch: { minimum_reached: { enabled: true } },
+        ...expected,
+        text: 'Reviewed event alerts',
+      },
+    },
+  });
+  await sessions.rememberAiMessage(session, 90);
+  const restored = await new AdminSessionService(pool).load(10, 10);
+
+  expect(restored.form?.deliveryReview).toMatchObject({ eventId, eventRevision: 0 });
+  await sessions.change(restored, {});
+  await expect(sessions.change(restored, {})).rejects.toThrow('Форма изменена');
+  await notification.configure(actor, eventId, { minimum_reached: { enabled: true } }, expected);
+  await expect(
+    notification.configure(actor, eventId, { minimum_reached: { enabled: false } }, expected),
+  ).rejects.toThrow('изменились');
+  expect((await notification.configure(actor, eventId)).effective.minimum_reached.enabled).toBe(
+    true,
+  );
+  const current = { settingsRevision: config.revision, eventRevision: 1 };
+
+  await organisations.bind(
+    10,
+    actor.organisationId,
+    -1003,
+    0,
+    'Renamed admins',
+    ['admin', 'notifications'],
+    true,
+  );
+  await expect(
+    notification.configure(actor, eventId, { minimum_reached: { enabled: false } }, current),
+  ).rejects.toThrow('изменились');
+  expect((await notification.configure(actor, eventId)).effective.minimum_reached.enabled).toBe(
+    true,
+  );
+});
+
+it('guards pin reviews against event edits and revoked roles without modifying settings', async () => {
+  const pins = new PinService(pool);
+  const config = await drafts.configuration(actor);
+  const expected = { settingsRevision: config.revision, eventRevision: 0 };
+
+  await drafts.confirm(
+    actor,
+    (await drafts.prepare(actor, 'edit', { eventId, revision: 0, settings: { price: 25 } })).id,
+  );
+  await expect(pins.configure(actor, eventId, { registration: true }, expected)).rejects.toThrow(
+    'изменились',
+  );
+  expect((await pins.configure(actor, eventId)).effective.registration).toBe(false);
+  await organisations.setAdmin(1, actor.organisationId, 11, true);
+  await organisations.setAdmin(1, actor.organisationId, 10, false);
+  await expect(
+    pins.configure(actor, eventId, { registration: true }, { ...expected, eventRevision: 1 }),
+  ).rejects.toThrow('Нет доступа');
+});
 
 it('confirms actor-bound shared settings after restart without changing published event snapshots', async () => {
   const before = (

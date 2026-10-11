@@ -20,6 +20,7 @@ beforeEach(() => {
   jest.mocked(organisations.canManage).mockResolvedValue(true);
   jest.mocked(eventDiscovery.history).mockReset().mockResolvedValue([]);
   jest.mocked(eventDiscovery.event).mockResolvedValue({
+    revision: 0,
     id: 7,
     starts_at: null,
     ends_at: null,

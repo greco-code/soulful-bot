@@ -42,6 +42,22 @@ export async function showForm(ctx: BotContext, session: AdminSession, notice = 
     return;
   }
 
+  if (form.deliveryReview) {
+    await panel(
+      ctx,
+      `${notice ? `${notice}\n\n` : ''}${form.deliveryReview.text}\n\nОтветьте на этот предпросмотр «да», чтобы подтвердить, или «нет», чтобы отменить.`,
+      new InlineKeyboard()
+        .text('Подтвердить', button(session, 'confirm'))
+        .text('Отмена', button(session, 'cancel')),
+    );
+
+    if (ctx.adminSession?.panel_message_id) {
+      await adminSessions.rememberAiMessage(session, ctx.adminSession.panel_message_id);
+    }
+
+    return;
+  }
+
   const keyboard = new InlineKeyboard();
 
   if (form.field) {
@@ -182,7 +198,11 @@ export async function startForm(
 export async function field(ctx: BotContext, session: AdminSession, name: string): Promise<void> {
   const form = session.form;
 
-  if (!form || !Object.prototype.hasOwnProperty.call(formLabels(form), name)) {
+  if (
+    !form ||
+    form.deliveryReview ||
+    !Object.prototype.hasOwnProperty.call(formLabels(form), name)
+  ) {
     throw new DraftInputError('Форма недоступна. Откройте /menu.');
   }
 
@@ -374,6 +394,12 @@ export async function preview(ctx: BotContext, session: AdminSession): Promise<v
 
   if (!form) {
     throw new DraftInputError('Нет активной формы.');
+  }
+
+  if (form.deliveryReview) {
+    await showForm(ctx, session);
+
+    return;
   }
 
   if (form.kind === 'admin_add' || form.kind === 'org_create') {

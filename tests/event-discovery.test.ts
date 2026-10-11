@@ -7,6 +7,7 @@ import { context, callback, message, destination } from './fixtures';
 import type { EventCard } from '../src/services/eventDiscoveryService';
 
 const card: EventCard = {
+  revision: 0,
   id: 7,
   starts_at: new Date('2099-10-04T21:00Z'),
   ends_at: new Date('2099-10-05T02:00Z'),

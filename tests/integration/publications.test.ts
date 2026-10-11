@@ -129,6 +129,44 @@ beforeEach(async () => {
 });
 afterAll(() => pool.end());
 
+it('rejects stale reviewed publication retries before re-enabling work or sending Telegram messages', async () => {
+  const { eventId } = await prepare();
+  const config = await drafts.configuration(actor);
+
+  await service.publish(actor, eventId, api);
+  sendMessage.mockClear();
+
+  await pool.query(
+    "UPDATE event_publications SET pin_state='failed',pin_error_code='pin_permission_missing' WHERE event_id=$1",
+    [eventId],
+  );
+  await drafts.confirm(
+    actor,
+    (await drafts.prepare(actor, 'edit', { eventId, revision: 0, settings: { price: 25 } })).id,
+  );
+  await expect(
+    service.publish(actor, eventId, api, { settingsRevision: config.revision, eventRevision: 0 }),
+  ).rejects.toThrow('изменились');
+  expect(sendMessage).not.toHaveBeenCalled();
+  expect(
+    (
+      await pool.query('SELECT DISTINCT pin_state FROM event_publications WHERE event_id=$1', [
+        eventId,
+      ])
+    ).rows,
+  ).toEqual([{ pin_state: 'failed' }]);
+  await service.publish(actor, eventId, api, {
+    settingsRevision: config.revision,
+    eventRevision: 1,
+  });
+  expect(sendMessage).not.toHaveBeenCalled();
+  await service.publish(actor, eventId, api, {
+    settingsRevision: config.revision,
+    eventRevision: 1,
+  });
+  expect(sendMessage).not.toHaveBeenCalled();
+});
+
 it('blocks private alerts when the saved destination became public and permits explicit retry after privacy is restored', async () => {
   const { eventId, change } = await alertSetup();
 

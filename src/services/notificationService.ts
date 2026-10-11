@@ -10,32 +10,46 @@ import {
   type NotificationSettings,
 } from './notificationSettings';
 import { wakeDeliveries } from './deliveryWake';
+import { requireReviewRevision, type ReviewRevision } from './deliveryReview';
 
 export class NotificationService {
   constructor(private readonly pool: Pool) {}
 
-  async configure(actor: DraftActor, eventId: number | null, input?: unknown) {
+  async configure(
+    actor: DraftActor,
+    eventId: number | null,
+    input?: unknown,
+    expected?: ReviewRevision,
+  ) {
     const settings = input === undefined ? undefined : parseNotifications(input);
     const client = await this.pool.connect();
 
     try {
       await client.query('BEGIN');
-      await client.query('SELECT id FROM organisations WHERE id=$1 FOR UPDATE', [
-        actor.organisationId,
-      ]);
+
+      const organisation = await client.query<{ settings_revision: number }>(
+        'SELECT settings_revision FROM organisations WHERE id=$1 FOR UPDATE',
+        [actor.organisationId],
+      );
 
       await requireAdminSource(client, actor);
 
+      let eventRevision: number | null = null;
+
       if (eventId !== null) {
-        const event = await client.query(
-          'SELECT id FROM events WHERE id=$1 AND organisation_id=$2 FOR UPDATE',
+        const event = await client.query<{ revision: number }>(
+          'SELECT revision FROM events WHERE id=$1 AND organisation_id=$2 FOR UPDATE',
           [eventId, actor.organisationId],
         );
 
         if (!event.rowCount) {
           throw new DraftInputError('Событие недоступно.');
         }
+
+        eventRevision = event.rows[0].revision;
       }
+
+      requireReviewRevision(expected, organisation.rows[0].settings_revision, eventRevision);
 
       if (settings !== undefined) {
         for (const kind of notificationKinds) {

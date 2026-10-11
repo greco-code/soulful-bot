@@ -5,6 +5,7 @@ import { DraftInputError } from './eventDraftValues';
 import type { EventListPosition } from './adminSessionService';
 
 export interface EventCard {
+  revision: number;
   id: number;
   starts_at: Date | null;
   ends_at: Date | null;
@@ -31,7 +32,7 @@ export interface CardMapping {
   search: string;
 }
 
-const eventColumns = `e.id, e.starts_at, e.ends_at, e.snapshot->'snapshot'->'venue'->>'name' AS venue,
+const eventColumns = `e.id, e.revision, e.starts_at, e.ends_at, e.snapshot->'snapshot'->'venue'->>'name' AS venue,
   e.description, e.max_attendees, e.registration_deleted,
   (SELECT count(*)::INTEGER FROM attendees a WHERE a.event_id=e.id) AS attendance`;
 

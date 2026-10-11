@@ -42,6 +42,14 @@ const venuePatch = z.strictObject({
   endTime: hours.optional(),
 });
 
+const notification = z.strictObject({
+  enabled: z.boolean().optional(),
+  destinationRefs: z
+    .array(z.string().regex(/^D[1-9]\d{0,2}$/))
+    .max(40)
+    .optional(),
+});
+
 export const eventIntent = z.strictObject({
   action: z.enum([
     'create_event',
@@ -50,9 +58,41 @@ export const eventIntent = z.strictObject({
     'update_defaults',
     'show_venues',
     'show_defaults',
+    'list_events',
+    'show_event',
+    'publication_status',
+    'publish_event',
+    'show_notifications',
+    'set_notifications',
+    'show_pins',
+    'set_pins',
     'clarify',
     'unsupported',
   ]),
+  deliveryScope: z.enum(['org', 'event']).nullable().optional(),
+  notificationPatch: z
+    .strictObject({
+      announcement: notification.optional(),
+      minimum_reached: notification.optional(),
+      below_minimum: notification.optional(),
+    })
+    .nullable()
+    .optional(),
+  pinPatch: z
+    .strictObject({
+      registration: z.boolean().nullable().optional(),
+      announcement: z.boolean().nullable().optional(),
+    })
+    .nullable()
+    .optional(),
+  discovery: z
+    .strictObject({
+      past: z.boolean(),
+      page: z.number().int().min(0).max(100000),
+      search: z.string().max(100),
+    })
+    .nullable()
+    .optional(),
   settingsPatch: settingsPatch.nullable().optional(),
   venuePatch: venuePatch.nullable().optional(),
   venueRef: z
@@ -73,6 +113,7 @@ export const eventIntent = z.strictObject({
 export type EventIntent = z.infer<typeof eventIntent>;
 
 export interface EventChoices {
+  destinations?: { ref: string; name: string; purposes: string[]; isPrivate: boolean }[];
   today: string;
   venues: { ref: string; name: string; aliases: string[] }[];
   events: { ref: string; venue: string | null; startsAt: string | null; endsAt: string | null }[];
@@ -95,5 +136,19 @@ export function parseEventIntent(value: unknown): EventIntent {
     throw new AiError('ai_invalid_response');
   }
 
-  return parsed.data;
+  const intent = parsed.data;
+
+  if (
+    (intent.action !== 'set_notifications' && intent.notificationPatch) ||
+    (intent.action !== 'set_pins' && intent.pinPatch) ||
+    (intent.action !== 'list_events' && intent.discovery) ||
+    (intent.deliveryScope &&
+      !['set_notifications', 'show_notifications', 'set_pins', 'show_pins', 'clarify'].includes(
+        intent.action,
+      ))
+  ) {
+    throw new AiError('ai_invalid_response');
+  }
+
+  return intent;
 }

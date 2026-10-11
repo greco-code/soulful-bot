@@ -337,6 +337,46 @@ it('rejects a forged actor session before loading provider context', async () =>
   expect(eventDrafts.configuration).not.toHaveBeenCalled();
 });
 
+it('includes the active past/date search in provider choices and opens its scoped event card', async () => {
+  const row = {
+    id: 23,
+    revision: 4,
+    venue: 'Hall',
+    starts_at: new Date('2020-10-18T22:00:00Z'),
+    ends_at: new Date('2020-10-19T03:00:00Z'),
+    description: 'Saved event',
+    attendance: 5,
+    max_attendees: 25,
+    registration_deleted: false,
+  };
+  const { ctx } = privateContext('Show that event');
+
+  ctx.adminSession!.event_list = { past: true, page: 0, search: '2020-10-18' };
+  jest
+    .mocked(eventDiscovery.list)
+    .mockResolvedValueOnce([])
+    .mockResolvedValueOnce([])
+    .mockResolvedValueOnce([row]);
+  jest.mocked(eventDiscovery.event).mockResolvedValue(row);
+  jest.mocked(interpretEvent).mockResolvedValue({
+    ...intent,
+    action: 'show_event',
+    venueRef: null,
+    date: null,
+    eventRef: 'E1',
+  });
+  await aiEvents(config)(ctx, jest.fn());
+  expect(eventDiscovery.list).toHaveBeenCalledWith(expect.anything(), true, 0, '2020-10-18');
+  expect(interpretEvent).toHaveBeenCalledWith(
+    config,
+    'Show that event',
+    expect.objectContaining({
+      events: [expect.objectContaining({ ref: 'E1', startsAt: '2020-10-18T22:00:00.000Z' })],
+    }),
+  );
+  expect(eventDiscovery.event).toHaveBeenCalledWith(expect.anything(), 23);
+});
+
 it('rejects invented venue references without preparing a draft', async () => {
   jest.mocked(interpretEvent).mockResolvedValue({ ...intent, venueRef: 'V2' });
   const { ctx } = privateContext();

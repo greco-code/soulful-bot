@@ -1,4 +1,5 @@
 import AbortController from 'abort-controller';
+import { requireReviewRevision, type ReviewRevision } from './deliveryReview';
 import { PinService, queuePin, hasPinApi } from './pinService';
 import type { PinApi } from './pinService';
 import { personalSource, requireAdminSource } from './adminAccess';
@@ -32,6 +33,7 @@ export interface Publication {
 }
 
 interface PublicationEvent {
+  revision: number;
   id: number;
   chat_id: string;
   topic_id: number;
@@ -425,9 +427,19 @@ export class PublicationService {
     actor: DraftActor,
     eventId: number,
     api: Pick<Api, 'sendMessage' | 'getChat'> & Partial<PinApi>,
+    expected?: ReviewRevision,
   ): Promise<PublicationStatus> {
     try {
-      await this.authorised(actor, eventId, async (client) => {
+      await this.authorised(actor, eventId, async (client, event) => {
+        if (expected) {
+          const org = await client.query<{ settings_revision: number }>(
+            'SELECT settings_revision FROM organisations WHERE id=$1',
+            [actor.organisationId],
+          );
+
+          requireReviewRevision(expected, org.rows[0].settings_revision, event!.revision);
+        }
+
         await client.query(
           'UPDATE events SET roster_attempts=0 WHERE id=$1 AND organisation_id=$2 AND roster_dirty AND NOT registration_deleted',
           [eventId, actor.organisationId],

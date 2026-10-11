@@ -35,7 +35,8 @@ Use one focused commit per completed, verified step. Do not automatically push o
 - Checkpoint 8.11 complete: live visibility checks for private alerts, recoverable menu-error controls, bounded roster presentation, safe rebound-session reset and direct menu-module separation; unused global-admin helpers removed from v2.
 - Checkpoint 9.1 complete: optional Gemini integration, strict event intents, authorised creation/editing and persisted reply-bound text confirmation. The initial model returned HTTP 404; the model-access follow-up below resolves it. Interactive Telegram AI acceptance remains manual.
 - Checkpoint 9.2 complete: AI venue creation/edits, shared fees/payment/limits/hours/templates and local settings queries use reviewed source-bound drafts. PostgreSQL 17/18 regressions and synthetic provider checks passed.
-- Next: checkpoint 9.3 (notifications, pins, publication and discovery). Interactive Telegram checks remain required before production. All earlier checkpoint records remain intact.
+- Checkpoint 9.3 complete: reviewed AI notification/pin controls, safe publication retries/status and scoped event browsing/search. PostgreSQL 17/18 regressions and synthetic provider checks passed.
+- Next: checkpoint 9.4 (organisation admins, chat/topic bindings and private organisation actions). Interactive Telegram checks remain required before production. All earlier checkpoint records remain intact.
 - Production database location, backups, credentials, and chat mappings have not been verified. Development setup is recorded below.
 
 ## Checkpoint 8.11 — Review fixes and limited cleanup — complete
@@ -340,8 +341,40 @@ George authorised development AI to start while the remaining interactive checks
 the live gate remains required before production release. Work through the canonical scope
 one checkpoint at a time: 9.1 provider/event drafts/text confirmation; 9.2 venues/settings;
 9.3 notifications/pins/publication/discovery; 9.4 admins/destinations/organisations;
-9.5 participant/manual attendance. Checkpoints 9.1–9.2 are implemented; 9.3–9.5 remain pending. Step 10
+9.5 participant/manual attendance. Checkpoints 9.1–9.3 are implemented; 9.4–9.5 remain pending. Step 10
 retains history/questions and final AI acceptance; steps 11–12 are unchanged.
+
+#### 9.3 — AI notifications, pins, publication and discovery — complete
+
+Added strict intents for local event lists/cards, past/date/venue searches and pagination,
+publication status, reviewed safe publication retries and organisation/event notification
+and pin preferences. Destination references resolve only to saved scoped groups/topics;
+attendance alerts require eligible private notification destinations. Missing scope or event
+selection prompts for clarification instead of guessing an organisation-wide change.
+Provider context contains bounded upcoming/past/current-search event labels/dates and
+destination labels/purposes/privacy, without participant identities, payment data or raw IDs.
+
+Mutation reviews persist in the existing actor/chat/topic form JSONB with the one-hour
+lifetime and text/button confirmation. Local services recheck source/role and the reviewed
+organisation/event revisions under their transaction locks. Changing destination bindings
+now advances settings_revision so stale routing reviews are rejected. Resume restores
+readable controls; navigation invalidates old text confirmations. No new migration, table,
+dependency, action framework or provider-generated publication body.
+
+Existing delivery semantics remain: sent/uncertain messages are not resent, deleted signup
+posts are not recreated, cooldowns remain enforced, disabling cancels pending alerts/pins,
+and enabling does not replay historical alerts or pin old posts. Pin disabling does not
+unpin sent messages. Event discovery carries content revisions for reviewed event actions.
+
+Verified: 306 unit tests across 26 suites; 124 PostgreSQL tests on each of versions 17 and
+18; lint:fix, lint, types, build, unused-symbol and diff checks passed. Cases cover destination
+eligibility, strict/mixed intents, ambiguous scope, read-only queries, review-before-execution,
+pin inheritance, past/date search context, restored sessions, stale event/settings/routing
+reviews, revoked roles and safe retries without duplicate sends. Synthetic Gemini checks
+returned valid organisation notification and event pin proposals; no live Telegram messages
+were published by these checks. Dedicated development bot restarted; interactive Telegram
+AI acceptance remains manual. No production changes, push or deployment. Steps 9.4–12
+and previous completed records remain intact.
 
 #### 9.2 — AI venues and shared settings — complete
 

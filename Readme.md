@@ -880,7 +880,7 @@ and [grammY menu guidance](https://grammy.dev/plugins/menu), using the existing 
 implementation. Formatting stays deterministic; AI can propose reviewed wording later.
 
 
-### AI administration (checkpoints 9.1–9.2)
+### AI administration (checkpoints 9.1–9.3)
 
 Save `GEMINI_API_KEY` in the ignored `.env.dev` and restart the development bot.
 `GEMINI_MODEL` defaults to pinned `gemini-3.8-flash`. Older `gemini-2.5-flash` and
@@ -913,8 +913,24 @@ new address/parking/contact/payment/template text; AI cannot invent or rewrite t
 values. Clearing parking/contact or the signup introduction must be explicit. Venue
 hours can inherit organisation defaults; fees/payment/limits stay shared. Existing
 events and announcements retain their saved values. Venue rename/delete are unavailable.
-Notifications/pins/publication queries, history and attendance remain available through
-commands/menus until later AI checkpoints.
+AI also supports notifications, pin preferences, publication status/safe retries and
+upcoming/past event browsing with date/venue filters. For example:
+
+- `Покажи ближайшие события` or `Покажи прошлые события на 90 Stadium Road`.
+- `Включи для организации уведомления о наборе минимума в чате Admins`.
+- Reply to an event card: `Выключи закрепление регистрации для этого события`.
+- Reply to an event card: `Проверь публикации` or `Повтори неудачные отправки`.
+
+Specify organisation-wide preferences or an event; ambiguous scope asks for clarification.
+Use saved chat/topic names. Attendance alerts can only target eligible private destinations.
+Event searches remain in context so a follow-up can select an older event by its name/date.
+Notification/pin changes and publication retries need review and text/button confirmation;
+status and browsing queries are read-only. Reviews persist through restart for one hour,
+and concurrent event/settings/routing changes require a new preview. Sent/uncertain messages
+are not resent; deleted posts are not recreated; Telegram cooldowns remain enforced.
+Pin preferences apply to new sends, disabling does not unpin old posts, and enabling
+notifications does not replay old alerts. Organisation administration, chat binding, history
+and attendance remain available through commands/menus until later AI checkpoints.
 The original request and limited venue/date choices go to Gemini; keep secrets out of
 requests. Saved payment/contact text, participant lists and database IDs are excluded
 from provider context. Google Free-tier data handling is described in its

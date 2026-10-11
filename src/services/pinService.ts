@@ -7,6 +7,7 @@ import { requireAdminSource } from './adminAccess';
 import { DraftInputError, keys, object } from './eventDraftValues';
 import { wakeDeliveries } from './deliveryWake';
 import { logger } from '../utils/logger';
+import { requireReviewRevision, type ReviewRevision } from './deliveryReview';
 
 export const pinKinds = ['registration', 'announcement'] as const;
 
@@ -87,26 +88,41 @@ export async function queuePin(
 export class PinService {
   constructor(private readonly pool: Pool) {}
 
-  async configure(actor: DraftActor, eventId: number | null, input?: unknown) {
+  async configure(
+    actor: DraftActor,
+    eventId: number | null,
+    input?: unknown,
+    expected?: ReviewRevision,
+  ) {
     const patch = input === undefined ? undefined : parsePins(input);
     const db = await this.pool.connect();
 
     try {
       await db.query('BEGIN');
-      await db.query('SELECT id FROM organisations WHERE id=$1 FOR UPDATE', [actor.organisationId]);
+
+      const organisation = await db.query<{ settings_revision: number }>(
+        'SELECT settings_revision FROM organisations WHERE id=$1 FOR UPDATE',
+        [actor.organisationId],
+      );
+
       await requireAdminSource(db, actor);
 
-      if (
-        eventId !== null &&
-        !(
-          await db.query('SELECT id FROM events WHERE id=$1 AND organisation_id=$2 FOR UPDATE', [
-            eventId,
-            actor.organisationId,
-          ])
-        ).rowCount
-      ) {
-        throw new DraftInputError('Событие недоступно.');
+      let eventRevision: number | null = null;
+
+      if (eventId !== null) {
+        const event = await db.query<{ revision: number }>(
+          'SELECT revision FROM events WHERE id=$1 AND organisation_id=$2 FOR UPDATE',
+          [eventId, actor.organisationId],
+        );
+
+        if (!event.rowCount) {
+          throw new DraftInputError('Событие недоступно.');
+        }
+
+        eventRevision = event.rows[0].revision;
       }
+
+      requireReviewRevision(expected, organisation.rows[0].settings_revision, eventRevision);
 
       const config = await pinConfiguration(db, actor.organisationId, eventId ?? undefined);
 

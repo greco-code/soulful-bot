@@ -3,8 +3,10 @@ import type { Pool, PoolClient } from 'pg';
 import { DraftInputError } from './eventDraftValues';
 import { requireAdminSource } from './adminAccess';
 import type { DraftActor } from './eventDraftService';
+import type { DeliveryReview } from './deliveryReview';
 
 export interface AdminForm {
+  deliveryReview?: DeliveryReview;
   ai?: { request: string; messageId?: number };
   advanced?: boolean;
   returnTo?: 'home' | 'settings' | 'venues' | 'admins' | 'orgs' | 'event';

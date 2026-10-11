@@ -35,6 +35,39 @@ export async function confirm(ctx: BotContext, session: AdminSession): Promise<v
     throw new DraftInputError('Нет активной формы.');
   }
 
+  if (form.deliveryReview) {
+    if (!form.reviewed) {
+      throw new DraftInputError('Сначала проверьте предпросмотр.');
+    }
+
+    const user = actor(session);
+    const review = form.deliveryReview;
+
+    if (review.kind === 'notifications') {
+      await notifications.configure(user, review.eventId, review.patch, review);
+      await ctx.reply('Уведомления сохранены.', {
+        message_thread_id: session.topic_id || undefined,
+      });
+    } else if (review.kind === 'pins') {
+      await pins.configure(user, review.eventId, review.patch, review);
+      await ctx.reply('Настройки закрепления сохранены.', {
+        message_thread_id: session.topic_id || undefined,
+      });
+    } else {
+      await ctx.reply(
+        publicationReport(await publications.publish(user, review.eventId, ctx.api, review), true),
+        { message_thread_id: session.topic_id || undefined },
+      );
+    }
+
+    session = await adminSessions.change(session, { form: null });
+    useSession(ctx, session);
+    ctx.freshMenu = true;
+    await formParent(ctx, session, form);
+
+    return;
+  }
+
   if ((form.kind === 'org_create' || form.kind === 'admin_add') && !form.reviewed) {
     throw new DraftInputError('Сначала проверьте изменения.');
   }
@@ -266,7 +299,9 @@ export async function dispatch(
   } else if (action === 'field') {
     await field(ctx, session, value || '');
   } else if (action === 'back') {
-    if (!form) {
+    if (form?.deliveryReview) {
+      await showForm(ctx, session);
+    } else if (!form) {
       await home(ctx, session);
     } else {
       session = await adminSessions.change(session, {

@@ -270,6 +270,11 @@ export class OrganisationService {
       if (!result.rowCount) {
         throw new Error('Чат или тема уже назначены другой организации');
       }
+
+      await client.query(
+        'UPDATE organisations SET settings_revision=settings_revision+1 WHERE id=$1',
+        [org],
+      );
     });
   }
 
@@ -298,6 +303,11 @@ export class OrganisationService {
       if (!result.rowCount) {
         throw new Error('Назначение не найдено');
       }
+
+      await client.query(
+        'UPDATE organisations SET settings_revision=settings_revision+1 WHERE id=$1',
+        [org],
+      );
     });
   }
 

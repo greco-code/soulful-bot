@@ -606,6 +606,7 @@ it('confirms event content only through the scoped draft service and does not re
   });
   jest.mocked(eventDrafts.confirm).mockResolvedValue({ eventId: 7, edited: true });
   jest.mocked(eventDiscovery.event).mockResolvedValue({
+    revision: 0,
     id: 7,
     starts_at: null,
     ends_at: null,
@@ -882,6 +883,7 @@ it('places event controls after the durable completion receipt rather than editi
   });
   jest.mocked(eventDrafts.confirm).mockResolvedValue({ eventId: 7, edited: true });
   jest.mocked(eventDiscovery.event).mockResolvedValue({
+    revision: 0,
     id: 7,
     starts_at: null,
     ends_at: null,

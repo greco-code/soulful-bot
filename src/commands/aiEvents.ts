@@ -5,6 +5,7 @@ import { interpretEvent } from '../ai/gemini';
 import { AiError } from '../ai/eventIntent';
 import type { EventChoices } from '../ai/eventIntent';
 import { configurationChange } from '../ai/configuration';
+import { handleAiDelivery } from './aiDelivery';
 import type { AdminSession, AdminForm } from '../services/adminSessionService';
 import type { Preview } from '../services/eventDraftService';
 import { venueSummary } from '../services/eventPresentation';
@@ -140,7 +141,7 @@ export function aiEvents(config: AppConfig['ai']) {
           throw new DraftInputError('Ответьте на текущий предпросмотр или вопрос бота.');
         }
 
-        if (yes.test(input) && !session.form?.draftId) {
+        if (yes.test(input) && !session.form?.draftId && !session.form?.deliveryReview) {
           throw new DraftInputError('Сначала уточните данные. Изменения требуют предпросмотра.');
         }
 
@@ -187,7 +188,21 @@ export function aiEvents(config: AppConfig['ai']) {
 
       // Services authorise before loading context. Financial text/rosters are never provider context.
       const configuration = await eventDrafts.configuration(owner);
-      const events = await eventDiscovery.list(owner);
+      const upcoming = await eventDiscovery.list(owner);
+      const past = await eventDiscovery.list(owner, true);
+      const position = session.event_list;
+
+      const searched = position
+        ? await eventDiscovery.list(owner, position.past, position.page, position.search)
+        : [];
+
+      const events = [
+        ...new Map(
+          [...searched.slice(0, 10), ...upcoming.slice(0, 10), ...past.slice(0, 10)].map(
+            (event) => [event.id, event],
+          ),
+        ).values(),
+      ];
       const repliedId = reply ? await eventDiscovery.lookup(owner, reply.message_id) : null;
 
       if (repliedId && !events.some((row) => row.id === repliedId)) {
@@ -195,9 +210,17 @@ export function aiEvents(config: AppConfig['ai']) {
       }
 
       const venues = configuration.venues.slice(0, 40);
-      const candidates = events.slice(0, 11);
+      const candidates = events.slice(0, 31);
 
       const choices: EventChoices = {
+        destinations: configuration.destinations.slice(0, 40).map((destination, i) => ({
+          ref: `D${i + 1}`,
+          name: destination.chat_title
+            ? `${destination.chat_title} — ${destination.name}`
+            : destination.name,
+          purposes: destination.purposes,
+          isPrivate: destination.is_private,
+        })),
         today: torontoDate(),
         venues: venues.map((venue, i) => ({
           ref: `V${i + 1}`,
@@ -216,9 +239,19 @@ export function aiEvents(config: AppConfig['ai']) {
       };
       const intent = await interpretEvent(config, request, choices);
 
+      if (await handleAiDelivery(ctx, session, intent, configuration, candidates, request)) {
+        return;
+      }
+
+      if (intent.deliveryScope || intent.notificationPatch || intent.pinPatch || intent.discovery) {
+        if (intent.action !== 'clarify') {
+          throw new AiError('ai_invalid_response');
+        }
+      }
+
       if (intent.action === 'unsupported') {
         await ctx.reply(
-          'ИИ умеет создавать и менять события, сохранять площадки и общие настройки. Остальные функции доступны через /menu.',
+          'ИИ умеет управлять событиями, площадками, настройками, уведомлениями и закреплением, проверять и повторять публикации. Остальные функции доступны через /menu.',
           { message_thread_id: user.topicId || undefined },
         );
 
@@ -366,9 +399,9 @@ export function aiEvents(config: AppConfig['ai']) {
 
       await review(ctx, session, kind, draftValues, preview, request);
     } catch (error) {
-      logger.warn('AI event request rejected or failed', {
+      logger.warn('AI administration request rejected or failed', {
         error,
-        operation: 'ai_event',
+        operation: 'ai_administration',
         updateId: ctx.update.update_id,
       });
       await ctx.reply(
