@@ -1,0 +1,431 @@
+import { Pool } from 'pg';
+import { Bot, type Context, type Transformer } from 'grammy';
+import type { Message, Update, User } from 'grammy/types';
+import type { GenerateContentParameters } from '@google/genai';
+import { applyMigrations } from '../../src/db/migrations';
+import { OrganisationService } from '../../src/services/organisationService';
+import { EventDraftService } from '../../src/services/eventDraftService';
+import { AdminSessionService } from '../../src/services/adminSessionService';
+import type { DraftActor } from '../../src/services/eventDraftService';
+import type { EventIntent } from '../../src/ai/eventIntent';
+
+// Keep every business service real; only connect its singleton to the disposable pool.
+jest.mock('../../src/db/db', () => ({ pool, getDbClient: () => pool.connect() }));
+jest.mock('../../src/utils/logger', () => ({
+  logger: { info: jest.fn(), warn: jest.fn(), error: jest.fn(), debug: jest.fn() },
+}));
+jest.mock('node-fetch', () => () => {
+  throw new Error('Conversation tests must not contact Telegram');
+});
+jest.mock('@google/genai', () => ({
+  ThinkingLevel: { LOW: 'LOW' },
+  GoogleGenAI: jest.fn(() => ({ models: { generateContent: generate } })),
+}));
+
+const port = Number(process.env.TEST_PG_PORT);
+
+if (
+  !/^soulful-test-[a-f0-9-]+$/.test(process.env.TEST_PG_CONTAINER || '') ||
+  !Number.isInteger(port) ||
+  port < 1 ||
+  port > 65535
+) {
+  throw new Error('Run through yarn test:integration');
+}
+
+const pool = new Pool({
+  host: '127.0.0.1',
+  port,
+  user: 'soulful_test',
+  password: 'disposable-test-only',
+  database: 'soulful_test',
+  ssl: false,
+});
+const organisations = new OrganisationService(pool);
+const drafts = new EventDraftService(pool);
+const sessions = new AdminSessionService(pool);
+const generate = jest.fn<Promise<{ text: string }>, [GenerateContentParameters]>();
+
+const botInfo = {
+  id: 999,
+  is_bot: true as const,
+  first_name: 'Test Bot',
+  username: 'test_bot',
+  can_join_groups: true,
+  can_read_all_group_messages: false,
+  supports_inline_queries: false,
+  can_connect_to_business: false,
+  has_main_web_app: false,
+};
+const admin: User = { id: 10, is_bot: false, first_name: 'Admin' };
+const participant: User = { id: 100, is_bot: false, first_name: 'Player' };
+
+const intent: EventIntent = {
+  action: 'create_event',
+  venueRef: 'V1',
+  eventRef: null,
+  date: '2099-10-04',
+  endDate: null,
+  startTime: null,
+  endTime: null,
+  missing: null,
+};
+
+const settings = {
+  startTime: '17:00',
+  endTime: '22:00',
+  price: 20,
+  currency: 'CAD',
+  payment: 'Synthetic payment',
+  min: 2,
+  max: 3,
+};
+
+type Call = { method: string; payload: Record<string, unknown> };
+
+let bot: Bot<Context>;
+let calls: Call[];
+let messages: Map<string, Message.TextMessage>;
+let actor: DraftActor;
+let other: number;
+let sequence: number;
+
+function chat(chatId: number) {
+  return chatId > 0
+    ? { id: chatId, type: 'private' as const, first_name: 'Test' }
+    : { id: chatId, type: 'supergroup' as const, title: 'Test club', is_forum: true as const };
+}
+
+function storedMessage(chatId: number, messageId: number): Message.TextMessage {
+  const value = messages.get(`${chatId}:${messageId}`);
+
+  if (!value) {
+    throw new Error(`No synthetic Telegram message ${chatId}:${messageId}`);
+  }
+
+  return value;
+}
+
+async function createBot() {
+  // Load routing after the disposable pool exists, so all singletons use that pool.
+  const { setupBotCommands } = await import('../../src/commands/handlers');
+  const instance = new Bot('999:synthetic-test-only', { botInfo });
+
+  const transport = async (
+    _previous: unknown,
+    method: string,
+    payload: Record<string, unknown>,
+  ) => {
+    calls.push({ method, payload });
+
+    if (method === 'getChat') {
+      return { ok: true, result: chat(Number(payload.chat_id)) };
+    }
+
+    if (method === 'getChatMember') {
+      return {
+        ok: true,
+        result: {
+          status: 'administrator',
+          user: Number(payload.user_id) === botInfo.id ? botInfo : admin,
+          can_delete_messages: true,
+          can_manage_topics: true,
+          can_pin_messages: true,
+        },
+      };
+    }
+
+    if (method === 'sendMessage' || method === 'editMessageText') {
+      if (typeof payload.text !== 'string') {
+        throw new Error('Synthetic Telegram requires text');
+      }
+
+      const chatId = Number(payload.chat_id);
+      const id = method === 'sendMessage' ? ++sequence : Number(payload.message_id);
+
+      const topic =
+        Number(payload.message_thread_id) ||
+        messages.get(`${chatId}:${id}`)?.message_thread_id ||
+        0;
+
+      const value: Message.TextMessage = {
+        message_id: id,
+        date: 0,
+        from: botInfo,
+        chat: chat(chatId),
+        text: payload.text,
+        ...(topic ? { message_thread_id: topic, is_topic_message: true } : {}),
+      };
+
+      messages.set(`${chatId}:${id}`, value);
+
+      return { ok: true, result: value };
+    }
+
+    if (
+      ['answerCallbackQuery', 'deleteMessage', 'editMessageReplyMarkup', 'sendChatAction'].includes(
+        method,
+      )
+    ) {
+      return { ok: true, result: true };
+    }
+
+    throw new Error(`Unexpected Telegram method: ${method}`);
+  };
+
+  // grammY's generic method/result relationship cannot be expressed by a method switch.
+  instance.api.config.use(transport as Transformer);
+  setupBotCommands(instance, { apiKey: 'synthetic-key', model: 'gemini-3.5-flash-lite' });
+
+  return instance;
+}
+
+async function text(
+  value: string,
+  user = admin,
+  chatId = user.id,
+  topic = 0,
+  reply?: Message.TextMessage,
+): Promise<void> {
+  const update: Update = {
+    update_id: ++sequence,
+    message: {
+      message_id: ++sequence,
+      date: 0,
+      chat: chat(chatId),
+      from: user,
+      text: value,
+      entities: value.startsWith('/')
+        ? [{ type: 'bot_command', offset: 0, length: value.split(' ')[0].length }]
+        : value.includes('@test_bot')
+          ? [{ type: 'mention', offset: value.indexOf('@test_bot'), length: 9 }]
+          : [],
+      ...(topic ? { message_thread_id: topic, is_topic_message: true } : {}),
+      ...(reply ? { reply_to_message: { ...reply, reply_to_message: undefined } } : {}),
+    },
+  };
+
+  await bot.handleUpdate(update);
+}
+
+async function press(data: string, message: Message.TextMessage, user = admin): Promise<void> {
+  await bot.handleUpdate({
+    update_id: ++sequence,
+    callback_query: {
+      id: `callback-${sequence}`,
+      from: user,
+      chat_instance: 'synthetic',
+      data,
+      message,
+    },
+  });
+}
+
+async function menu(action: string, chatId = 10, topic = 0): Promise<void> {
+  const session = await sessions.load(10, chatId, undefined, topic);
+
+  if (!session.panel_message_id) {
+    throw new Error('Menu has no persisted panel');
+  }
+
+  await press(`ui:${session.token}:${action}`, storedMessage(chatId, session.panel_message_id));
+}
+
+async function preview(chatId = 10, topic = 0): Promise<Message.TextMessage> {
+  generate.mockResolvedValueOnce({ text: JSON.stringify(intent) });
+  await text(
+    `Create at Test Hall on 2099-10-04${chatId < 0 ? ' @test_bot' : ''}`,
+    admin,
+    chatId,
+    topic,
+  );
+  const session = await sessions.load(10, chatId, undefined, topic);
+
+  if (!session.form?.ai?.messageId || !session.form.draftId) {
+    throw new Error('Conversation did not persist an event preview');
+  }
+
+  return storedMessage(chatId, session.form.ai.messageId);
+}
+
+async function eventCount(): Promise<number> {
+  return Number((await pool.query('SELECT count(*) FROM events')).rows[0].count);
+}
+
+function publicationsSent() {
+  return calls.filter(
+    (call) =>
+      call.method === 'sendMessage' && [-1001, -1002].includes(Number(call.payload.chat_id)),
+  );
+}
+
+beforeEach(async () => {
+  await pool.query('DROP SCHEMA public CASCADE; CREATE SCHEMA public');
+  await applyMigrations(pool);
+  await organisations.bootstrapAppAdmin(1);
+  const organisationId = await organisations.create(1, 'Club A', 10);
+
+  other = await organisations.create(1, 'Club B', 20);
+  actor = { organisationId, actorId: 10, chatId: 10, topicId: 0, privateChat: true };
+  await organisations.setAdmin(10, organisationId, 11, true);
+  await organisations.bind(10, organisationId, -1001, 5, 'Players', ['registrations'], false);
+  await organisations.bind(10, organisationId, -1002, 2, 'News', ['announcements'], false);
+  await organisations.bind(10, organisationId, -1003, 6, 'Admins', ['admin'], true);
+  await organisations.bind(20, other, -2001, 5, 'Other players', ['registrations'], false);
+  await drafts.confirm(actor, (await drafts.prepare(actor, 'defaults', settings)).id);
+  await drafts.confirm(
+    actor,
+    (
+      await drafts.prepare(actor, 'venue', {
+        name: 'Test Hall',
+        address: '1 Test Road',
+        aliases: [],
+        parking: '',
+        contact: '',
+        defaults: {},
+      })
+    ).id,
+  );
+  await sessions.change(await sessions.load(10, 10), { organisationId });
+  sequence = 1000;
+  calls = [];
+  messages = new Map();
+  generate.mockReset().mockImplementation(async () => {
+    throw new Error('Unexpected Gemini request');
+  });
+  bot = await createBot();
+});
+afterAll(() => pool.end());
+
+it('publishes only after a reply-bound confirmation and persists exactly the reviewed event', async () => {
+  const review = await preview();
+
+  expect(await eventCount()).toBe(0);
+  expect(publicationsSent()).toHaveLength(0);
+  expect(review.text).toContain('Test Hall');
+  expect(review.text).toContain('Synthetic payment');
+  await text('yes', admin, 10, 0, review);
+  expect(await eventCount()).toBe(1);
+  const event = (await pool.query('SELECT * FROM events')).rows[0];
+  const sent = publicationsSent();
+
+  expect(
+    sent.map((call) => [Number(call.payload.chat_id), call.payload.message_thread_id]),
+  ).toEqual([
+    [-1001, 5],
+    [-1002, 2],
+  ]);
+  expect(event.description).toBe(sent[0].payload.text);
+  expect(review.text).toContain(event.description);
+  expect(event.snapshot.snapshot.settings).toMatchObject(settings);
+  expect(event.snapshot.snapshot.venue.name).toBe('Test Hall');
+  expect(event.organisation_id).toBe(actor.organisationId);
+  expect((await pool.query('SELECT state FROM event_publications')).rows).toEqual([
+    { state: 'sent' },
+    { state: 'sent' },
+  ]);
+  expect(generate).toHaveBeenCalledTimes(1);
+  await text('yes', admin, 10, 0, review);
+  expect(await eventCount()).toBe(1);
+  expect(publicationsSent()).toHaveLength(2);
+});
+
+it('routes signup, guest addition and host cancellation through transactions and roster delivery', async () => {
+  const review = await preview();
+
+  await text('yes', admin, 10, 0, review);
+  const event = (await pool.query('SELECT * FROM events')).rows[0];
+  const post = storedMessage(-1001, Number(event.message_id));
+
+  for (const [action, expectedCount] of [
+    ['add', 1],
+    ['addGuest', 2],
+    ['remove', 0],
+  ] as const) {
+    await press(`${action}:${event.id}`, post, participant);
+    const roster = (await pool.query('SELECT * FROM attendees ORDER BY id')).rows;
+
+    expect(roster).toHaveLength(expectedCount);
+
+    if (expectedCount) {
+      expect(roster[0]).toMatchObject({ user_id: '100', name: 'Player' });
+    }
+
+    if (expectedCount === 2) {
+      expect(roster[1]).toMatchObject({ user_id: null, guest_of_user_id: '100' });
+    }
+  }
+
+  expect((await pool.query('SELECT * FROM attendees')).rows).toEqual([]);
+  expect(
+    (await pool.query('SELECT action FROM attendance_operations ORDER BY id')).rows.map(
+      (row) => row.action,
+    ),
+  ).toEqual(['register', 'add_guest', 'unregister']);
+  expect((await pool.query('SELECT * FROM attendance_history')).rows).toHaveLength(4);
+  expect(
+    calls.filter((call) => call.method === 'editMessageText' && call.payload.chat_id === -1001),
+  ).toHaveLength(3);
+  expect(storedMessage(-1001, Number(event.message_id)).text).toContain('Всего участников: 0');
+  expect(publicationsSent()).toHaveLength(2);
+});
+
+it('creates from an admin topic and rejects a confirmation from another topic or organisation', async () => {
+  await text('/menu', admin, -1003, 6);
+  const review = await preview(-1003, 6);
+
+  await sessions.change(await sessions.load(20, 20), { organisationId: other });
+  await text('yes', admin, -1003, 7, review);
+  await text('yes', { ...admin, id: 20 }, 20, 0, { ...review, chat: chat(20) });
+  expect(await eventCount()).toBe(0);
+  expect(publicationsSent()).toHaveLength(0);
+  await text('yes', admin, -1003, 6, review);
+  expect(await eventCount()).toBe(1);
+  expect(publicationsSent()).toHaveLength(2);
+});
+
+it('keeps typed form input ahead of AI interpretation in private and admin-topic conversations', async () => {
+  for (const [chatId, topic] of [
+    [10, 0],
+    [-1003, 6],
+  ]) {
+    await text('/menu', admin, chatId, topic);
+    await menu('newvenue', chatId, topic);
+    await menu('field:name', chatId, topic);
+    const waiting = await sessions.load(10, chatId, undefined, topic);
+
+    const reply =
+      chatId < 0 && waiting.input_message_id
+        ? storedMessage(chatId, waiting.input_message_id)
+        : undefined;
+
+    await text('Create Hall', admin, chatId, topic, reply);
+    const updated = await sessions.load(10, chatId, undefined, topic);
+
+    expect(updated.form?.values.name).toBe('Create Hall');
+    expect(updated.form?.field).toBeNull();
+  }
+
+  expect(generate).not.toHaveBeenCalled();
+  expect(await eventCount()).toBe(0);
+  expect(publicationsSent()).toHaveLength(0);
+});
+
+it('rejects stale previews and revoked administrators without publishing', async () => {
+  const stale = await preview();
+
+  await text('/menu');
+  await menu('cancel');
+  await text('yes', admin, 10, 0, stale);
+  expect(await eventCount()).toBe(0);
+  const review = await preview();
+
+  await organisations.setAdmin(11, actor.organisationId, 10, false);
+  await text('yes', admin, 10, 0, review);
+  expect(await eventCount()).toBe(0);
+  expect(publicationsSent()).toHaveLength(0);
+  expect(
+    (await pool.query("SELECT * FROM admin_drafts WHERE confirmed_at IS NOT NULL AND kind='event'"))
+      .rows,
+  ).toHaveLength(0);
+});

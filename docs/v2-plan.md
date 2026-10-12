@@ -275,6 +275,71 @@ Every checkpoint preserves the permissions, minimised context and button-optiona
 - Provide no shell, raw SQL, credentials, filesystem, arbitrary network access, or unrestricted Telegram sending. Treat prompts, stored text, and model output as untrusted; escape Telegram formatting and filter returned fields.
 - Send minimal necessary context to the provider, avoiding full chats and unnecessary attendee identities. Where possible, let AI select a supported query and render sensitive results locally from database facts.
 
+## Approved maintainability refactor
+
+Execute the repository-review plan below in order, one numbered step at a time.
+Verify and commit each step before continuing. George authorised continuing through
+the complete sequence; this does not authorise push, deployment or production setup.
+Use the installed refactoring-safely and karpathy-guidelines skills. Keep behavioural
+fixes separate from structural refactoring commits. Preserve command/callback
+compatibility, exact copy, persisted shapes, versioned snapshots and provider contracts.
+Keep a single bot process and the existing schema; no generic workflow framework,
+queue system or blanket repository layer. Record progress in v2-implementation.md.
+
+1. **Complete bot-conversation tests:** drive Bot.handleUpdate through real middleware,
+   handlers and services on disposable PostgreSQL; substitute only database bootstrap,
+   Telegram and Gemini. Cover preview/confirm/publish, signup/guest/cancel, private and
+   admin-topic routing, active-form precedence, foreign/stale replies and revoked access.
+   Assert persisted outcomes and outgoing message contents/destinations, including no
+   unintended writes or sends. Do not mock business services.
+2. **Varied inputs and operation sequences:** repeatable generated attendance sequences
+   checked against an independent expected-state model; vary capacity, users, duplicate
+   updates, guest/manual operations and organisation/topic boundaries. Add Unicode,
+   whitespace, length, calendar/DST, malformed callback and AI action/patch cases.
+   Demonstrate critical tests fail against isolated deliberate mutations; retain none.
+3. **Confirmed defects and test gate:** failing regression and separate behavioural fix
+   for AdminSessionService.change dropping referenceTime. Delayed clarification/reload
+   retains the original scheduling clock while invalidating stale message references.
+   Fix other confirmed test-gate defects separately. All strengthened suites must pass
+   on PostgreSQL 17/18 before step 4; live language interpretation remains separate.
+4. **Runtime dependency cycles:** use direct low-level imports to remove the verified
+   db/utils/updateList barrel cycles, preserving startup, event lookup and roster delivery.
+5. **Shared contracts:** move shared actor/source types, input errors and generic validation
+   to explicit owners; keep event/venue/snapshot rules with events. Migrate consumers
+   before deleting old exports; preserve validation results and persisted shapes.
+6. **Transaction lifecycle:** one small helper for begin/commit/rollback/release, migrating
+   equivalent wrappers only. Keep lock ordering and authorisation explicit in services;
+   preserve rollback, concurrency, revocation and delivery-intent atomicity.
+7. **Draft preparation:** extract settings/venue preparation, event snapshot preparation
+   and preview rendering; retain an authorised transaction-scoped coordinator. Preserve
+   exact previews, precedence, one-off venues, schedules, delivery settings and versions.
+8. **Draft confirmation:** extract operation branches while keeping claims, revisions
+   and writes in the existing transaction. Preserve single creation, stale rejection,
+   rollback, attendance constraints and publication ordering.
+9. **Conversation orchestration:** separate continuation/confirmation, authorised context
+   assembly and dispatch from aiEvents. Use typed internal actions after the existing
+   parser without changing provider schema/prompts/models. Preserve priority, clock,
+   reply ownership, one interpretation call and provider-failure fallback.
+10. **Menu responsibilities:** retain session/navigation ownership; move feature form and
+    confirmation operations to their features, without a workflow framework. Preserve
+    Back, forms, panels, expiry, delayed responses and actor/chat/topic isolation.
+11. **Legacy commands:** characterise description updates and attendee notifications;
+    share equivalent validation/rendering/persistence without introducing confirmation
+    or retry changes. Preserve argument parsing, replies and deletion behaviour.
+12. **Feature organisation and onboarding:** colocate events, attendance, administration,
+    organisations, profiles and delivery. Keep startup, PostgreSQL, Telegram transport
+    and Gemini adapter separate. Remove verified unused dependencies/configuration
+    including Express; explain current development/testing in the README. Verify
+    consumers, imports, packaging and build before removing old paths.
+13. **Independent review:** a reviewer who did not implement the changes evaluates the
+    original findings, requirements and final diff. Resolve material findings with
+    focused tests and separate behavioural fixes. Full verification must pass; retain
+    explicit live acceptance gates. An unavailable reviewer does not count as review.
+
+For each code step, run focused tests, lint:fix, lint, unit tests, type checks and build.
+Run PostgreSQL 17/18 integration tests whenever database operations or callers change.
+Inspect the diff for unnecessary complexity before committing on codex/v2.
+
 ## Testing and acceptance
 
 - Write acceptance cases first; add meaningful regression tests before refactors and feature tests alongside or before implementation. Unit-test permissions, settings resolution, rendering, dates, and notification decisions.

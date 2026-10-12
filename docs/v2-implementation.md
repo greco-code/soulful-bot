@@ -8,6 +8,43 @@ Implement one numbered step per run. At the start, state its scope and checks. C
 
 Use one focused commit per completed, verified step. Do not automatically push or deploy. External credentials can block live checks without blocking unrelated local work; clearly distinguish implemented from verified live.
 
+## Maintainability refactor progress
+
+Requirements: the approved maintainability refactor in [v2-plan.md](v2-plan.md).
+Implement and verify one numbered step, commit it, then continue to the next. This
+sequence is separate from the completed product milestones and pending production gates.
+
+- [x] R1: Complete real-service bot-conversation tests.
+- [ ] R2: Varied inputs, generated operation sequences and mutation checks.
+- [ ] R3: Confirmed defect fixes and stronger test gate; required before R4.
+- [ ] R4: Remove runtime barrel cycles.
+- [ ] R5: Give shared contracts and validation explicit owners.
+- [ ] R6: Consolidate transaction lifecycle boilerplate.
+- [ ] R7: Separate draft preparation and rendering.
+- [ ] R8: Separate draft confirmation branches within existing transactions.
+- [ ] R9: Separate conversational orchestration and typed internal dispatch.
+- [ ] R10: Separate navigation from feature menu operations.
+- [ ] R11: Characterise and consolidate equivalent legacy command operations.
+- [ ] R12: Feature organisation, unused dependency removal and onboarding.
+- [ ] R13: Independent final architecture/code review and verification.
+
+R1 acceptance scenarios: preview causes no event or publication; reply confirmation
+publishes exactly the reviewed snapshot to registration then announcement topics;
+replayed confirmation causes no duplicate event/send; signup, guest addition and host
+cancellation persist history and update the roster; private and admin-topic form input
+precedes AI; foreign/stale/revoked confirmations cannot write or publish. Only Telegram,
+Gemini, logging and disposable database bootstrap are substituted, not business services.
+Baseline reviewed: 393 unit tests and 139 integration tests on each PostgreSQL 17/18.
+The known lost referenceTime remains R3, not a structural change in R1.
+
+R1 verified: five complete-conversation scenarios exercise real routing and services,
+including intermediate attendee/guest state, retained cancellation history, exact
+reviewed publication bodies/topics, replay protection, private/group form precedence
+and foreign/stale/revoked confirmation rejection. Corrected synthetic mention entities
+and preserved topic metadata when editing synthetic messages; no application changes.
+393 unit tests and 144 integration tests on each PostgreSQL 17/18 passed; lint:fix,
+lint, type checks, build and diff checks passed. No live provider/Telegram/database calls.
+
 ## Current state
 
 - Development branch: `codex/v2`.
