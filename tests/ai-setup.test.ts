@@ -1,7 +1,8 @@
 import { handleAiSetup, setupPerson, type SetupContext } from '../src/commands/aiSetup';
 import { aiConnect } from '../src/commands/aiConnect';
 import { confirm } from '../src/commands/adminMenu/actions';
-import { showForm, preview, field } from '../src/commands/adminMenu/forms';
+import { showForm } from '../src/commands/adminMenu/forms';
+import { preview, field } from '../src/commands/adminMenu/formActions';
 import { checkTelegramBinding } from '../src/services/telegramBinding';
 import { organisations } from '../src/services/organisations';
 import { adminSessions } from '../src/services/adminSessions';
@@ -198,6 +199,29 @@ it('reviews named admin changes and calls the revision-guarded service only on c
   await confirm(ctx, ctx.adminSession!);
   expect(organisations.setAdmin).toHaveBeenCalledWith(123, 1, 456, true, 3);
   expect(ctx.adminSession?.form).toBeNull();
+  expect(jest.mocked(adminSessions.change).mock.invocationCallOrder.at(-1)).toBeLessThan(
+    jest.mocked(organisations.setAdmin).mock.invocationCallOrder[0],
+  );
+});
+
+it('consumes a setup review before a mutation that can revoke its own menu access', async () => {
+  const { ctx } = fixture();
+
+  await handleAiSetup(
+    ctx,
+    ctx.adminSession!,
+    { ...base, action: 'remove_org_admin', setup: { userRef: 'self' } },
+    saved,
+    setup,
+    'Remove me as admin',
+  );
+  jest.mocked(organisations.setAdmin).mockRejectedValueOnce(new Error('Revision changed'));
+
+  await expect(confirm(ctx, ctx.adminSession!)).rejects.toThrow('Revision changed');
+  expect(ctx.adminSession?.form).toBeNull();
+  expect(jest.mocked(adminSessions.change).mock.invocationCallOrder.at(-1)).toBeLessThan(
+    jest.mocked(organisations.setAdmin).mock.invocationCallOrder[0],
+  );
 });
 
 it('lists/selects permitted organisations privately without needing an existing selection', async () => {

@@ -1,0 +1,245 @@
+import { InlineKeyboard } from 'grammy';
+import type { BotContext } from '../../types';
+import type { AdminSession, AdminForm } from '../../services/adminSessionService';
+import { adminSessions } from '../../services/adminSessions';
+import { DraftInputError } from '../../utils/input';
+import { actor, button, panel, useSession } from './context';
+import { object } from '../../utils/input';
+import { eventDrafts } from '../../services/eventDrafts';
+import { publications } from '../../services/publications';
+import { publicationReport } from '../../services/publicationValues';
+import { showEvents, showEvent } from '../eventDiscovery';
+import { showVenues } from './screens';
+import { showForm, startForm } from './forms';
+
+export async function eventMenuAction(
+  ctx: BotContext,
+  session: AdminSession,
+  action: string,
+  value?: string,
+): Promise<void> {
+  const form = session.form;
+
+  switch (action) {
+    case 'events': {
+      await showEvents(ctx);
+
+      return;
+    }
+
+    case 'new': {
+      await startForm(ctx, session, 'event');
+
+      return;
+    }
+
+    case 'newvenue': {
+      await startForm(ctx, session, 'venue', {
+        aliases: [],
+        parking: '',
+        contact: '',
+        defaults: {},
+      });
+
+      return;
+    }
+
+    case 'venues': {
+      await showVenues(ctx, session);
+
+      return;
+    }
+
+    case 'venueform': {
+      const venue = (await eventDrafts.configuration(actor(session))).venues.find(
+        (row) => row.id === Number(value),
+      );
+
+      if (!venue) {
+        throw new DraftInputError('Площадка недоступна.');
+      }
+
+      const { id: _id, ...values } = venue;
+
+      await startForm(ctx, session, 'venue', values);
+
+      return;
+    }
+
+    case 'pinevent': {
+      await showEvent(ctx, Number(value));
+
+      return;
+    }
+
+    case 'defaults': {
+      await startForm(ctx, session, 'defaults', {
+        ...(await eventDrafts.configuration(actor(session))).defaults,
+      });
+
+      return;
+    }
+
+    case 'venuepick':
+
+    case 'destpick': {
+      if (!form) {
+        throw new DraftInputError('Нет активной формы.');
+      }
+
+      const config = await eventDrafts.configuration(actor(session));
+      const values = { ...form.values };
+
+      if (action === 'venuepick') {
+        const venue = config.venues.find((row) => row.id === Number(value));
+
+        if (!venue) {
+          throw new DraftInputError('Площадка недоступна.');
+        }
+
+        values.venue = venue.name;
+        values.venueId = venue.id;
+      } else {
+        if (
+          !config.destinations.some(
+            (row) => row.id === Number(value) && row.purposes.includes('registrations'),
+          )
+        ) {
+          throw new DraftInputError('Назначение недоступно.');
+        }
+
+        values.registrationId = Number(value);
+      }
+
+      session = await adminSessions.change(session, {
+        form: { ...form, values, field: null, draftId: undefined, reviewed: false },
+      });
+      useSession(ctx, session);
+      await showForm(ctx, session);
+
+      return;
+    }
+
+    default:
+      throw new DraftInputError('Некорректное действие.');
+  }
+}
+
+export async function eventFormField(
+  ctx: BotContext,
+  session: AdminSession,
+  form: AdminForm,
+  name: string,
+): Promise<boolean> {
+  if (name === 'venue' || name === 'registrationId') {
+    const config = await eventDrafts.configuration(actor(session));
+    const keyboard = new InlineKeyboard();
+
+    if (name === 'venue') {
+      for (const venue of config.venues) {
+        keyboard.text(venue.name, button(session, `venuepick:${venue.id}`)).row();
+      }
+    } else {
+      for (const destination of config.destinations.filter((d) =>
+        d.purposes.includes('registrations'),
+      )) {
+        keyboard
+          .text(
+            `${destination.chat_title || ''} ${destination.name}`.trim(),
+            button(session, `destpick:${destination.id}`),
+          )
+          .row();
+      }
+    }
+
+    keyboard.text('← Назад', button(session, 'back'));
+    await panel(
+      ctx,
+      name === 'venue' ? 'Выберите сохранённую площадку:' : 'Выберите чат/тему регистрации:',
+      keyboard,
+    );
+
+    return true;
+  }
+
+  if (name === 'announcementLink') {
+    const holder =
+      form.kind === 'defaults'
+        ? form.values
+        : object(form.values[form.kind === 'venue' ? 'defaults' : 'settings'] ?? {});
+    const changed = { ...holder, announcementLink: !(holder.announcementLink ?? true) };
+
+    const values =
+      form.kind === 'defaults'
+        ? changed
+        : { ...form.values, [form.kind === 'venue' ? 'defaults' : 'settings']: changed };
+
+    const next = await adminSessions.change(session, {
+      form: { ...form, values, draftId: undefined },
+    });
+
+    useSession(ctx, next);
+    await showForm(ctx, next);
+
+    return true;
+  }
+
+  return false;
+}
+
+export async function previewEventForm(
+  ctx: BotContext,
+  session: AdminSession,
+  form: AdminForm,
+  kind: Exclude<AdminForm['kind'], 'org_create' | 'admin_add'>,
+): Promise<void> {
+  const result = await eventDrafts.prepare(actor(session), kind, form.values);
+
+  const next = await adminSessions.change(session, {
+    form: { ...form, field: null, draftId: result.id },
+  });
+
+  useSession(ctx, next);
+  await panel(
+    ctx,
+    result.text,
+    new InlineKeyboard()
+      .text(form.kind === 'event' ? 'Опубликовать' : 'Сохранить', button(next, 'confirm'))
+      .row()
+      .text('← Назад', button(next, 'back'))
+      .text('Отмена', button(next, 'cancel')),
+    result.id,
+  );
+}
+
+// A displayed event card completes navigation; other drafts return their cleared session.
+export async function confirmEventForm(
+  ctx: BotContext,
+  session: AdminSession,
+  form: AdminForm,
+): Promise<AdminSession | null> {
+  if (!form.draftId) {
+    throw new DraftInputError('Сначала откройте предпросмотр.');
+  }
+
+  const user = actor(session);
+  const result = await eventDrafts.confirm(user, form.draftId);
+
+  session = await adminSessions.change(session, { form: null });
+  useSession(ctx, session);
+
+  if (result.eventId !== null) {
+    const notice =
+      form.kind === 'event'
+        ? publicationReport(await publications.publish(user, result.eventId, ctx.api), false, false)
+        : '✅ Сохранено';
+
+    await showEvent(ctx, result.eventId, notice);
+
+    return null;
+  } else {
+    ctx.resultNotice = '✅ Сохранено';
+  }
+
+  return session;
+}

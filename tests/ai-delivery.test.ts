@@ -178,6 +178,29 @@ it('prepares a readable notification review and mutates only on confirmation wit
   expect(ctx.adminSession?.form).toBeNull();
 });
 
+it('retains the delivery review when its guarded mutation fails', async () => {
+  const { ctx } = fixture();
+
+  await handleAiDelivery(
+    ctx,
+    ctx.adminSession!,
+    { ...base, notificationPatch: { minimum_reached: { enabled: true, destinationRefs: ['D1'] } } },
+    saved,
+    [event],
+    'Enable organisation minimum alerts to Admins',
+  );
+  const review = ctx.adminSession!.form;
+
+  jest
+    .spyOn(NotificationService.prototype, 'configure')
+    .mockRejectedValueOnce(new Error('Revision changed'));
+  jest.mocked(adminSessions.change).mockClear();
+
+  await expect(confirm(ctx, ctx.adminSession!)).rejects.toThrow('Revision changed');
+  expect(ctx.adminSession?.form).toBe(review);
+  expect(adminSessions.change).not.toHaveBeenCalled();
+});
+
 it('asks about ambiguous scope instead of changing all organisation preferences', async () => {
   const { ctx, telegram } = fixture();
 

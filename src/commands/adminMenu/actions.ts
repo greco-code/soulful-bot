@@ -1,34 +1,20 @@
-import { DraftInputError, text } from '../../utils/input';
-import { pinKinds, parsePins } from '../../services/pinService';
-import { checkTelegramBinding } from '../../services/telegramBinding';
-
 import { InlineKeyboard } from 'grammy';
-import { menuMessage } from '../../utils/menuMessage';
-
 import type { BotContext } from '../../types';
-import { adminSessions } from '../../services/adminSessions';
 import type { AdminSession, AdminForm } from '../../services/adminSessionService';
-import { organisations } from '../../services/organisations';
-import { eventDrafts } from '../../services/eventDrafts';
-
-import { notificationKinds, notificationPolicy } from '../../services/notificationSettings';
-
-import { showEvents, showEvent, requirePrivateAttendance } from '../eventDiscovery';
-import { broadcasts } from '../../services/broadcasts';
-import { publications } from '../../services/publications';
-import { publicationReport } from '../../services/publicationValues';
-
+import { adminSessions } from '../../services/adminSessions';
+import { DraftInputError } from '../../utils/input';
+import { button, panel, useSession } from './context';
+import { choices, home } from './screens';
+import { showEvent } from '../eventDiscovery';
+import { showForm } from './forms';
+import { field, preview } from './formActions';
+import { eventMenuAction, confirmEventForm } from './eventMenu';
 import {
-  actor,
-  button,
-  panel,
-  useSession,
-  pins,
-  notifications,
-  notificationLabels,
-} from './context';
-import { choices, home, showVenues, showAdmins, showNotifications, showPins } from './screens';
-import { showForm, startForm, field, changeFormNotification, preview } from './forms';
+  organisationMenuAction,
+  confirmOrganisationForm,
+  confirmSetupReview,
+} from './organisationMenu';
+import { deliveryMenuAction, confirmDeliveryReview } from './deliveryMenu';
 
 export async function confirm(ctx: BotContext, session: AdminSession): Promise<void> {
   const form = session.form;
@@ -40,158 +26,41 @@ export async function confirm(ctx: BotContext, session: AdminSession): Promise<v
   ctx.replaceMenu = true;
   ctx.replacedMenuIds = form.messageIds;
 
-  if (form.setupReview) {
+  if (form.setupReview || form.deliveryReview) {
     if (!form.reviewed) {
       throw new DraftInputError('Сначала проверьте предпросмотр.');
     }
 
-    const user = actor(session);
-    const review = form.setupReview;
-
-    if (review.kind === 'bind') {
-      await checkTelegramBinding(ctx.api, user.actorId, ctx.me.id, review.target, review.isPrivate);
-    }
-
-    // Removing this actor/source can revoke menu access. Consume the review first.
-    session = await adminSessions.change(session, { form: null });
-    useSession(ctx, session);
-
-    if (review.kind === 'admin') {
-      await organisations.setAdmin(
-        user.actorId,
-        user.organisationId,
-        review.userId,
-        review.enabled,
-        review.revision,
-      );
-    } else if (review.kind === 'bind') {
-      await organisations.bind(
-        user.actorId,
-        user.organisationId,
-        review.target.chatId,
-        review.target.topicId,
-        review.name,
-        review.purposes,
-        review.isPrivate,
-        review.revision,
-      );
-      await organisations.recordChatTitle(
-        review.target.chatId,
-        review.target.topicId,
-        review.target.title,
-      );
-    } else {
-      await organisations.unbind(
-        user.actorId,
-        user.organisationId,
-        review.destinationId,
-        review.revision,
-      );
-    }
-
-    await menuMessage(
-      ctx,
-      '✅ Сохранено',
-      new InlineKeyboard().text('← Назад', button(session, 'home')),
-    );
-
-    return;
-  }
-
-  if (form.deliveryReview) {
-    if (!form.reviewed) {
-      throw new DraftInputError('Сначала проверьте предпросмотр.');
-    }
-
-    const user = actor(session);
-    const review = form.deliveryReview;
-
-    if (review.kind === 'broadcast') {
-      await requirePrivateAttendance(ctx);
-      const state = await broadcasts.send(user, review.id, ctx.api);
-
-      ctx.resultNotice =
-        state === 'sent'
-          ? '✅ Отправлено'
-          : state === 'failed'
-            ? '⚠️ Не отправлено. Проверь права бота и создай новое превью.'
-            : '⚠️ Результат неизвестен. Проверь чат регистрации; повтор заблокирован.';
-    } else if (review.kind === 'notifications') {
-      await notifications.configure(user, review.eventId, review.patch, review);
-      ctx.resultNotice = '✅ Сохранено';
-    } else if (review.kind === 'pins') {
-      await pins.configure(user, review.eventId, review.patch, review);
-      ctx.resultNotice = '✅ Сохранено';
-    } else {
-      ctx.resultNotice = publicationReport(
-        await publications.publish(user, review.eventId, ctx.api, review),
-        false,
-        false,
-      );
-    }
-
-    session = await adminSessions.change(session, { form: null });
-    useSession(ctx, session);
-    ctx.freshMenu = true;
-    await formParent(ctx, session, form);
-
-    return;
-  }
-
-  if ((form.kind === 'org_create' || form.kind === 'admin_add') && !form.reviewed) {
-    throw new DraftInputError('Сначала проверьте изменения.');
-  }
-
-  if (form.kind === 'org_create') {
-    if (!form.id) {
-      throw new DraftInputError('Форма недоступна. Начните создание заново.');
-    }
-
-    const id = await organisations.create(
-      Number(session.actor_id),
-      text(form.values.name, 'название', 100),
-      Number(form.values.adminId),
-      form.id,
-    );
-
-    session = await adminSessions.change(session, { organisationId: id, form: null });
-  } else if (form.kind === 'admin_add') {
-    const user = actor(session);
-
-    await organisations.setAdmin(
-      user.actorId,
-      user.organisationId,
-      Number(form.values.userId),
-      true,
-    );
-    session = await adminSessions.change(session, { form: null });
-  } else {
-    if (!form.draftId) {
-      throw new DraftInputError('Сначала откройте предпросмотр.');
-    }
-
-    const user = actor(session);
-    const result = await eventDrafts.confirm(user, form.draftId);
-
-    session = await adminSessions.change(session, { form: null });
-    useSession(ctx, session);
-
-    if (result.eventId !== null) {
-      const notice =
-        form.kind === 'event'
-          ? publicationReport(
-              await publications.publish(user, result.eventId, ctx.api),
-              false,
-              false,
-            )
-          : '✅ Сохранено';
-
-      await showEvent(ctx, result.eventId, notice);
+    if (form.setupReview) {
+      await confirmSetupReview(ctx, session, form.setupReview);
 
       return;
-    } else {
-      ctx.resultNotice = '✅ Сохранено';
     }
+
+    if (form.deliveryReview) {
+      session = await confirmDeliveryReview(ctx, session, form.deliveryReview);
+      useSession(ctx, session);
+      ctx.freshMenu = true;
+      await formParent(ctx, session, form);
+
+      return;
+    }
+  }
+
+  if (form.kind === 'org_create' || form.kind === 'admin_add') {
+    if (!form.reviewed) {
+      throw new DraftInputError('Сначала проверьте изменения.');
+    }
+
+    session = await confirmOrganisationForm(session, form);
+  } else {
+    const next = await confirmEventForm(ctx, session, form);
+
+    if (!next) {
+      return;
+    }
+
+    session = next;
   }
 
   ctx.resultNotice ??= '✅ Сохранено';
@@ -242,283 +111,154 @@ export async function dispatch(
     throw new DraftInputError('Управление организациями доступно в личном чате с ботом.');
   }
 
-  if (action === 'home') {
-    await home(ctx, session);
-  } else if (action === 'cancel') {
-    session = await adminSessions.change(session, { form: null });
-    useSession(ctx, session);
-    await formParent(ctx, session, form);
-  } else if (action === 'formparent') {
-    await formParent(ctx, session, form);
-  } else if (action === 'resume') {
-    await showForm(ctx, session);
-  } else if (action === 'advanced' || action === 'basic') {
-    if (!form || !['event', 'edit', 'defaults'].includes(form.kind)) {
-      throw new DraftInputError('Форма недоступна.');
-    }
-
-    session = await adminSessions.change(session, {
-      form: { ...form, field: null, advanced: action === 'advanced' },
-    });
-    useSession(ctx, session);
-    await showForm(ctx, session);
-  } else if (action === 'orgs') {
-    await choices(ctx, session);
-  } else if (action === 'select') {
-    session = await adminSessions.change(session, { organisationId: Number(value), form: null });
-    useSession(ctx, session);
-    await home(ctx, session);
-  } else if (action === 'events') {
-    await showEvents(ctx);
-  } else if (action === 'new') {
-    await startForm(ctx, session, 'event');
-  } else if (action === 'neworg') {
-    if (!(await organisations.isAppAdmin(Number(session.actor_id)))) {
-      throw new DraftInputError('Нет доступа.');
-    }
-
-    await startForm(ctx, session, 'org_create', { adminId: Number(session.actor_id) });
-  } else if (action === 'newvenue') {
-    await startForm(ctx, session, 'venue', { aliases: [], parking: '', contact: '', defaults: {} });
-  } else if (action === 'venues') {
-    await showVenues(ctx, session);
-  } else if (action === 'venueform') {
-    const venue = (await eventDrafts.configuration(actor(session))).venues.find(
-      (row) => row.id === Number(value),
-    );
-
-    if (!venue) {
-      throw new DraftInputError('Площадка недоступна.');
-    }
-
-    const { id: _id, ...values } = venue;
-
-    await startForm(ctx, session, 'venue', values);
-  } else if (action === 'settings') {
-    await panel(
-      ctx,
-      'Настройки организации:',
-      new InlineKeyboard()
-        .text('Параметры событий', button(session, 'defaults'))
-        .row()
-        .text('Закрепление', button(session, 'pins:0'))
-        .row()
-        .text('Уведомления', button(session, 'notifications:0'))
-        .row()
-        .text('Администраторы', button(session, 'admins'))
-        .row()
-        .text('Подключить чат/тему', button(session, 'connect'))
-        .row()
-        .text('← Назад', button(session, 'home')),
-    );
-  } else if (action === 'pins' || action === 'pin' || action === 'pinreset') {
-    const id = value === 'draft' ? 'draft' : Number(value) || null;
-
-    if (action !== 'pins') {
-      const kind = pinKinds.find((kind) => kind === extra);
-
-      if (action === 'pin' && !kind) {
-        throw new DraftInputError('Некорректный тип закрепления.');
-      }
-
-      const config = await pins.configure(actor(session), id === 'draft' ? null : id);
-
-      const overrides =
-        id === 'draft' ? parsePins(session.form?.values.pins ?? {}) : config.overrides;
-
-      const patch =
-        action === 'pinreset'
-          ? { registration: null, announcement: null }
-          : kind
-            ? { [kind]: !(overrides[kind] ?? config.defaults[kind] ?? false) }
-            : {};
-
-      if (id === 'draft') {
-        if (session.form?.kind !== 'event') {
-          throw new DraftInputError('Форма события недоступна.');
-        }
-
-        session = await adminSessions.change(session, {
-          form: {
-            ...session.form,
-            values: {
-              ...session.form.values,
-              pins: action === 'pinreset' ? {} : { ...overrides, ...patch },
-            },
-            draftId: undefined,
-          },
-        });
-        useSession(ctx, session);
-      } else {
-        await pins.configure(actor(session), id, patch);
-      }
-    }
-
-    await showPins(ctx, session, id);
-  } else if (action === 'pinevent') {
-    await showEvent(ctx, Number(value));
-  } else if (action === 'defaults') {
-    await startForm(ctx, session, 'defaults', {
-      ...(await eventDrafts.configuration(actor(session))).defaults,
-    });
-  } else if (action === 'fnt' || action === 'fnd' || action === 'fnwhere') {
-    await changeFormNotification(ctx, session, action, value, extra);
-  } else if (action === 'field') {
-    await field(ctx, session, value || '');
-  } else if (action === 'back') {
-    if (form?.deliveryReview || form?.setupReview) {
-      await showForm(ctx, session);
-    } else if (!form) {
+  switch (action) {
+    case 'home': {
       await home(ctx, session);
-    } else {
+
+      return;
+    }
+
+    case 'cancel': {
+      session = await adminSessions.change(session, { form: null });
+      useSession(ctx, session);
+      await formParent(ctx, session, form);
+
+      return;
+    }
+
+    case 'formparent': {
+      await formParent(ctx, session, form);
+
+      return;
+    }
+
+    case 'resume': {
+      await showForm(ctx, session);
+
+      return;
+    }
+
+    case 'advanced':
+
+    case 'basic': {
+      if (!form || !['event', 'edit', 'defaults'].includes(form.kind)) {
+        throw new DraftInputError('Форма недоступна.');
+      }
+
       session = await adminSessions.change(session, {
-        form: { ...form, field: null, draftId: undefined, reviewed: false },
+        form: { ...form, field: null, advanced: action === 'advanced' },
       });
       useSession(ctx, session);
       await showForm(ctx, session);
-    }
-  } else if (action === 'preview') {
-    await preview(ctx, session);
-  } else if (action === 'confirm') {
-    await confirm(ctx, session);
-  } else if (action === 'venuepick' || action === 'destpick') {
-    if (!form) {
-      throw new DraftInputError('Нет активной формы.');
+
+      return;
     }
 
-    const config = await eventDrafts.configuration(actor(session));
-    const values = { ...form.values };
-
-    if (action === 'venuepick') {
-      const venue = config.venues.find((row) => row.id === Number(value));
-
-      if (!venue) {
-        throw new DraftInputError('Площадка недоступна.');
-      }
-
-      values.venue = venue.name;
-      values.venueId = venue.id;
-    } else {
-      if (
-        !config.destinations.some(
-          (row) => row.id === Number(value) && row.purposes.includes('registrations'),
-        )
-      ) {
-        throw new DraftInputError('Назначение недоступно.');
-      }
-
-      values.registrationId = Number(value);
-    }
-
-    session = await adminSessions.change(session, {
-      form: { ...form, values, field: null, draftId: undefined, reviewed: false },
-    });
-    useSession(ctx, session);
-    await showForm(ctx, session);
-  } else if (action === 'admins') {
-    await showAdmins(ctx, session);
-  } else if (action === 'externaladmin') {
-    await startForm(ctx, session, 'admin_add');
-  } else if (action === 'askadd') {
-    const people = await adminSessions.people(actor(session));
-
-    if (!people.some((row) => row.user_id === value)) {
-      throw new DraftInputError('Пользователь недоступен.');
-    }
-
-    await startForm(ctx, session, 'admin_add', { userId: Number(value) });
-  } else if (action === 'askremove') {
-    const user = actor(session);
-
-    if (!(await organisations.admins(user.actorId, user.organisationId)).includes(value || '')) {
-      throw new DraftInputError('Администратор недоступен.');
-    }
-
-    const name =
-      (await adminSessions.people(user)).find((row) => row.user_id === value)?.display_name ||
-      `Telegram ID ${value}`;
-
-    await panel(
-      ctx,
-      `Удалить администратора ${name}?`,
-      new InlineKeyboard()
-        .text('Удалить', button(session, `remove:${value}`))
-        .text('← Назад', button(session, 'admins')),
-    );
-  } else if (action === 'remove') {
-    const user = actor(session);
-
-    await organisations.setAdmin(user.actorId, user.organisationId, Number(value), false);
-    await ctx.reply('Администратор удалён.', { message_thread_id: session.topic_id || undefined });
-    ctx.freshMenu = true;
-
-    if (!(await organisations.canManage(user.actorId, user.organisationId))) {
-      if (ctx.chat?.type !== 'private') {
-        return;
-      }
-
-      session = await adminSessions.change(session, { organisationId: null, form: null });
-      useSession(ctx, session);
+    case 'orgs': {
       await choices(ctx, session);
-    } else {
-      await showAdmins(ctx, session);
-    }
-  } else if (action === 'connect') {
-    await panel(
-      ctx,
-      `Перейдите в нужную группу и тему. Добавьте бота администратором и выполните:\n\n/destination_bind ${session.organisation_id} private|public registrations,announcements,admin,notifications Название\nВыберите нужные роли через запятую. Для notifications требуется приватная группа. Команда проверит ваши права и права бота.`,
-      new InlineKeyboard().text('← Назад', button(session, 'settings')),
-    );
-  } else if (action === 'notifications') {
-    await showNotifications(ctx, session, Number(value) || null);
-  } else if (action === 'toggle' || action === 'notifydest') {
-    const eventId = Number(value) || null;
 
-    const kind = notificationKinds.find((kind) => kind === extra);
-
-    if (!kind) {
-      throw new DraftInputError('Некорректный тип уведомления.');
+      return;
     }
 
-    const config = await notifications.configure(actor(session), eventId);
-    const policy = notificationPolicy(config.defaults, config.overrides, kind);
+    case 'select': {
+      session = await adminSessions.change(session, { organisationId: Number(value), form: null });
+      useSession(ctx, session);
+      await home(ctx, session);
 
-    if (action === 'toggle') {
-      await notifications.configure(actor(session), eventId, {
-        [kind]: { enabled: !policy.enabled },
-      });
-      await showNotifications(ctx, session, eventId);
-    } else {
-      const destinations = (await eventDrafts.configuration(actor(session))).destinations.filter(
-        (row) =>
-          row.purposes.includes(kind === 'announcement' ? 'announcements' : 'notifications') &&
-          (kind === 'announcement' || row.is_private),
-      );
-      const keyboard = new InlineKeyboard();
+      return;
+    }
 
-      for (const row of destinations) {
-        keyboard
-          .text(
-            `${!policy.destinationIds || policy.destinationIds.includes(row.id) ? '✓ ' : ''}${row.name}`,
-            button(session, `nd:${value}:${kind}:${row.id}`),
-          )
-          .row();
-      }
-
+    case 'settings': {
       await panel(
         ctx,
-        `Куда отправлять: ${notificationLabels[kind]}`,
-        keyboard.text('← Назад', button(session, `notifications:${value}`)),
+        'Настройки организации:',
+        new InlineKeyboard()
+          .text('Параметры событий', button(session, 'defaults'))
+          .row()
+          .text('Закрепление', button(session, 'pins:0'))
+          .row()
+          .text('Уведомления', button(session, 'notifications:0'))
+          .row()
+          .text('Администраторы', button(session, 'admins'))
+          .row()
+          .text('Подключить чат/тему', button(session, 'connect'))
+          .row()
+          .text('← Назад', button(session, 'home')),
       );
+
+      return;
     }
-  } else if (action === 'inherit') {
-    await notifications.configure(
-      actor(session),
-      Number(value),
-      Object.fromEntries(notificationKinds.map((kind) => [kind, {}])),
-    );
-    await showNotifications(ctx, session, Number(value));
-  } else {
-    throw new DraftInputError('Некорректное действие.');
+
+    case 'field': {
+      await field(ctx, session, value || '');
+
+      return;
+    }
+
+    case 'back': {
+      if (form?.deliveryReview || form?.setupReview) {
+        await showForm(ctx, session);
+      } else if (!form) {
+        await home(ctx, session);
+      } else {
+        session = await adminSessions.change(session, {
+          form: { ...form, field: null, draftId: undefined, reviewed: false },
+        });
+        useSession(ctx, session);
+        await showForm(ctx, session);
+      }
+
+      return;
+    }
+
+    case 'preview': {
+      await preview(ctx, session);
+
+      return;
+    }
+
+    case 'confirm': {
+      await confirm(ctx, session);
+
+      return;
+    }
+
+    case 'events':
+    case 'new':
+    case 'newvenue':
+    case 'venues':
+    case 'venueform':
+    case 'pinevent':
+    case 'defaults':
+    case 'venuepick':
+    case 'destpick':
+      await eventMenuAction(ctx, session, action, value);
+
+      return;
+    case 'neworg':
+    case 'admins':
+    case 'externaladmin':
+    case 'askadd':
+    case 'askremove':
+    case 'remove':
+    case 'connect':
+      await organisationMenuAction(ctx, session, action, value);
+
+      return;
+    case 'pins':
+    case 'pin':
+    case 'pinreset':
+    case 'fnt':
+    case 'fnd':
+    case 'fnwhere':
+    case 'notifications':
+    case 'toggle':
+    case 'notifydest':
+    case 'inherit':
+      await deliveryMenuAction(ctx, session, action, value, extra);
+
+      return;
+    default:
+      throw new DraftInputError('Некорректное действие.');
   }
 }

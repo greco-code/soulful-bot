@@ -23,7 +23,7 @@ sequence is separate from the completed product milestones and pending productio
 - [x] R7: Separate draft preparation and rendering.
 - [x] R8: Separate draft confirmation branches within existing transactions.
 - [x] R9: Separate conversational orchestration and typed internal dispatch.
-- [ ] R10: Separate navigation from feature menu operations.
+- [x] R10: Separate navigation from feature menu operations.
 - [ ] R11: Characterise and consolidate equivalent legacy command operations.
 - [ ] R12: Feature organisation, unused dependency removal and onboarding.
 - [ ] R13: Independent final architecture/code review and verification.
@@ -129,6 +129,19 @@ separate from its one persisted registration intent. 418 unit tests and 157 inte
 tests on each PostgreSQL 17/18 passed, including delayed clarification/reload, source
 isolation, stale/revoked replies and the exact-copy snapshot; lint:fix, lint, types,
 build, unused declarations, runtime-cycle and diff checks passed.
+
+R10 verified: menu actions retain session selection, Back/Cancel, form navigation and
+confirmation routing. Event, organisation and delivery menu modules own their specific
+operations, form choices, previews and confirmation mutations; shared form rendering and
+input prompting remain together. The broad conditional dispatch is replaced with direct
+switch routing, without a handler registry or workflow framework. All 56 business-service
+call expressions retain their arguments. New characterization tests preserve consumption
+before a potentially access-revoking setup mutation, and retention after failed delivery
+confirmation; removing setup consumption failed two tests before extraction. 420 unit
+tests and 157 integration tests on each PostgreSQL 17/18 passed, including complete menu
+conversations, panel reuse, delayed responses, expiry, actor/chat/topic isolation and the
+exact-copy preview snapshot; lint:fix, lint, types, build, unused declarations, runtime-cycle
+and diff checks passed. Feature directory colocation remains R12.
 
 ## Current state
 
