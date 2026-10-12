@@ -462,3 +462,81 @@ it('rejects varied malformed callbacks and forged signup sources without changin
   await press(`add:${event.id}`, post, participant);
   expect((await pool.query('SELECT user_id FROM attendees')).rows).toEqual([{ user_id: '100' }]);
 });
+
+it('preserves the original relative scheduling clock across delayed clarification and bot reload', async () => {
+  jest.useFakeTimers({
+    doNotFake: [
+      'nextTick',
+      'setImmediate',
+      'clearImmediate',
+      'setTimeout',
+      'clearTimeout',
+      'setInterval',
+      'clearInterval',
+      'hrtime',
+      'performance',
+      'queueMicrotask',
+    ],
+  });
+
+  try {
+    const originalClock = '2030-10-12T15:00:00.000Z';
+    const relative = { startInMinutes: 60, durationMinutes: 180 };
+
+    jest.setSystemTime(new Date(originalClock));
+    generate.mockResolvedValueOnce({
+      text: JSON.stringify({
+        ...intent,
+        action: 'clarify',
+        venueRef: null,
+        date: null,
+        missing: 'venue',
+        eventPatch: relative,
+      }),
+    });
+    await text('Create an event in an hour for three hours');
+    const restored = await new AdminSessionService(pool).load(10, 10);
+
+    expect(restored.form?.ai?.referenceTime).toBe(originalClock);
+    expect(restored.form?.ai?.request).toBe('Create an event in an hour for three hours');
+    expect(await eventCount()).toBe(0);
+    bot = await createBot();
+    jest.setSystemTime(new Date('2030-10-12T15:12:00.000Z'));
+    generate.mockResolvedValueOnce({
+      text: JSON.stringify({ ...intent, date: null, eventPatch: relative }),
+    });
+    await text('Test Hall');
+    const previewed = await sessions.load(10, 10);
+
+    expect(previewed.form?.draftId).toBeDefined();
+    expect(previewed.form?.values).toMatchObject({
+      date: '2030-10-12',
+      settings: { startTime: '12:00', endTime: '15:00' },
+    });
+    expect(generate).toHaveBeenCalledTimes(2);
+    const providerInput = JSON.parse(String(generate.mock.calls[1][0].contents));
+
+    expect(providerInput.choices.now).toBe(originalClock);
+    expect(providerInput.request).toContain('Create an event in an hour for three hours');
+    expect(providerInput.request).toContain('Test Hall');
+    expect(publicationsSent()).toHaveLength(0);
+    const reviewId = previewed.form?.ai?.messageId;
+
+    if (!reviewId) {
+      throw new Error('Missing reviewed event message');
+    }
+
+    await text('yes', admin, 10, 0, storedMessage(10, reviewId));
+    const saved = (await pool.query('SELECT starts_at,ends_at FROM events')).rows;
+
+    expect(saved).toEqual([
+      {
+        starts_at: new Date('2030-10-12T16:00:00.000Z'),
+        ends_at: new Date('2030-10-12T19:00:00.000Z'),
+      },
+    ]);
+    expect(publicationsSent()).toHaveLength(2);
+  } finally {
+    jest.useRealTimers();
+  }
+});

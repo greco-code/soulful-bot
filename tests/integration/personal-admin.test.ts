@@ -362,18 +362,23 @@ it('restores AI reviews after restart, invalidates old replies on navigation and
       field: null,
       values: {},
       draftId: preview.id,
-      ai: { request: 'Open Sunday' },
+      ai: { request: 'Open Sunday', referenceTime: '2026-10-12T15:00:00.000Z' },
     },
   });
   await sessions.rememberAiMessage(session, 90);
   const restored = await new AdminSessionService(pool).load(10, 10);
 
-  expect(restored.form?.ai).toEqual({ request: 'Open Sunday', messageId: 90 });
+  expect(restored.form?.ai).toEqual({
+    request: 'Open Sunday',
+    referenceTime: '2026-10-12T15:00:00.000Z',
+    messageId: 90,
+  });
   expect(restored.form?.draftId).toBe(preview.id);
   await expect(drafts.confirm({ ...actor, actorId: 11 }, preview.id)).rejects.toThrow();
   const navigated = await sessions.change(restored, {});
 
   expect(navigated.form?.ai?.messageId).toBeUndefined();
+  expect(navigated.form?.ai?.referenceTime).toBe('2026-10-12T15:00:00.000Z');
   await sessions.rememberAiMessage(restored, 91);
   expect((await sessions.load(10, 10)).form?.ai?.messageId).toBeUndefined();
   await expect(sessions.change(restored, {})).rejects.toThrow('Форма изменена');

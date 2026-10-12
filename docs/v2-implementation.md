@@ -16,7 +16,7 @@ sequence is separate from the completed product milestones and pending productio
 
 - [x] R1: Complete real-service bot-conversation tests.
 - [x] R2: Varied inputs, generated operation sequences and mutation checks.
-- [ ] R3: Confirmed defect fixes and stronger test gate; required before R4.
+- [x] R3: Confirmed defect fixes and stronger test gate; required before R4.
 - [ ] R4: Remove runtime barrel cycles.
 - [ ] R5: Give shared contracts and validation explicit owners.
 - [ ] R6: Consolidate transaction lifecycle boilerplate.
@@ -57,6 +57,16 @@ tests, disabling replay failed 6/6, and allowing mixed patches failed 8/19 bound
 all mutations were restored. 412 unit and 151 integration tests on each PostgreSQL 17/18
 passed; lint:fix, lint, types, build and diff checks passed. One concurrent unit runner
 exited with SIGSEGV; a complete isolated rerun passed. No application behaviour changed.
+
+R3 verified: both real-service regressions failed before the fix because referenceTime
+was absent. The session mutation now retains that field while still removing stale AI
+message IDs. A full conversation at 11:00 Toronto, bot reload and venue clarification
+at 11:12 produces a reviewed and published 12:00–15:00 event, not 12:12–15:12.
+Service reload/navigation tests also prove the original clock survives while delayed
+old-message writes stay rejected. The application change is one field preservation;
+no structural refactor. 412 unit tests and 152 integration tests on each PostgreSQL
+17/18 passed; lint:fix, lint, types, build and diff checks passed. R1–R3 test gate is
+closed locally; live provider interpretation and existing release gates remain separate.
 
 ## Current state
 

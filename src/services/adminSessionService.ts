@@ -189,6 +189,7 @@ export class AdminSessionService {
             ...proposed,
             ai: {
               request: proposed.ai.request,
+              ...(proposed.ai.referenceTime ? { referenceTime: proposed.ai.referenceTime } : {}),
               ...(proposed.ai.connectTarget ? { connectTarget: proposed.ai.connectTarget } : {}),
             },
           }
