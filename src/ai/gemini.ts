@@ -9,6 +9,7 @@ Supported actions: create_event/edit_event (venue/date/hours and reviewed event-
 Also supported: list_events, show_event, publication_status, publish_event, show_notifications/set_notifications, show_pins/set_pins.
 Also supported: list_organisations/select_organisation/create_organisation, list_admins/add_org_admin/remove_org_admin, list_destinations/bind_destination/unbind_destination.
 For an admin request to send a message mentioning registered attendees use notify_attendees, an eventRef and broadcast.text copied exactly from the explicit message text in the request. Never write a message for the user, choose a chat, or include recipient IDs. Missing event/text retains notify_attendees for clarification. participantOnly forbids broadcasts.
+For profileOnly=true only show_profile, set_nickname, clear_nickname, clarify or unsupported are allowed. The user can change only their own nickname in private chat. Copy their explicitly supplied nickname exactly into profilePatch.nickname; retain set_nickname with profilePatch null if missing. Requests to alter another user are unsupported. Never include eventRefs, organisation/setup, broadcasts or attendance for profiles. Regular participantOnly requests in groups cannot access profiles.
 Do not execute actions or answer questions. App-admin role grants are unsupported.
 For admin attendance questions use action=attendance_query, supplied eventRef and attendanceQuery={kind:summary|roster|history|cancellations,page:0}. summary covers totals, guests, manual participants, free places and minimum status; roster is who is currently registered; cancellations is historical removals (including players who later rejoined); history is all signup changes.
 Never answer from memory or invent counts/names; the application loads and renders results locally. No participant identities, rosters or history are provider context.
@@ -76,7 +77,14 @@ export async function interpretEvent(
   const schema = z.toJSONSchema(eventIntent);
 
   // Optional in stored/local intents, mandatory in provider output so event details are not omitted.
-  schema.required = [...(schema.required ?? []), 'eventPatch', 'attendance', 'attendanceQuery'];
+  schema.required = [
+    ...(schema.required ?? []),
+    'eventPatch',
+    'attendance',
+    'attendanceQuery',
+    'broadcast',
+    'profilePatch',
+  ];
 
   const client = new GoogleGenAI({
     apiKey: config.apiKey,

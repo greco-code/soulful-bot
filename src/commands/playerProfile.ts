@@ -1,5 +1,7 @@
 import { GrammyError, InlineKeyboard } from 'grammy';
 import type { BotContext } from '../types';
+import type { AppConfig } from '../config/config';
+import { handleProfileAi, resolveProfileReview } from './aiProfile';
 import { playerProfiles } from '../services/playerProfiles';
 import { organisations } from '../services/organisations';
 import { DraftInputError } from '../services/eventDraftValues';
@@ -54,7 +56,12 @@ export async function profileCallback(ctx: BotContext): Promise<void> {
 
     await ctx.answerCallbackQuery();
 
-    if (action === 'profile:edit') {
+    if (action && /^profile:(yes|no):[a-f0-9-]{36}$/.test(action)) {
+      const [, choice, id] = action.split(':');
+
+      await resolveProfileReview(ctx, id, ctx.callbackQuery!.message!.message_id, choice === 'yes');
+      await profileMenu(ctx);
+    } else if (action === 'profile:edit') {
       const prompt = await ctx.reply(
         'Какой у вас игровой ник? Пришлите одну строку (до 40 символов).\n\nОтмена: /profile.',
         { reply_markup: { force_reply: true } },
@@ -79,7 +86,11 @@ export async function profileCallback(ctx: BotContext): Promise<void> {
   }
 }
 
-export async function profileText(ctx: BotContext, next: () => Promise<void>): Promise<void> {
+export async function profileText(
+  ctx: BotContext,
+  next: () => Promise<void>,
+  aiConfig?: AppConfig['ai'],
+): Promise<void> {
   if (ctx.chat?.type !== 'private' || !ctx.from || !ctx.message?.text) {
     if (ctx.message?.text && /^\/(profile|nickname)(?:@\w+)?(?:\s|$)/.test(ctx.message.text)) {
       await ctx.reply('Игровой ник настраивается в личном чате с ботом: /profile.', {
@@ -138,8 +149,22 @@ export async function profileText(ctx: BotContext, next: () => Promise<void>): P
       return;
     }
 
+    const administrator = await isAdmin(userId);
+
+    if (aiConfig || profile.ai_review) {
+      const handled = await handleProfileAi(ctx, aiConfig, profile, input, !administrator);
+
+      if (handled) {
+        if (handled === 'show') {
+          await profileMenu(ctx);
+        }
+
+        return;
+      }
+    }
+
     if (
-      !(await isAdmin(userId)) &&
+      !administrator &&
       (!input.startsWith('/') || ['/start', '/menu', '/help'].includes(command))
     ) {
       await playerProfiles.cancel(userId);

@@ -383,3 +383,42 @@ it('rejects foreign, expired, revoked and rerouted broadcast reviews without sen
   await expect(broadcasts.send(actor, routing.id, api)).rejects.toThrow('Нет доступа');
   expect(api.sendMessage).not.toHaveBeenCalled();
 });
+
+it('persists private nickname reviews and atomically rejects foreign, stale and replayed confirmation', async () => {
+  const { PlayerProfileService } = await import('../../src/services/playerProfileService');
+  const profiles = new PlayerProfileService(pool);
+
+  await profiles.save(100, 'Old');
+  const review = await profiles.prepareAiReview(100, 'Vesper', 'Мой ник Vesper');
+
+  await profiles.rememberAiReview(100, review.id, 90);
+  expect((await new PlayerProfileService(pool).get(100)).nickname).toBe('Old');
+  expect(await profiles.resolveAiReview(101, review.id, 90, true)).toBe(false);
+  expect(await profiles.resolveAiReview(100, review.id, 91, true)).toBe(false);
+  expect(await profiles.resolveAiReview(100, review.id, 90, true)).toBe(true);
+  expect(await profiles.resolveAiReview(100, review.id, 90, true)).toBe(false);
+  expect((await profiles.get(100)).nickname).toBe('Vesper');
+  const clear = await profiles.prepareAiReview(100, null, 'Удали мой ник');
+
+  await profiles.rememberAiReview(100, clear.id, 92);
+  expect(await profiles.resolveAiReview(100, clear.id, 92, true)).toBe(true);
+  expect((await profiles.get(100)).nickname).toBeNull();
+  const stale = await profiles.prepareAiReview(100, 'Old proposal', 'Мой ник Old proposal');
+
+  await profiles.rememberAiReview(100, stale.id, 93);
+  await profiles.save(100, 'New nickname');
+  expect(await profiles.resolveAiReview(100, stale.id, 93, true)).toBe(false);
+  const question = await profiles.prepareAiReview(100, undefined, 'Измени мой ник');
+
+  await profiles.rememberAiReview(100, question.id, 94);
+  expect(await profiles.resolveAiReview(100, question.id, 94, true)).toBe(false);
+  expect(await profiles.resolveAiReview(100, question.id, 94, false)).toBe(true);
+  const expired = await profiles.prepareAiReview(100, 'Expired', 'Мой ник Expired');
+
+  await profiles.rememberAiReview(100, expired.id, 95);
+  await pool.query(
+    "UPDATE player_profiles SET ai_review=jsonb_set(ai_review,'{expiresAt}',to_jsonb((CURRENT_TIMESTAMP-INTERVAL '1 minute')::TEXT)) WHERE user_id=100",
+  );
+  expect(await profiles.resolveAiReview(100, expired.id, 95, true)).toBe(false);
+  expect((await profiles.get(100)).nickname).toBe('New nickname');
+});

@@ -25,6 +25,9 @@ jest.mock('../src/services/playerProfiles', () => ({
     save: jest.fn(),
     prompt: jest.fn(),
     submit: jest.fn(),
+    prepareAiReview: jest.fn(),
+    rememberAiReview: jest.fn(),
+    resolveAiReview: jest.fn(),
     cancel: jest.fn(),
   },
 }));

@@ -398,6 +398,13 @@ export function aiEvents(config: AppConfig['ai']) {
       };
       const intent = await interpretEvent(config, request, choices);
 
+      if (
+        intent.profilePatch ||
+        ['show_profile', 'set_nickname', 'clear_nickname'].includes(intent.action)
+      ) {
+        throw new DraftInputError('Игровой ник настраивается отдельно в личном чате: /profile.');
+      }
+
       if (intent.action === 'attendance' || (intent.action === 'clarify' && intent.attendance)) {
         if (!owner || !configuration) {
           throw new DraftInputError('Сначала выберите организацию в личном чате.');
@@ -474,7 +481,7 @@ export function aiEvents(config: AppConfig['ai']) {
 
       if (intent.action === 'unsupported') {
         await ctx.reply(
-          'ИИ умеет управлять событиями, площадками, настройками, уведомлениями, закреплением, администраторами и назначениями чатов. Также может показать состав, выходы, историю и публикации. Отправка сообщения всем участникам и игровой ник пока доступны через команды/меню.',
+          'ИИ умеет управлять событиями, площадками, настройками, уведомлениями, закреплением, администраторами и назначениями чатов. Также может показать состав, выходы, историю и публикации. Для сообщения участникам укажите событие и точный текст в приватном admin-чате. Игровой ник можно изменить в личном чате.',
           { message_thread_id: user.topicId || undefined },
         );
 

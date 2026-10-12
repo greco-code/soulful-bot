@@ -162,3 +162,188 @@ it('routes non-admin private Start through the full bot without invoking AI', as
   expect(JSON.stringify(calls.mock.calls)).toContain('Мой профиль');
   expect(aiGenerate).not.toHaveBeenCalled();
 });
+
+it('uses private AI to prepare a self nickname review without saving until confirmation', async () => {
+  const { handleProfileAi } = await import('../src/commands/aiProfile');
+  const { aiGenerate } = await import('./setup');
+  const { ctx } = privateContext('Мой ник Vesper');
+  const profile = { nickname: null, input_message_id: null, input_expires_at: null };
+
+  aiGenerate.mockResolvedValue({
+    text: JSON.stringify({
+      action: 'set_nickname',
+      profilePatch: { nickname: 'Vesper' },
+      eventRef: null,
+      venueRef: null,
+      date: null,
+      endDate: null,
+      startTime: null,
+      endTime: null,
+      missing: null,
+    }),
+  });
+  jest.mocked(playerProfiles.prepareAiReview).mockResolvedValue({
+    id: '00000000-0000-4000-8000-000000000001',
+    nickname: 'Vesper',
+    previous: null,
+    ready: true,
+    request: 'Мой ник Vesper',
+    messageId: null,
+    expiresAt: new Date(Date.now() + 60000).toISOString(),
+  });
+
+  expect(
+    await handleProfileAi(
+      ctx,
+      { apiKey: 'synthetic', model: 'gemini-3.5-flash-lite' },
+      profile,
+      'Мой ник Vesper',
+    ),
+  ).toBe('handled');
+  expect(playerProfiles.prepareAiReview).toHaveBeenCalledWith(123, 'Vesper', 'Мой ник Vesper');
+  expect(playerProfiles.save).not.toHaveBeenCalled();
+  expect(playerProfiles.resolveAiReview).not.toHaveBeenCalled();
+  expect(JSON.stringify(aiGenerate.mock.calls)).not.toContain('user_id');
+});
+
+it('rejects model-supplied admin actions or invented nicknames in private profile mode', async () => {
+  const { handleProfileAi } = await import('../src/commands/aiProfile');
+  const { aiGenerate } = await import('./setup');
+  const { ctx } = privateContext('Мой ник Vesper');
+  const profile = { nickname: null, input_message_id: null, input_expires_at: null };
+
+  const base = {
+    eventRef: null,
+    venueRef: null,
+    date: null,
+    endDate: null,
+    startTime: null,
+    endTime: null,
+    missing: null,
+  };
+
+  aiGenerate.mockResolvedValueOnce({
+    text: JSON.stringify({ ...base, action: 'add_org_admin', setup: { userId: '123' } }),
+  });
+  expect(
+    await handleProfileAi(
+      ctx,
+      { apiKey: 'synthetic', model: 'gemini-3.5-flash-lite' },
+      profile,
+      'Мой ник Vesper',
+    ),
+  ).toBe('handled');
+  expect(playerProfiles.prepareAiReview).not.toHaveBeenCalled();
+  aiGenerate.mockResolvedValueOnce({
+    text: JSON.stringify({
+      ...base,
+      action: 'set_nickname',
+      profilePatch: { nickname: 'Invented' },
+    }),
+  });
+  await expect(
+    handleProfileAi(
+      ctx,
+      { apiKey: 'synthetic', model: 'gemini-3.5-flash-lite' },
+      profile,
+      'Мой ник Vesper',
+    ),
+  ).rejects.toThrow('точный');
+  expect(playerProfiles.save).not.toHaveBeenCalled();
+});
+
+it('confirms only the current private nickname review locally without an AI call', async () => {
+  const { handleProfileAi } = await import('../src/commands/aiProfile');
+  const { aiGenerate } = await import('./setup');
+  const { ctx } = privateContext('да');
+
+  ctx.message!.reply_to_message = { ...message, from: botInfo, message_id: 90 };
+  jest.mocked(playerProfiles.resolveAiReview).mockResolvedValue(true);
+
+  const profile = {
+    nickname: null,
+    input_message_id: null,
+    input_expires_at: null,
+    ai_review: {
+      id: 'review',
+      nickname: 'Vesper',
+      previous: null,
+      ready: true,
+      request: 'Мой ник Vesper',
+      messageId: 90,
+      expiresAt: new Date(Date.now() + 60000).toISOString(),
+    },
+  };
+
+  expect(await handleProfileAi(ctx, undefined, profile, 'да')).toBe('show');
+  expect(playerProfiles.resolveAiReview).toHaveBeenCalledWith(123, 'review', 90, true);
+  expect(aiGenerate).not.toHaveBeenCalled();
+});
+
+it('keeps profile commands available on AI quota failure without saving a proposal', async () => {
+  const { handleProfileAi } = await import('../src/commands/aiProfile');
+  const { aiGenerate } = await import('./setup');
+  const { ctx, telegram } = privateContext('Мой ник Vesper');
+
+  aiGenerate.mockRejectedValue({ status: 429, message: 'Provider quota' });
+  await handleProfileAi(
+    ctx,
+    { apiKey: 'synthetic', model: 'gemini-3.5-flash-lite' },
+    { nickname: null, input_message_id: null, input_expires_at: null },
+    'Мой ник Vesper',
+  );
+
+  expect(playerProfiles.prepareAiReview).not.toHaveBeenCalled();
+  expect(playerProfiles.save).not.toHaveBeenCalled();
+  expect(JSON.stringify(telegram.mock.calls)).toContain('/profile');
+});
+
+it('does not interpret or confirm profiles from a group or forged private actor', async () => {
+  const { handleProfileAi } = await import('../src/commands/aiProfile');
+  const { aiGenerate } = await import('./setup');
+  const group = context({ update_id: 1, message: { ...message, text: 'Мой ник Vesper' } });
+
+  expect(
+    await handleProfileAi(
+      group.ctx,
+      { apiKey: 'synthetic', model: 'gemini-3.5-flash-lite' },
+      { nickname: null, input_message_id: null, input_expires_at: null },
+      'Мой ник Vesper',
+    ),
+  ).toBe(false);
+  expect(aiGenerate).not.toHaveBeenCalled();
+  expect(playerProfiles.resolveAiReview).not.toHaveBeenCalled();
+});
+
+it('requires text confirmation to reply to the current profile review without calling AI again', async () => {
+  const { handleProfileAi } = await import('../src/commands/aiProfile');
+  const { aiGenerate } = await import('./setup');
+  const { ctx } = privateContext('да');
+
+  const profile = {
+    nickname: null,
+    input_message_id: null,
+    input_expires_at: null,
+    ai_review: {
+      id: 'review',
+      nickname: 'Vesper',
+      previous: null,
+      ready: true,
+      request: 'Мой ник Vesper',
+      messageId: 90,
+      expiresAt: new Date(Date.now() + 60000).toISOString(),
+    },
+  };
+
+  await expect(
+    handleProfileAi(
+      ctx,
+      { apiKey: 'synthetic', model: 'gemini-3.5-flash-lite' },
+      profile,
+      'да',
+      true,
+    ),
+  ).rejects.toThrow('предпросмотр');
+  expect(aiGenerate).not.toHaveBeenCalled();
+  expect(playerProfiles.resolveAiReview).not.toHaveBeenCalled();
+});

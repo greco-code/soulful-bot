@@ -51,6 +51,10 @@ const notification = z.strictObject({
 });
 
 export const eventIntent = z.strictObject({
+  profilePatch: z
+    .strictObject({ nickname: z.string().min(1).max(40) })
+    .nullable()
+    .optional(),
   broadcast: z
     .strictObject({ text: z.string().min(1).max(1500) })
     .nullable()
@@ -92,6 +96,9 @@ export const eventIntent = z.strictObject({
     'attendance',
     'attendance_query',
     'notify_attendees',
+    'show_profile',
+    'set_nickname',
+    'clear_nickname',
     'edit_event',
     'save_venue',
     'update_defaults',
@@ -190,6 +197,7 @@ export type EventIntent = z.infer<typeof eventIntent>;
 
 export interface EventChoices {
   participantOnly?: boolean;
+  profileOnly?: boolean;
   now?: string;
   organisations?: { ref: string; name: string }[];
   people?: { ref: string; name: string; username: string | null; admin: boolean }[];
@@ -223,6 +231,7 @@ export function parseEventIntent(value: unknown): EventIntent {
 
   if (
     [
+      intent.profilePatch,
       intent.broadcast,
       intent.attendanceQuery,
       intent.attendance,
@@ -234,6 +243,7 @@ export function parseEventIntent(value: unknown): EventIntent {
       intent.pinPatch,
       intent.discovery,
     ].filter((value) => value !== null && value !== undefined).length > 1 ||
+    (intent.profilePatch && !['set_nickname', 'clarify'].includes(intent.action)) ||
     (intent.broadcast && !['notify_attendees', 'clarify'].includes(intent.action)) ||
     (intent.settingsPatch && !['update_defaults', 'clarify'].includes(intent.action)) ||
     (intent.venuePatch && !['save_venue', 'clarify'].includes(intent.action)) ||

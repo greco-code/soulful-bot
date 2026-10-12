@@ -182,10 +182,11 @@ it('applies the baseline once and verifies it without mutating schema on startup
     '013_player_profiles.sql',
     '014_ai_attendance.sql',
     '015_ai_broadcasts.sql',
+    '016_ai_profiles.sql',
   ]);
   expect(await applyMigrations(pool)).toEqual([]);
   await expect(assertMigrationsCurrent(pool)).resolves.toBeUndefined();
-  expect((await pool.query('SELECT count(*) FROM schema_migrations')).rows[0].count).toBe('15');
+  expect((await pool.query('SELECT count(*) FROM schema_migrations')).rows[0].count).toBe('16');
 });
 
 it('runs the development CLI without bot credentials and refuses production mode', async () => {
@@ -285,6 +286,7 @@ it('serialises concurrent migration runners', async () => {
     '013_player_profiles.sql',
     '014_ai_attendance.sql',
     '015_ai_broadcasts.sql',
+    '016_ai_profiles.sql',
   ]);
 });
 
@@ -372,7 +374,8 @@ it('detects a pending migration before bot startup', async () => {
     await copyFile('migrations/013_player_profiles.sql', join(isolated, '013_player_profiles.sql'));
     await copyFile('migrations/014_ai_attendance.sql', join(isolated, '014_ai_attendance.sql'));
     await copyFile('migrations/015_ai_broadcasts.sql', join(isolated, '015_ai_broadcasts.sql'));
-    await writeFile(join(isolated, '016_next.sql'), 'CREATE TABLE next_step (id INTEGER);');
+    await copyFile('migrations/016_ai_profiles.sql', join(isolated, '016_ai_profiles.sql'));
+    await writeFile(join(isolated, '017_next.sql'), 'CREATE TABLE next_step (id INTEGER);');
     await expect(assertMigrationsCurrent(pool, isolated)).rejects.toThrow('pending');
     expect(
       (await pool.query("SELECT to_regclass('next_step') AS table_name")).rows[0].table_name,
@@ -718,6 +721,7 @@ it('expires step-6 event previews because their confirmation did not authorise p
       '013_player_profiles.sql',
       '014_ai_attendance.sql',
       '015_ai_broadcasts.sql',
+      '016_ai_profiles.sql',
     ]);
     expect(
       (await pool.query('SELECT expires_at <= CURRENT_TIMESTAMP AS expired FROM admin_drafts'))

@@ -64,8 +64,8 @@ const helpCommand = async (ctx: BotContext) => {
 export const setupBotCommands = (bot: Bot<Context>, aiConfig?: AppConfig['ai']) => {
   bot.catch(handleBotError);
   bot.use(resolveOrganisation);
-  bot.on('message:text', profileText);
-  bot.callbackQuery(/^profile:(edit|clear|show)$/, profileCallback);
+  bot.on('message:text', (ctx, next) => profileText(ctx, next, aiConfig));
+  bot.callbackQuery(/^profile:(edit|clear|show|(?:yes|no):[a-f0-9-]{36})$/, profileCallback);
   bot.on('message:text', aiAttendance(aiConfig));
   bot.on('message:text', aiConnect(aiConfig));
   bot.on('message:text', aiEvents(aiConfig));

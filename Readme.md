@@ -910,7 +910,7 @@ and current bot message. Changed permissions/events/removal targets invalidate t
 Capacity and duplicate protection remain enforced. Attendance/history questions are supported for admins; commands/buttons remain available
 during AI failure.
 
-### AI administration (checkpoints 9.1–10.1)
+### AI administration (checkpoints 9.1–10.3)
 
 Save `GEMINI_API_KEY` in the ignored `.env.dev` and restart the development bot.
 `GEMINI_MODEL` defaults to pinned `gemini-3.5-flash-lite`. Explicit `gemini-3.8-flash`, `gemini-2.5-flash` and
@@ -1059,4 +1059,15 @@ announcement-link preference and full registration text as well as date/venue/ho
 changes. Supply exact new payment/text values; the bot will not invent them. These edits
 affect only the event and require the existing preview plus confirmation. Empty custom
 registration text or signup template restores automatic rendering when explicitly requested.
-Attendee broadcasts and private nickname changes remain commands/buttons until 10.2/10.3.
+Attendee broadcasts are available from a private admin source: reply to an event card
+and ask `Отправь участникам этой игры точный текст «Начинаем в 18:00»`. Review the
+registration destination and recipient count, then reply `да` to that preview. Only
+registered Telegram accounts are mentioned; guests/manual names without accounts are
+not fabricated. Changed routing/recipients require a fresh preview. Uncertain sends are
+not automatically retried; check the destination before requesting another broadcast.
+
+In private chat, ask `Мой ник Vesper`, `Удали мой игровой ник` or `Покажи мой профиль`.
+Review the proposed change and reply `да` to the current bot message (or use its button).
+Non-admin private AI is restricted to self-profile actions. Reviews expire after 15 minutes,
+survive restart and cannot be reused after confirmation/cancellation/profile changes.
+The existing /profile and /nickname commands remain available without AI.

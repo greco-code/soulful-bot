@@ -37,7 +37,7 @@ Use one focused commit per completed, verified step. Do not automatically push o
 - Checkpoint 9.2 complete: AI venue creation/edits, shared fees/payment/limits/hours/templates and local settings queries use reviewed source-bound drafts. PostgreSQL 17/18 regressions and synthetic provider checks passed.
 - Checkpoint 9.3 complete: reviewed AI notification/pin controls, safe publication retries/status and scoped event browsing/search. PostgreSQL 17/18 regressions and synthetic provider checks passed.
 - Checkpoint 9.4 complete locally: reviewed organisation-admin/binding controls, private organisation selection/creation and trusted new-chat handoff. Live setup generation is unverified because Gemini returned HTTP 503.
-- Step 10 complete locally: authoritative AI attendance totals/roster/history queries. Interactive Telegram acceptance remains required before production; next implementation checkpoint is 10.1 (AI parity/security), then 10.2–10.3; step 11 becomes fresh production setup.
+- Step 10 complete locally: authoritative AI attendance totals/roster/history queries. Interactive Telegram acceptance remains required before production; checkpoints 10.1–10.3 are complete locally; next is step 11, fresh production setup.
 - Model quota follow-up complete: default/development model switched to pinned 3.5 Flash Lite after the 3.8 Flash daily allowance was exhausted; details below.
 - Checkpoint 9.4a complete: complete conversational event requests, one-off locations,
   event-only pricing and local relative scheduling; private pending-task context retained.
@@ -728,9 +728,32 @@ records. Migration will be applied only to development after the profile checkpo
 Interactive Telegram broadcast acceptance remains manual; no real broadcast was sent.
 Next is 10.3, explicitly authorised in the same run.
 
-### 10.3. Private AI profile/nickname controls — pending
+### 10.3. Private AI profile/nickname controls — complete locally
 
-Implement the canonical plan's self-only, reviewed conversational profile controls.
+Added profile-only AI for non-admin private conversations and self-profile requests from
+admins outside active forms. Typed intents show the profile or propose an exact nickname/
+removal; no event, organisation, roster, role or broadcast capability is exposed in this
+mode. Missing nickname questions retain bounded private request context. No Telegram IDs
+or current nickname are sent to the provider. AI proposes only; local text/button review
+is required before saving. Text confirmation must reply to the current bot review.
+
+Migration 016 persists one profile question/review with a 15-minute expiry, UUID, message
+binding and previous nickname. Atomic confirmation rejects foreign actors/messages,
+changed profiles, questions without a ready value, expiry and replay. Existing commands,
+profile prompts and cancellation invalidate old AI reviews. Future registrations use the
+nickname; existing rosters/history remain unchanged. Provider quota/failure leaves /profile
+available; confirmation works without AI. Processing status failures do not block the action.
+
+Verified: 392 unit tests across 32 suites; 138 integration tests on each PostgreSQL 17/18;
+lint:fix, lint, types, build, unused-code and diff checks. Covered review-before-save,
+invented nicknames/admin intents, private-only scope, text reply binding, quota fallback,
+foreign/stale/expired/replayed confirmation, clear/cancel and missing-value questions.
+Four synthetic live Gemini checks passed: nickname set/clear/profile read and exact
+attendee broadcast, without real Telegram sends or profile/broadcast mutations.
+Applied only migrations 015–016 to Neon development; database and polling startup verified
+on 2026-10-12 at 16:14 UTC after restart. Interactive Telegram acceptance
+remains manual. Production, old deployment/data and Git remotes remain untouched.
+Next: step 11, fresh production setup; no legacy migration.
 
 ### 11. Fresh production setup — pending; legacy migration skipped
 
