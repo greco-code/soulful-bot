@@ -1,7 +1,7 @@
 import { eventDiscovery } from '../src/services/eventDiscovery';
 import { organisations } from '../src/services/organisations';
 import { Bot, Transformer } from 'grammy';
-import { network } from './setup';
+import { network, database } from './setup';
 import { setupBotCommands } from '../src/commands/handlers';
 import { EventService } from '../src/services';
 import { attendance } from '../src/services/attendance';
@@ -217,3 +217,45 @@ it('refreshes a changed description from the database through the ordered roster
   expect(EventService.updateEventDescription).toHaveBeenCalledWith(7, '<Hall> & friends', 1);
   expect(updateAttendeeList).toHaveBeenCalledWith(expect.anything(), 7, -100123, 10);
 });
+
+it.each([
+  ['', 'Пожалуйста, укажите текст для уведомления.'],
+  ['x'.repeat(501), MessageText.InputTooLong],
+  ['🦊'.repeat(251), MessageText.InputTooLong],
+])('rejects empty or oversized legacy notification input: case %#', async (body, response) => {
+  const telegram = await command(`/notifyAll ${body}`);
+
+  expect(EventService.getEventByMessageId).not.toHaveBeenCalled();
+  expect(database.query).not.toHaveBeenCalled();
+  expect(telegram).toHaveBeenCalledWith(
+    expect.anything(),
+    'sendMessage',
+    expect.objectContaining({ text: response, message_thread_id: 5 }),
+    undefined,
+  );
+  expect(telegram).not.toHaveBeenCalledWith(
+    expect.anything(),
+    'deleteMessage',
+    expect.anything(),
+    undefined,
+  );
+});
+
+it.each(['x'.repeat(500), '🦊'.repeat(250)])(
+  'allows notification bodies at the legacy UTF-16 limit: case %#',
+  async (body) => {
+    database.query.mockResolvedValueOnce({ rows: [] });
+    const telegram = await command(`/notifyAll ${body}`);
+
+    expect(EventService.getEventByMessageId).toHaveBeenCalled();
+    expect(database.query).toHaveBeenCalledWith(expect.any(String), [7, 1]);
+    expect(telegram).toHaveBeenCalledWith(
+      expect.anything(),
+      'sendMessage',
+      expect.objectContaining({
+        text: 'Нет зарегистрированных участников с аккаунтами Telegram для этого события.',
+      }),
+      undefined,
+    );
+  },
+);

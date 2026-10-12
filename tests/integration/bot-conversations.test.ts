@@ -128,7 +128,12 @@ async function createBot() {
         ok: true,
         result: {
           status: 'administrator',
-          user: Number(payload.user_id) === botInfo.id ? botInfo : admin,
+          user:
+            Number(payload.user_id) === botInfo.id
+              ? botInfo
+              : Number(payload.user_id) === participant.id
+                ? participant
+                : admin,
           can_delete_messages: true,
           can_manage_topics: true,
           can_pin_messages: true,
@@ -375,6 +380,97 @@ it('routes signup, guest addition and host cancellation through transactions and
   ).toHaveLength(3);
   expect(storedMessage(-1001, Number(event.message_id)).text).toContain('Всего участников: 0');
   expect(publicationsSent()).toHaveLength(2);
+});
+
+it('keeps legacy description edits immediate and scoped, without altering snapshots or announcements', async () => {
+  const review = await preview();
+
+  await text('yes', admin, 10, 0, review);
+  const before = (await pool.query('SELECT * FROM events')).rows[0];
+  const post = storedMessage(-1001, Number(before.message_id));
+
+  const publicationsBefore = (
+    await pool.query('SELECT id,body,state FROM event_publications ORDER BY id')
+  ).rows;
+  const description = '🦊 <Hall> & friends\nDeux  espaces';
+
+  calls = [];
+  await text(`/updateDescription ${description}`, admin, -1001, 5, post);
+  const after = (await pool.query('SELECT * FROM events WHERE id=$1', [before.id])).rows[0];
+
+  expect(after.description).toBe(description);
+  expect(after.revision).toBe(before.revision + 1);
+  expect(after.snapshot).toEqual(before.snapshot);
+  expect(after.max_attendees).toBe(before.max_attendees);
+  expect(
+    (await pool.query('SELECT id,body,state FROM event_publications ORDER BY id')).rows,
+  ).toEqual(publicationsBefore);
+  expect(calls.some((call) => call.method === 'sendMessage')).toBe(false);
+  expect(calls.find((call) => call.method === 'editMessageText')?.payload).toMatchObject({
+    chat_id: -1001,
+    message_id: Number(before.message_id),
+    text: expect.stringContaining('🦊 &lt;Hall&gt; &amp; friends'),
+  });
+  expect(calls.some((call) => call.method === 'deleteMessage')).toBe(true);
+
+  for (const [sender, chatId, topic] of [
+    [participant, -1001, 5],
+    [admin, -1001, 6],
+    [admin, -2001, 5],
+  ] as const) {
+    await text('/updateDescription Forged change', sender, chatId, topic, post);
+    expect(
+      (await pool.query('SELECT description,revision FROM events WHERE id=$1', [before.id]))
+        .rows[0],
+    ).toEqual({
+      description,
+      revision: after.revision,
+    });
+  }
+});
+
+it('notifies real registered accounts immediately, excluding guests and preserving legacy repeats', async () => {
+  const review = await preview();
+
+  await text('yes', admin, 10, 0, review);
+  const event = (await pool.query('SELECT * FROM events')).rows[0];
+  const post = storedMessage(-1001, Number(event.message_id));
+
+  await press(`add:${event.id}`, post, participant);
+  await press(`addGuest:${event.id}`, post, participant);
+  expect(Number((await pool.query('SELECT count(*) FROM attendees')).rows[0].count)).toBe(2);
+
+  calls = [];
+
+  for (let attempt = 0; attempt < 2; attempt++) {
+    await text('/notifyAll 🦊 <Hello>', admin, -1001, 5, post);
+  }
+
+  const sent = calls.filter((call) => call.method === 'sendMessage');
+
+  expect(sent).toHaveLength(2);
+
+  for (const call of sent) {
+    expect(call.payload).toMatchObject({
+      chat_id: -1001,
+      message_thread_id: 5,
+      text: '🦊 <Hello>\n\nPlayer',
+      entities: [
+        { type: 'text_mention', offset: '🦊 <Hello>\n\n'.length, length: 6, user: participant },
+      ],
+    });
+  }
+
+  expect(
+    calls
+      .filter((call) => call.method === 'getChatMember')
+      .map((call) => Number(call.payload.user_id)),
+  ).toEqual([100, 100]);
+  expect(calls.filter((call) => call.method === 'deleteMessage')).toHaveLength(2);
+  expect(Number((await pool.query('SELECT count(*) FROM attendee_broadcasts')).rows[0].count)).toBe(
+    0,
+  );
+  expect(Number((await pool.query('SELECT count(*) FROM attendees')).rows[0].count)).toBe(2);
 });
 
 it('creates from an admin topic and rejects a confirmation from another topic or organisation', async () => {

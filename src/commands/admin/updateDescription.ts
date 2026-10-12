@@ -1,6 +1,7 @@
+import { deleteCommand } from './deleteCommand';
 import { updateAttendeeList } from '../../utils/updateList';
 import { eventScope } from '../../middleware/organisation';
-import { logger } from '../../utils';
+import { logger } from '../../utils/logger';
 import { EventService } from '../../services';
 import { MessageText } from '../../const';
 import { BotContext } from '../../types';
@@ -16,11 +17,7 @@ export const updateDescriptionCommand = async (ctx: BotContext) => {
       message_thread_id: ctx.message?.message_thread_id,
     });
 
-    // Delete command message
-    if (ctx.message?.message_id && ctx.chat?.id) {
-      await ctx.api.deleteMessage(ctx.chat.id, ctx.message.message_id);
-      logger.info(`Deleted updateDescription command message from user ${ctx.from?.id}`);
-    }
+    await deleteCommand(ctx, 'updateDescription');
 
     return;
   }
@@ -38,11 +35,7 @@ export const updateDescriptionCommand = async (ctx: BotContext) => {
       message_thread_id: ctx.message?.message_thread_id,
     });
 
-    // Delete command message
-    if (ctx.message?.message_id && ctx.chat?.id) {
-      await ctx.api.deleteMessage(ctx.chat.id, ctx.message.message_id);
-      logger.info(`Deleted updateDescription command message from user ${ctx.from?.id}`);
-    }
+    await deleteCommand(ctx, 'updateDescription');
 
     return;
   }
@@ -57,21 +50,11 @@ export const updateDescriptionCommand = async (ctx: BotContext) => {
     await updateAttendeeList(ctx, event.id, scope.chatId, messageId);
 
     logger.info(`Updated description for event ID: ${event.id}`);
-
-    // Delete command message
-    if (ctx.message?.message_id && ctx.chat?.id) {
-      await ctx.api.deleteMessage(ctx.chat.id, ctx.message.message_id);
-      logger.info(`Deleted updateDescription command message from user ${ctx.from?.id}`);
-    }
   } else {
     await ctx.reply(MessageText.Error, {
       message_thread_id: ctx.message?.message_thread_id,
     });
-
-    // Delete command message
-    if (ctx.message?.message_id && ctx.chat?.id) {
-      await ctx.api.deleteMessage(ctx.chat.id, ctx.message.message_id);
-      logger.info(`Deleted updateDescription command message from user ${ctx.from?.id}`);
-    }
   }
+
+  await deleteCommand(ctx, 'updateDescription');
 };

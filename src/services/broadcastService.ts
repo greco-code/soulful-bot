@@ -3,12 +3,12 @@ import type { DraftActor } from '../types/scope';
 import { DraftInputError, text, positiveId } from '../utils/input';
 import { randomUUID } from 'node:crypto';
 import type { Api } from 'grammy';
-import type { MessageEntity } from 'grammy/types';
 import type { Pool, PoolClient } from 'pg';
 
 import { requireAdminSource } from './adminAccess';
 
 import { classifySendError } from './publicationValues';
+import { renderAttendeeMentions } from './attendeeMessage';
 
 type Recipient = { id: string; name: string };
 
@@ -33,24 +33,19 @@ interface Broadcast {
 }
 
 export function broadcastMessage(body: string, recipients: Recipient[]) {
-  let value = body + '\n\n';
-  const entities: MessageEntity[] = [];
-
-  for (const recipient of recipients) {
-    entities.push({
-      type: 'text_mention',
-      offset: value.length,
-      length: recipient.name.length,
+  const message = renderAttendeeMentions(
+    body,
+    recipients.map((recipient) => ({
+      name: recipient.name,
       user: { id: positiveId(recipient.id), is_bot: false, first_name: recipient.name },
-    });
-    value += recipient.name + ' ';
-  }
+    })),
+  );
 
-  if (value.trimEnd().length > 4096) {
+  if (message.text.trimEnd().length > 4096) {
     throw new DraftInputError('Сообщение с упоминаниями слишком длинное. Сократите текст.');
   }
 
-  return { text: value.trimEnd(), entities };
+  return { text: message.text.trimEnd(), entities: message.entities };
 }
 
 export class BroadcastService {

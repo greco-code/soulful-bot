@@ -24,7 +24,7 @@ sequence is separate from the completed product milestones and pending productio
 - [x] R8: Separate draft confirmation branches within existing transactions.
 - [x] R9: Separate conversational orchestration and typed internal dispatch.
 - [x] R10: Separate navigation from feature menu operations.
-- [ ] R11: Characterise and consolidate equivalent legacy command operations.
+- [x] R11: Characterise and consolidate equivalent legacy command operations.
 - [ ] R12: Feature organisation, unused dependency removal and onboarding.
 - [ ] R13: Independent final architecture/code review and verification.
 
@@ -142,6 +142,22 @@ tests and 157 integration tests on each PostgreSQL 17/18 passed, including compl
 conversations, panel reuse, delayed responses, expiry, actor/chat/topic isolation and the
 exact-copy preview snapshot; lint:fix, lint, types, build, unused declarations, runtime-cycle
 and diff checks passed. Feature directory colocation remains R12.
+
+R11 verified: legacy attendee notifications and reviewed broadcasts share plain-text
+mention rendering with UTF-16 offsets; current Telegram member lookup/skip behaviour,
+stored broadcast recipients, trimming, input limits, confirmation and retry policies
+stay with their respective callers. Legacy description and notification commands share
+command deletion without widening catches or changing reply/cleanup order. Description
+updates retain their existing shared input validation and scoped persistence: immediate
+description/revision/roster updates are deliberately separate from reviewed snapshot and
+pending-publication edits. 26 added unit characterizations cover parsing, Unicode, limits,
+lookup/send failures and cleanup retries; the mention-offset mutation failed its Unicode
+test. Broadcast contracts also passed against the original implementation. Two new real
+conversation scenarios verify immediate scoped description persistence with unchanged
+snapshots/announcements, and guest exclusion/repeated immediate notifications without
+broadcast intents. 446 unit tests and 159 integration tests on each PostgreSQL 17/18
+passed; lint:fix, lint, types, build, unused declarations, runtime-cycle and diff checks
+passed. No SQL, migrations, confirmation requirements or delivery retries changed.
 
 ## Current state
 

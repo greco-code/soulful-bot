@@ -1,5 +1,7 @@
+import { renderAttendeeMentions, type MentionRecipient } from '../../services/attendeeMessage';
+import { deleteCommand } from './deleteCommand';
 import { eventScope } from '../../middleware/organisation';
-import { logger } from '../../utils';
+import { logger } from '../../utils/logger';
 import { EventService } from '../../services';
 import { MessageText } from '../../const';
 import { BotContext } from '../../types';
@@ -24,11 +26,7 @@ export const notifyAllCommand = async (ctx: BotContext) => {
       message_thread_id: ctx.message?.message_thread_id,
     });
 
-    // Delete command message
-    if (ctx.message?.message_id && ctx.chat?.id) {
-      await ctx.api.deleteMessage(ctx.chat.id, ctx.message.message_id);
-      logger.info(`Deleted notifyAll command message from user ${ctx.from?.id}`);
-    }
+    await deleteCommand(ctx, 'notifyAll');
 
     return;
   }
@@ -41,11 +39,7 @@ export const notifyAllCommand = async (ctx: BotContext) => {
       message_thread_id: ctx.message?.message_thread_id,
     });
 
-    // Delete command message
-    if (ctx.message?.message_id && ctx.chat?.id) {
-      await ctx.api.deleteMessage(ctx.chat.id, ctx.message.message_id);
-      logger.info(`Deleted notifyAll command message from user ${ctx.from?.id}`);
-    }
+    await deleteCommand(ctx, 'notifyAll');
 
     return;
   }
@@ -57,35 +51,14 @@ export const notifyAllCommand = async (ctx: BotContext) => {
       message_thread_id: ctx.message?.message_thread_id,
     });
 
-    // Delete command message
-    if (ctx.message?.message_id && ctx.chat?.id) {
-      await ctx.api.deleteMessage(ctx.chat.id, ctx.message.message_id);
-      logger.info(`Deleted notifyAll command message from user ${ctx.from?.id}`);
-    }
+    await deleteCommand(ctx, 'notifyAll');
 
     return;
   }
 
   try {
-    // Build message text with mentions
-    let notificationText = messageText + '\n\n';
+    const recipients: MentionRecipient[] = [];
 
-    const entities: Array<{
-      type: 'text_mention';
-      offset: number;
-      length: number;
-      user: {
-        id: number;
-        is_bot: boolean;
-        first_name: string;
-        last_name?: string;
-        username?: string;
-        language_code?: string;
-      };
-    }> = [];
-    let currentOffset = notificationText.length;
-
-    // Get user info and create mentions
     for (const attendee of attendeesResult.rows) {
       const userId = attendee.user_id;
 
@@ -98,14 +71,8 @@ export const notifyAllCommand = async (ctx: BotContext) => {
         const user = chatMember.user;
         const userName = user.first_name + (user.last_name ? ` ${user.last_name}` : '');
 
-        // Add mention to text
-        notificationText += `${userName} `;
-
-        // Create text_mention entity
-        entities.push({
-          type: 'text_mention',
-          offset: currentOffset,
-          length: userName.length,
+        recipients.push({
+          name: userName,
           user: {
             id: user.id,
             is_bot: user.is_bot || false,
@@ -115,37 +82,30 @@ export const notifyAllCommand = async (ctx: BotContext) => {
             language_code: user.language_code,
           },
         });
-
-        currentOffset += userName.length + 1; // +1 for space
       } catch (err) {
         logger.error(`Failed to get chat member for user ${userId}:`, err);
-        // Skip this user if we can't get their info
       }
     }
 
+    const notification = renderAttendeeMentions(messageText, recipients);
+
     // Send message with mentions
-    await ctx.api.sendMessage(chatId, notificationText.trim(), {
+    await ctx.api.sendMessage(chatId, notification.text.trim(), {
       message_thread_id: ctx.message?.message_thread_id,
-      entities: entities,
+      entities: notification.entities,
     });
 
-    logger.info(`Sent notification to ${entities.length} users for event ID: ${event.id}`);
+    logger.info(
+      `Sent notification to ${notification.entities.length} users for event ID: ${event.id}`,
+    );
 
-    // Delete command message
-    if (ctx.message?.message_id && ctx.chat?.id) {
-      await ctx.api.deleteMessage(ctx.chat.id, ctx.message.message_id);
-      logger.info(`Deleted notifyAll command message from user ${ctx.from?.id}`);
-    }
+    await deleteCommand(ctx, 'notifyAll');
   } catch (error) {
     logger.error('Error sending notification:', error);
     await ctx.reply(MessageText.Error, {
       message_thread_id: ctx.message?.message_thread_id,
     });
 
-    // Delete command message
-    if (ctx.message?.message_id && ctx.chat?.id) {
-      await ctx.api.deleteMessage(ctx.chat.id, ctx.message.message_id);
-      logger.info(`Deleted notifyAll command message from user ${ctx.from?.id}`);
-    }
+    await deleteCommand(ctx, 'notifyAll');
   }
 };
