@@ -1,5 +1,6 @@
 import { pinCommand } from './pins';
 import { aiEvents } from './aiEvents';
+import { profileText, profileCallback } from './playerProfile';
 import { aiConnect } from './aiConnect';
 import type { AppConfig } from '../config/config';
 import { setupPersonalAdministration } from './personalAdmin';
@@ -62,6 +63,8 @@ const helpCommand = async (ctx: BotContext) => {
 export const setupBotCommands = (bot: Bot<Context>, aiConfig?: AppConfig['ai']) => {
   bot.catch(handleBotError);
   bot.use(resolveOrganisation);
+  bot.on('message:text', profileText);
+  bot.callbackQuery(/^profile:(edit|clear|show)$/, profileCallback);
   bot.on('message:text', aiConnect(aiConfig));
   bot.on('message:text', aiEvents(aiConfig));
   setupPersonalAdministration(bot);
@@ -139,6 +142,8 @@ export const setupBotCommands = (bot: Bot<Context>, aiConfig?: AppConfig['ai']) 
         'event_id',
         'events',
         'menu',
+        'profile',
+        'nickname',
       ];
 
       // Only show unknown command if it's not in our registered commands (case-sensitive check)

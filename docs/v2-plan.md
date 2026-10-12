@@ -194,6 +194,18 @@ those checks remain required before production release. Implement this scope inc
   missing/ambiguous facts. Distinguish interpretation errors from provider unavailability.
   Test midnight/DST, stale/foreign confirmations, scoped saved/one-off venue snapshots,
   pricing and contextual follow-ups; preserve every earlier checkpoint and future step.
+- **9.4b:** Personal game nicknames before participant AI. Every Telegram user can
+  set/change/remove one optional personal nickname in the bot's private chat, through
+  a profile screen/buttons and `/nickname`. Use it for future self-registrations across
+  organisations, falling back to Telegram name. Existing roster/history names remain
+  snapshots; guests use their registered owner's name. No unique-name requirement:
+  Telegram IDs still identify people. Trim and validate bounded single-line names and
+  escape them during rendering. Non-admin private Start/Menu shows only their profile;
+  it must not grant admin, organisation-directory, history or AI administration access.
+  Admins retain their menus/forms and can open their own profile. Persist profile input
+  across restart, expire/cancel stale prompts, and scope edits to the actual private actor.
+  Add an additive migration and regressions for fallback, clear/change, replay, guests,
+  snapshot preservation, permissions and schema backup/restore. No AI call is required.
 - **9.5:** Participant signup/cancellation/guest actions and manual attendance administration.
 - **10:** Supported attendance/history questions and end-to-end AI acceptance.
 

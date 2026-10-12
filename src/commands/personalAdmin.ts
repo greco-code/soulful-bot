@@ -310,6 +310,7 @@ export async function personalText(ctx: BotContext, next: () => Promise<void>): 
 export function setupPersonalAdministration(bot: Bot<Context>): void {
   bot.command(['start', 'menu'], personalMenu);
   bot.callbackQuery(/^ui:/, personalCallback);
+  bot.callbackQuery('profile:menu', personalMenu);
   bot.callbackQuery(/^ev:(edit|notifications|pins):/, personalEventCallback);
   bot.on('message:text', personalText);
 }

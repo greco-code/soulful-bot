@@ -249,9 +249,18 @@ export class AttendanceService {
       }
 
       if (status === 'changed' && adding) {
+        const nickname =
+          action.kind === 'register'
+            ? (
+                await client.query<{ nickname: string | null }>(
+                  'SELECT nickname FROM player_profiles WHERE user_id=$1',
+                  [request.actorId],
+                )
+              ).rows[0]?.nickname
+            : undefined;
         const userId = action.kind === 'register' ? request.actorId : null;
         const guestOf = action.kind === 'add_guest' ? request.actorId : null;
-        const displayName = action.kind === 'add_guest' ? `${own!.name}'s +1` : name;
+        const displayName = action.kind === 'add_guest' ? `${own!.name}'s +1` : (nickname ?? name);
 
         added = (
           await client.query<Attendee>(

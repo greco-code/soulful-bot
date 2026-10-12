@@ -880,6 +880,19 @@ and [grammY menu guidance](https://grammy.dev/plugins/menu), using the existing 
 implementation. Formatting stays deterministic; AI can propose reviewed wording later.
 
 
+### Player profiles and game nicknames
+
+In private chat, open `/profile` and choose “Изменить ник”, or send `/nickname Vesper`.
+Remove it with “Удалить ник” or `/nickname -`. Each Telegram account has one optional
+nickname across clubs. New signups use it; otherwise the Telegram name is used.
+Existing registrations/history keep their original names, and guests use the name
+recorded for their registered owner. Nickname input expires after 15 minutes and can
+survive restart. Names may repeat; Telegram IDs still identify accounts.
+
+Non-admin private `/start` and `/menu` show only the player profile. Admins can open
+“Мой профиль” from their private menu; profile input does not discard an admin form.
+No AI key or organisation membership is required to set a nickname.
+
 ### AI administration (checkpoints 9.1–9.4a)
 
 Save `GEMINI_API_KEY` in the ignored `.env.dev` and restart the development bot.

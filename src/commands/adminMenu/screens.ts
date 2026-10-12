@@ -86,6 +86,10 @@ export async function home(ctx: BotContext, session: AdminSession): Promise<void
     keyboard.row().text('Продолжить форму', button(session, 'resume'));
   }
 
+  if (ctx.chat?.type === 'private') {
+    keyboard.row().text('Мой профиль', 'profile:show');
+  }
+
   await panel(
     ctx,
     `${org.name}\n\nУправление событиями\nВыберите действие:`,

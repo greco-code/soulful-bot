@@ -1,0 +1,159 @@
+import { GrammyError, InlineKeyboard } from 'grammy';
+import type { BotContext } from '../types';
+import { playerProfiles } from '../services/playerProfiles';
+import { organisations } from '../services/organisations';
+import { DraftInputError } from '../services/eventDraftValues';
+
+function privateActor(ctx: BotContext): number {
+  if (!ctx.from || ctx.chat?.type !== 'private' || ctx.chat.id !== ctx.from.id) {
+    throw new DraftInputError('Изменить игровой ник можно только в личном чате с ботом: /profile.');
+  }
+
+  return ctx.from.id;
+}
+
+async function isAdmin(userId: number): Promise<boolean> {
+  return (await organisations.list(userId)).length > 0 || (await organisations.isAppAdmin(userId));
+}
+
+export async function profileMenu(ctx: BotContext): Promise<void> {
+  const userId = privateActor(ctx);
+  const profile = await playerProfiles.get(userId);
+  const keyboard = new InlineKeyboard().text('Изменить ник', 'profile:edit');
+
+  if (profile.nickname) {
+    keyboard.row().text('Удалить ник', 'profile:clear');
+  }
+
+  if (await isAdmin(userId)) {
+    keyboard.row().text('Панель администратора', 'profile:menu');
+  }
+
+  const text = `Мой профиль\n\n🎭 Игровой ник: ${profile.nickname ?? 'Не задан'}\n\nНик используется при новых записях на события во всех клубах. Если ник не задан, используется имя Telegram. Текущие записи и история не меняются.`;
+
+  if (ctx.callbackQuery?.message) {
+    try {
+      await ctx.editMessageText(text, { reply_markup: keyboard });
+    } catch (error) {
+      if (
+        !(error instanceof GrammyError) ||
+        !error.description.includes('message is not modified')
+      ) {
+        throw error;
+      }
+    }
+  } else {
+    await ctx.reply(text, { reply_markup: keyboard });
+  }
+}
+
+export async function profileCallback(ctx: BotContext): Promise<void> {
+  try {
+    const userId = privateActor(ctx);
+    const action = ctx.callbackQuery?.data;
+
+    await ctx.answerCallbackQuery();
+
+    if (action === 'profile:edit') {
+      const prompt = await ctx.reply(
+        'Какой у вас игровой ник? Пришлите одну строку (до 40 символов).\n\nОтмена: /profile.',
+        { reply_markup: { force_reply: true } },
+      );
+
+      await playerProfiles.prompt(userId, prompt.message_id);
+    } else {
+      if (action === 'profile:clear') {
+        await playerProfiles.save(userId, null);
+      } else {
+        await playerProfiles.cancel(userId);
+      }
+
+      await profileMenu(ctx);
+    }
+  } catch (error) {
+    if (!(error instanceof DraftInputError)) {
+      throw error;
+    }
+
+    await ctx.answerCallbackQuery({ text: error.message });
+  }
+}
+
+export async function profileText(ctx: BotContext, next: () => Promise<void>): Promise<void> {
+  if (ctx.chat?.type !== 'private' || !ctx.from || !ctx.message?.text) {
+    if (ctx.message?.text && /^\/(profile|nickname)(?:@\w+)?(?:\s|$)/.test(ctx.message.text)) {
+      await ctx.reply('Игровой ник настраивается в личном чате с ботом: /profile.', {
+        message_thread_id: ctx.message.message_thread_id,
+      });
+
+      return;
+    }
+
+    await next();
+
+    return;
+  }
+
+  try {
+    const userId = privateActor(ctx);
+    const input = ctx.message.text.trim();
+    const command = input.split(/[\s@]/)[0];
+
+    if (command === '/profile' || command === '/nickname') {
+      if (command === '/nickname' && /\s/.test(input)) {
+        const value = input.replace(/^\/nickname(?:@\w+)?\s+/, '').trim();
+
+        await playerProfiles.save(userId, value === '-' ? null : value);
+      } else {
+        await playerProfiles.cancel(userId);
+      }
+
+      await profileMenu(ctx);
+
+      return;
+    }
+
+    const profile = await playerProfiles.get(userId);
+    const reply = ctx.message.reply_to_message;
+
+    const matchingReply =
+      reply?.from?.id === ctx.me.id && String(reply.message_id) === profile.input_message_id;
+
+    const pending =
+      profile.input_message_id &&
+      profile.input_expires_at &&
+      profile.input_expires_at.getTime() > Date.now();
+
+    if (
+      !input.startsWith('/') &&
+      pending &&
+      (matchingReply || (!reply && !ctx.adminSession?.form))
+    ) {
+      if (!(await playerProfiles.submit(userId, Number(profile.input_message_id), input))) {
+        throw new DraftInputError('Вопрос устарел. Откройте /profile и попробуйте снова.');
+      }
+
+      await profileMenu(ctx);
+
+      return;
+    }
+
+    if (
+      !(await isAdmin(userId)) &&
+      (!input.startsWith('/') || ['/start', '/menu', '/help'].includes(command))
+    ) {
+      await playerProfiles.cancel(userId);
+      await profileMenu(ctx);
+
+      return;
+    }
+
+    await next();
+  } catch (error) {
+    if (!(error instanceof DraftInputError)) {
+      throw error;
+    }
+
+    await ctx.reply(error.message);
+  }
+}

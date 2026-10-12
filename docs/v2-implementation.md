@@ -44,6 +44,35 @@ Use one focused commit per completed, verified step. Do not automatically push o
   Checkpoint 9.5 remains next; earlier records and release gates remain intact.
 - Production database location, backups, credentials, and chat mappings have not been verified. Development setup is recorded below.
 
+- Checkpoint 9.4b complete: private player profiles and personal game nicknames for future
+  registrations; additive migration 013. Checkpoint 9.5 remains next.
+
+## Checkpoint 9.4b — Personal game nicknames — complete
+
+Added one optional nickname per Telegram account, shared across clubs. Private `/start`
+and `/menu` show non-admins only their profile. `/profile`, `/nickname Vesper`,
+`/nickname -` and edit/remove buttons are available to everyone; admins retain their
+existing forms/menu and get a My Profile entry. Profile routing precedes AI and cannot
+grant organisation access or reveal admin data. Names are trimmed, bounded to 40 Unicode
+characters and reject controls/newlines; duplicates are allowed because identity is
+the Telegram user ID. Private actor/chat checks protect profile operations.
+
+Migration 013 adds player_profiles and persisted, actor-bound 15-minute input prompts.
+Current prompt/expiry checks and atomic consumption reject stale/replayed input.
+Nickname selection occurs inside the attendance transaction after replay checks, so
+future self-signups use the current nickname while existing roster/history snapshots
+remain intact. Clearing restores Telegram-name fallback; guests use their registered
+owner's snapshot name. Manual attendance names, capacity and organisation checks remain.
+
+Verified: 345 unit tests; 131 integration tests on each PostgreSQL 17 and 18; lint:fix,
+lint, types, build, unused-code and diff checks passed. Covered validation, non-admin
+Start through full routing without AI, private ownership, stale inputs, admin form
+preservation, signup/guest snapshots, nickname changes/clear, replay and populated
+backup/restore including a pending profile prompt. Applied migration 013 only to Neon
+development and started the dedicated test bot; database/polling startup verified.
+Interactive Telegram profile acceptance remains manual. No provider calls, production
+changes, push or deployment. All previous checkpoints and future steps remain intact.
+
 ## Checkpoint 9.4a — Complete conversational event requests — complete
 
 Added a bounded event-only patch for explicit location/address, price/currency, relative

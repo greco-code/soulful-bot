@@ -179,10 +179,11 @@ it('applies the baseline once and verifies it without mutating schema on startup
     '010_message_pins.sql',
     '011_menu_navigation.sql',
     '012_group_administration.sql',
+    '013_player_profiles.sql',
   ]);
   expect(await applyMigrations(pool)).toEqual([]);
   await expect(assertMigrationsCurrent(pool)).resolves.toBeUndefined();
-  expect((await pool.query('SELECT count(*) FROM schema_migrations')).rows[0].count).toBe('12');
+  expect((await pool.query('SELECT count(*) FROM schema_migrations')).rows[0].count).toBe('13');
 });
 
 it('runs the development CLI without bot credentials and refuses production mode', async () => {
@@ -279,6 +280,7 @@ it('serialises concurrent migration runners', async () => {
     '010_message_pins.sql',
     '011_menu_navigation.sql',
     '012_group_administration.sql',
+    '013_player_profiles.sql',
   ]);
 });
 
@@ -363,7 +365,8 @@ it('detects a pending migration before bot startup', async () => {
       'migrations/012_group_administration.sql',
       join(isolated, '012_group_administration.sql'),
     );
-    await writeFile(join(isolated, '013_next.sql'), 'CREATE TABLE next_step (id INTEGER);');
+    await copyFile('migrations/013_player_profiles.sql', join(isolated, '013_player_profiles.sql'));
+    await writeFile(join(isolated, '014_next.sql'), 'CREATE TABLE next_step (id INTEGER);');
     await expect(assertMigrationsCurrent(pool, isolated)).rejects.toThrow('pending');
     expect(
       (await pool.query("SELECT to_regclass('next_step') AS table_name")).rows[0].table_name,
@@ -495,6 +498,10 @@ it('restores a custom-format backup with data, constraints, sequences, and migra
   await groupSessions.rememberPanel(groupSession, 557);
   await groupSessions.rememberPrompt(groupSession, 558);
 
+  await pool.query(
+    "INSERT INTO player_profiles(user_id,nickname,input_message_id,input_expires_at) VALUES (123,'Vesper',559,CURRENT_TIMESTAMP+INTERVAL '15 minutes')",
+  );
+
   const dump = execFileSync('docker', [
     'exec',
     container,
@@ -562,6 +569,7 @@ it('restores a custom-format backup with data, constraints, sequences, and migra
       'event_cards',
       'admin_sessions',
       'known_users',
+      'player_profiles',
     ]) {
       const query =
         table === 'admin_sessions'
@@ -671,6 +679,7 @@ it('expires step-6 event previews because their confirmation did not authorise p
       '010_message_pins.sql',
       '011_menu_navigation.sql',
       '012_group_administration.sql',
+      '013_player_profiles.sql',
     ]);
     expect(
       (await pool.query('SELECT expires_at <= CURRENT_TIMESTAMP AS expired FROM admin_drafts'))

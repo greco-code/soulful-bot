@@ -283,3 +283,57 @@ it('enforces user uniqueness and guest-host integrity in PostgreSQL and protects
   ).rejects.toMatchObject({ code: '23503' });
   expect(await history(true)).toHaveLength(1);
 });
+
+it('snapshots personal nicknames for signup and guests, preserves replays/history and falls back after clearing', async () => {
+  const { PlayerProfileService } = await import('../../src/services/playerProfileService');
+  const profiles = new PlayerProfileService(pool);
+
+  await profiles.save(100, 'Vesper');
+  await change(100, { kind: 'register', name: 'Telegram Name' }, 'nickname-signup');
+  await change(100, { kind: 'add_guest', name: 'Telegram Name' });
+  let rows = (
+    await pool.query('SELECT name FROM attendees WHERE event_id=$1 ORDER BY id', [base.eventId])
+  ).rows;
+
+  expect(rows.map((r) => r.name)).toEqual(['Vesper', "Vesper's +1"]);
+  await profiles.save(100, 'New Vesper');
+  expect(
+    (await change(100, { kind: 'register', name: 'Telegram Name' }, 'nickname-signup')).replayed,
+  ).toBe(true);
+  expect((await history()).map((r) => r.name)).toContain('Vesper');
+  expect((await pool.query('SELECT name FROM attendees WHERE user_id=100')).rows[0].name).toBe(
+    'Vesper',
+  );
+  await change(100, { kind: 'unregister' });
+  await change(100, { kind: 'register', name: 'Telegram Name' });
+  expect((await pool.query('SELECT name FROM attendees WHERE user_id=100')).rows[0].name).toBe(
+    'New Vesper',
+  );
+  await change(100, { kind: 'unregister' });
+  await profiles.save(100, null);
+  await change(100, { kind: 'register', name: 'Telegram Name' });
+  expect((await pool.query('SELECT name FROM attendees WHERE user_id=100')).rows[0].name).toBe(
+    'Telegram Name',
+  );
+});
+
+it('isolates persisted profile prompts by actor, expires old input and preserves Unicode', async () => {
+  const { PlayerProfileService } = await import('../../src/services/playerProfileService');
+  const profiles = new PlayerProfileService(pool);
+
+  await profiles.save(100, 'Vesper');
+  await profiles.prompt(100, 77);
+  expect(await profiles.submit(101, 77, 'Other')).toBe(false);
+  expect(await profiles.submit(100, 78, 'Old')).toBe(false);
+  expect(await profiles.submit(100, 77, 'Медведь')).toBe(true);
+  expect(await profiles.submit(100, 77, 'Replay')).toBe(false);
+  await profiles.prompt(100, 79);
+  await pool.query(
+    "UPDATE player_profiles SET input_expires_at=CURRENT_TIMESTAMP-INTERVAL '1 minute' WHERE user_id=100",
+  );
+  expect(await profiles.submit(100, 79, 'Expired')).toBe(false);
+  expect((await profiles.get(100)).nickname).toBe('Медведь');
+  await expect(
+    pool.query('UPDATE player_profiles SET nickname=$1 WHERE user_id=100', ['a'.repeat(41)]),
+  ).rejects.toMatchObject({ code: '23514' });
+});
