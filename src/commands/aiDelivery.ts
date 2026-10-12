@@ -26,11 +26,14 @@ import {
   notificationLabels,
 } from './adminMenu/context';
 import { showForm } from './adminMenu/forms';
-import { showEvent, showEvents } from './eventDiscovery';
+import { showEvent, showEvents, requirePrivateAttendance } from './eventDiscovery';
+import { broadcasts } from '../services/broadcasts';
+import { eventDiscovery } from '../services/eventDiscovery';
 
 type Configuration = Awaited<ReturnType<EventDraftService['configuration']>>;
 
 const actions = [
+  'notify_attendees',
   'list_events',
   'show_event',
   'publication_status',
@@ -46,6 +49,7 @@ async function question(
   session: AdminSession,
   request: string,
   text: string,
+  eventId?: number,
 ): Promise<void> {
   const current = await adminSessions.change(session, {
     newForm: !session.form,
@@ -61,6 +65,10 @@ async function question(
   );
 
   await adminSessions.rememberAiMessage(current, ids[ids.length - 1]);
+
+  if (eventId !== undefined) {
+    await eventDiscovery.saveCard(actor(current), ids[ids.length - 1], eventId);
+  }
 }
 
 export function notificationChanges(
@@ -229,7 +237,26 @@ export async function handleAiDelivery(
   let review: DeliveryReview | undefined;
   let text: string;
 
-  if (intent.action === 'set_notifications' || intent.action === 'show_notifications') {
+  if (intent.action === 'notify_attendees') {
+    await requirePrivateAttendance(ctx);
+
+    if (!intent.broadcast || !request.includes(intent.broadcast.text)) {
+      await question(
+        ctx,
+        session,
+        request,
+        'Пришлите точный текст сообщения участникам.',
+        eventId!,
+      );
+
+      return true;
+    }
+
+    const prepared = await broadcasts.prepare(owner, eventId!, intent.broadcast.text);
+
+    text = `${label}\n\n📣 Сообщение участникам\nКуда: ${prepared.destination}\nУпоминаний: ${prepared.count}\n\n${intent.broadcast.text}\n\nГости и участники без аккаунта Telegram не упоминаются. Отправки с неизвестным результатом не повторяются.`;
+    review = { kind: 'broadcast', id: prepared.id, eventId: eventId!, ...expected, text };
+  } else if (intent.action === 'set_notifications' || intent.action === 'show_notifications') {
     const patch =
       intent.action === 'set_notifications' ? notificationChanges(intent, config) : undefined;
 

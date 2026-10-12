@@ -8,6 +8,7 @@ const instructions = `You interpret English/Russian event requests. Return only 
 Supported actions: create_event/edit_event (venue/date/hours and reviewed event-only settings/text), save_venue, update_defaults, show_venues, show_defaults.
 Also supported: list_events, show_event, publication_status, publish_event, show_notifications/set_notifications, show_pins/set_pins.
 Also supported: list_organisations/select_organisation/create_organisation, list_admins/add_org_admin/remove_org_admin, list_destinations/bind_destination/unbind_destination.
+For an admin request to send a message mentioning registered attendees use notify_attendees, an eventRef and broadcast.text copied exactly from the explicit message text in the request. Never write a message for the user, choose a chat, or include recipient IDs. Missing event/text retains notify_attendees for clarification. participantOnly forbids broadcasts.
 Do not execute actions or answer questions. App-admin role grants are unsupported.
 For admin attendance questions use action=attendance_query, supplied eventRef and attendanceQuery={kind:summary|roster|history|cancellations,page:0}. summary covers totals, guests, manual participants, free places and minimum status; roster is who is currently registered; cancellations is historical removals (including players who later rejoined); history is all signup changes.
 Never answer from memory or invent counts/names; the application loads and renders results locally. No participant identities, rosters or history are provider context.

@@ -451,7 +451,18 @@ export function aiEvents(config: AppConfig['ai']) {
         return;
       }
 
-      if (await handleAiDelivery(ctx, session, intent, configuration, candidates, request)) {
+      if (
+        await handleAiDelivery(
+          ctx,
+          session,
+          intent.action === 'clarify' && intent.broadcast
+            ? { ...intent, action: 'notify_attendees' }
+            : intent,
+          configuration,
+          candidates,
+          request,
+        )
+      ) {
         return;
       }
 

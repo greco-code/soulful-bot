@@ -708,9 +708,25 @@ mutation or Telegram publication was performed. Test bot database/polling startu
 verified after restart on 2026-10-12 at 15:54 UTC. Interactive Telegram checks remain
 manual. No production writes, migration, deployment or push. Next checkpoint: 10.2.
 
-### 10.2. Reviewed AI attendee broadcasts — pending
+### 10.2. Reviewed AI attendee broadcasts — complete locally
 
-Implement the canonical plan's reviewed, source-bound `notifyAll` parity and safe delivery.
+Added exact-text, event-scoped broadcasts from private admin contexts. Preview identifies
+registration destination/topic and registered Telegram-account recipient count; guests
+and manual names without accounts are not fabricated. Local text/button confirmation
+uses the current actor/source-bound admin review. Migration 015 persists the broadcast
+body/recipients, source identity, expiry and event/settings revisions with delivery state.
+Before sending, current roles, routing/revisions and recipients must still match. Atomic
+claim prevents duplicate confirmation/restart sends. Crashed/uncertain sends are never
+retried automatically; definite failure needs a fresh reviewed request after fixing rights.
+Missing message text retains the event mapping for contextual clarification. No new dependency.
+
+Verified: 386 unit tests and 137 integration tests on each PostgreSQL 17/18; lint:fix,
+lint, types, build, unused-code and diff checks. Covered exact text vs invented copy,
+review-before-send, UTF-16 mentions, changed recipients, routing, expired/foreign/revoked
+reviews, replay/restart and uncertain outcomes, plus populated backup/restore of broadcast
+records. Migration will be applied only to development after the profile checkpoint.
+Interactive Telegram broadcast acceptance remains manual; no real broadcast was sent.
+Next is 10.3, explicitly authorised in the same run.
 
 ### 10.3. Private AI profile/nickname controls — pending
 

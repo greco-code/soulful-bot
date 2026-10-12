@@ -1,0 +1,22 @@
+CREATE TABLE attendee_broadcasts (
+  id UUID PRIMARY KEY,
+  organisation_id INTEGER NOT NULL,
+  event_id INTEGER NOT NULL,
+  actor_id BIGINT NOT NULL CHECK(actor_id>0),
+  source_chat_id BIGINT NOT NULL CHECK(source_chat_id<0 OR source_chat_id=actor_id),
+  source_topic_id INTEGER NOT NULL CHECK(source_topic_id>=0),
+  settings_revision INTEGER NOT NULL,
+  event_revision INTEGER NOT NULL,
+  chat_id BIGINT NOT NULL CHECK(chat_id<0),
+  topic_id INTEGER NOT NULL CHECK(topic_id>=0),
+  destination_name TEXT NOT NULL,
+  body TEXT NOT NULL CHECK(length(body) BETWEEN 1 AND 1500),
+  recipients JSONB NOT NULL CHECK(jsonb_typeof(recipients)='array'),
+  state TEXT NOT NULL DEFAULT 'prepared' CHECK(state IN ('prepared','sending','sent','failed','uncertain')),
+  message_id BIGINT,
+  error_code TEXT,
+  expires_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP+INTERVAL '15 minutes',
+  FOREIGN KEY(event_id,organisation_id) REFERENCES events(id,organisation_id),
+  FOREIGN KEY(organisation_id,chat_id,topic_id) REFERENCES destinations(organisation_id,chat_id,topic_id),
+  CHECK(state<>'sent' OR message_id IS NOT NULL)
+);

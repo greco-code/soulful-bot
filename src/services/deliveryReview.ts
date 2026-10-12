@@ -14,6 +14,7 @@ export type DeliveryReview = ReviewScope &
     | { kind: 'notifications'; patch: NotificationSettings }
     | { kind: 'pins'; patch: Partial<Record<PinKind, boolean | null>> }
     | { kind: 'publish'; eventId: number }
+    | { kind: 'broadcast'; eventId: number; id: string }
   );
 
 export function requireReviewRevision(

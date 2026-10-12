@@ -111,3 +111,7 @@ jest.mock('@google/genai', () => ({
   ThinkingLevel: { LOW: 'LOW' },
   GoogleGenAI: jest.fn(() => ({ models: { generateContent: aiGenerate } })),
 }));
+
+jest.mock('../src/services/broadcasts', () => ({
+  broadcasts: { prepare: jest.fn(), send: jest.fn() },
+}));

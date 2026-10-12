@@ -51,6 +51,10 @@ const notification = z.strictObject({
 });
 
 export const eventIntent = z.strictObject({
+  broadcast: z
+    .strictObject({ text: z.string().min(1).max(1500) })
+    .nullable()
+    .optional(),
   attendanceQuery: z
     .strictObject({
       kind: z.enum(['summary', 'roster', 'history', 'cancellations']),
@@ -87,6 +91,7 @@ export const eventIntent = z.strictObject({
     'create_event',
     'attendance',
     'attendance_query',
+    'notify_attendees',
     'edit_event',
     'save_venue',
     'update_defaults',
@@ -218,6 +223,7 @@ export function parseEventIntent(value: unknown): EventIntent {
 
   if (
     [
+      intent.broadcast,
       intent.attendanceQuery,
       intent.attendance,
       intent.eventPatch,
@@ -228,6 +234,7 @@ export function parseEventIntent(value: unknown): EventIntent {
       intent.pinPatch,
       intent.discovery,
     ].filter((value) => value !== null && value !== undefined).length > 1 ||
+    (intent.broadcast && !['notify_attendees', 'clarify'].includes(intent.action)) ||
     (intent.settingsPatch && !['update_defaults', 'clarify'].includes(intent.action)) ||
     (intent.venuePatch && !['save_venue', 'clarify'].includes(intent.action)) ||
     (intent.attendanceQuery &&

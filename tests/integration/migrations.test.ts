@@ -181,10 +181,11 @@ it('applies the baseline once and verifies it without mutating schema on startup
     '012_group_administration.sql',
     '013_player_profiles.sql',
     '014_ai_attendance.sql',
+    '015_ai_broadcasts.sql',
   ]);
   expect(await applyMigrations(pool)).toEqual([]);
   await expect(assertMigrationsCurrent(pool)).resolves.toBeUndefined();
-  expect((await pool.query('SELECT count(*) FROM schema_migrations')).rows[0].count).toBe('14');
+  expect((await pool.query('SELECT count(*) FROM schema_migrations')).rows[0].count).toBe('15');
 });
 
 it('runs the development CLI without bot credentials and refuses production mode', async () => {
@@ -283,6 +284,7 @@ it('serialises concurrent migration runners', async () => {
     '012_group_administration.sql',
     '013_player_profiles.sql',
     '014_ai_attendance.sql',
+    '015_ai_broadcasts.sql',
   ]);
 });
 
@@ -369,7 +371,8 @@ it('detects a pending migration before bot startup', async () => {
     );
     await copyFile('migrations/013_player_profiles.sql', join(isolated, '013_player_profiles.sql'));
     await copyFile('migrations/014_ai_attendance.sql', join(isolated, '014_ai_attendance.sql'));
-    await writeFile(join(isolated, '015_next.sql'), 'CREATE TABLE next_step (id INTEGER);');
+    await copyFile('migrations/015_ai_broadcasts.sql', join(isolated, '015_ai_broadcasts.sql'));
+    await writeFile(join(isolated, '016_next.sql'), 'CREATE TABLE next_step (id INTEGER);');
     await expect(assertMigrationsCurrent(pool, isolated)).rejects.toThrow('pending');
     expect(
       (await pool.query("SELECT to_regclass('next_step') AS table_name")).rows[0].table_name,
@@ -510,6 +513,14 @@ it('restores a custom-format backup with data, constraints, sequences, and migra
     [org],
   );
 
+  const { BroadcastService } = await import('../../src/services/broadcastService');
+
+  await new BroadcastService(pool).prepare(
+    { ...actor, chatId: 123, privateChat: true },
+    1,
+    'Synthetic broadcast',
+  );
+
   const dump = execFileSync('docker', [
     'exec',
     container,
@@ -579,6 +590,7 @@ it('restores a custom-format backup with data, constraints, sequences, and migra
       'known_users',
       'player_profiles',
       'attendance_reviews',
+      'attendee_broadcasts',
     ]) {
       const query =
         table === 'admin_sessions'
@@ -705,6 +717,7 @@ it('expires step-6 event previews because their confirmation did not authorise p
       '012_group_administration.sql',
       '013_player_profiles.sql',
       '014_ai_attendance.sql',
+      '015_ai_broadcasts.sql',
     ]);
     expect(
       (await pool.query('SELECT expires_at <= CURRENT_TIMESTAMP AS expired FROM admin_drafts'))

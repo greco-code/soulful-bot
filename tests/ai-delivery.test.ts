@@ -316,3 +316,75 @@ it('rejects mixed scopes, unknown events and raw destination IDs or executable c
     parseEventIntent({ ...base, action: 'set_pins', pinPatch: { command: 'delete messages' } }),
   ).toThrow();
 });
+
+it('prepares an exact attendee broadcast in a private source without sending before confirmation', async () => {
+  const { broadcasts } = await import('../src/services/broadcasts');
+  const { ctx } = fixture();
+
+  jest.mocked(organisations.canManage).mockResolvedValue(true);
+  jest.spyOn(ctx.api, 'getChat').mockResolvedValue({
+    id: 123,
+    type: 'private',
+    first_name: 'User',
+    accent_color_id: 0,
+    max_reaction_count: 0,
+  });
+  jest
+    .mocked(broadcasts.prepare)
+    .mockResolvedValue({ id: 'broadcast-review', destination: 'Players topic', count: 2 });
+
+  await handleAiDelivery(
+    ctx,
+    session,
+    {
+      ...base,
+      action: 'notify_attendees',
+      deliveryScope: null,
+      eventRef: 'E1',
+      broadcast: { text: 'See you at 6' },
+    },
+    saved,
+    [event],
+    'Notify players: See you at 6',
+  );
+
+  expect(broadcasts.prepare).toHaveBeenCalledWith(expect.anything(), 7, 'See you at 6');
+  expect(broadcasts.send).not.toHaveBeenCalled();
+  expect(ctx.adminSession?.form?.deliveryReview).toMatchObject({
+    kind: 'broadcast',
+    id: 'broadcast-review',
+    eventId: 7,
+  });
+});
+
+it('does not prepare a broadcast when AI invents the announcement text', async () => {
+  const { broadcasts } = await import('../src/services/broadcasts');
+  const { ctx } = fixture();
+
+  jest.mocked(organisations.canManage).mockResolvedValue(true);
+  jest.spyOn(ctx.api, 'getChat').mockResolvedValue({
+    id: 123,
+    type: 'private',
+    first_name: 'User',
+    accent_color_id: 0,
+    max_reaction_count: 0,
+  });
+  await handleAiDelivery(
+    ctx,
+    session,
+    {
+      ...base,
+      action: 'notify_attendees',
+      deliveryScope: null,
+      eventRef: 'E1',
+      broadcast: { text: 'Invented text' },
+    },
+    saved,
+    [event],
+    'Notify players',
+  );
+
+  expect(broadcasts.prepare).not.toHaveBeenCalled();
+  expect(broadcasts.send).not.toHaveBeenCalled();
+  expect(ctx.adminSession?.form?.ai?.request).toBe('Notify players');
+});

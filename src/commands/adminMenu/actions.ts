@@ -13,7 +13,8 @@ import { DraftInputError, text } from '../../services/eventDraftValues';
 
 import { notificationKinds, notificationPolicy } from '../../services/notificationSettings';
 
-import { showEvents, showEvent } from '../eventDiscovery';
+import { showEvents, showEvent, requirePrivateAttendance } from '../eventDiscovery';
+import { broadcasts } from '../../services/broadcasts';
 import { publications } from '../../services/publications';
 import { publicationReport } from '../../services/publicationValues';
 
@@ -100,7 +101,19 @@ export async function confirm(ctx: BotContext, session: AdminSession): Promise<v
     const user = actor(session);
     const review = form.deliveryReview;
 
-    if (review.kind === 'notifications') {
+    if (review.kind === 'broadcast') {
+      await requirePrivateAttendance(ctx);
+      const state = await broadcasts.send(user, review.id, ctx.api);
+
+      await ctx.reply(
+        state === 'sent'
+          ? 'Сообщение участникам отправлено.'
+          : state === 'failed'
+            ? 'Telegram отклонил отправку. Создайте новый предпросмотр после проверки прав бота.'
+            : 'Результат отправки неизвестен. Проверьте чат регистрации; повторная отправка заблокирована.',
+        { message_thread_id: session.topic_id || undefined },
+      );
+    } else if (review.kind === 'notifications') {
       await notifications.configure(user, review.eventId, review.patch, review);
       await ctx.reply('Уведомления сохранены.', {
         message_thread_id: session.topic_id || undefined,

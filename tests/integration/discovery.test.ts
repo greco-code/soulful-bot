@@ -298,3 +298,88 @@ it('reads authoritative attendance totals and paginated names with organisation 
   await expect(service.roster(actor, eventId)).rejects.toThrow('Нет доступа');
   expect((await service.attendanceSummary(actor, eventId)).attendance).toBe(12);
 });
+
+it('sends a reviewed broadcast once, rejects changed recipients and preserves uncertain outcomes across restart', async () => {
+  const { BroadcastService } = await import('../../src/services/broadcastService');
+  const broadcasts = new BroadcastService(pool);
+
+  await pool.query('INSERT INTO attendees(event_id,user_id,name) VALUES($1,100,$2)', [
+    eventId,
+    '🎭 Vesper',
+  ]);
+  await pool.query('INSERT INTO attendees(event_id,name,guest_of_user_id) VALUES($1,$2,100)', [
+    eventId,
+    'Guest',
+  ]);
+  const prepared = await broadcasts.prepare(actor, eventId, 'Meet at 6');
+  const api = { sendMessage: jest.fn().mockResolvedValue({ message_id: 123 }) };
+
+  expect(prepared.count).toBe(1);
+  expect(await broadcasts.send(actor, prepared.id, api)).toBe('sent');
+  expect(await new BroadcastService(pool).send(actor, prepared.id, api)).toBe('sent');
+  expect(api.sendMessage).toHaveBeenCalledTimes(1);
+  expect(api.sendMessage).toHaveBeenCalledWith(
+    -1001,
+    'Meet at 6\n\n🎭 Vesper',
+    expect.objectContaining({
+      message_thread_id: 1,
+      entities: [expect.objectContaining({ offset: 11, length: 9 })],
+    }),
+  );
+  const stale = await broadcasts.prepare(actor, eventId, 'Changed');
+
+  await pool.query('INSERT INTO attendees(event_id,user_id,name) VALUES($1,101,$2)', [
+    eventId,
+    'New player',
+  ]);
+  await expect(broadcasts.send(actor, stale.id, api)).rejects.toThrow('изменились');
+  const unknown = await broadcasts.prepare(actor, eventId, 'Timeout');
+
+  api.sendMessage.mockRejectedValue(new Error('Transport timeout'));
+  expect(await broadcasts.send(actor, unknown.id, api)).toBe('uncertain');
+  expect(await new BroadcastService(pool).send(actor, unknown.id, api)).toBe('uncertain');
+  expect(api.sendMessage).toHaveBeenCalledTimes(2);
+  await expect(broadcasts.send({ ...actor, actorId: 20 }, prepared.id, api)).rejects.toThrow(
+    'Нет доступа',
+  );
+});
+
+it('rejects foreign, expired, revoked and rerouted broadcast reviews without sending', async () => {
+  const { BroadcastService } = await import('../../src/services/broadcastService');
+  const broadcasts = new BroadcastService(pool);
+  const api = { sendMessage: jest.fn() };
+
+  await pool.query('INSERT INTO attendees(event_id,user_id,name) VALUES($1,100,$2)', [
+    eventId,
+    'Vesper',
+  ]);
+  const review = await broadcasts.prepare(actor, eventId, 'Hello');
+
+  await expect(
+    broadcasts.send({ ...actor, organisationId: other }, review.id, api),
+  ).rejects.toThrow('Нет доступа');
+  await organisations.setAdmin(10, actor.organisationId, 11, true);
+  await expect(broadcasts.send({ ...actor, actorId: 11 }, review.id, api)).rejects.toThrow(
+    'недоступен',
+  );
+  await pool.query(
+    "UPDATE attendee_broadcasts SET expires_at=CURRENT_TIMESTAMP-INTERVAL '1 minute' WHERE id=$1",
+    [review.id],
+  );
+  await expect(broadcasts.send(actor, review.id, api)).rejects.toThrow('изменились');
+  const routing = await broadcasts.prepare(actor, eventId, 'Routing');
+
+  await organisations.bind(
+    10,
+    actor.organisationId,
+    -1001,
+    1,
+    'Players changed',
+    ['registrations'],
+    false,
+  );
+  await expect(broadcasts.send(actor, routing.id, api)).rejects.toThrow('изменились');
+  await organisations.setAdmin(1, actor.organisationId, 10, false);
+  await expect(broadcasts.send(actor, routing.id, api)).rejects.toThrow('Нет доступа');
+  expect(api.sendMessage).not.toHaveBeenCalled();
+});
