@@ -223,6 +223,9 @@ those checks remain required before production release. Implement this scope inc
   cancellation/operation names stay private-admin only, with actual Telegram visibility
   checked before sensitive reads. Never send results/rosters/history to the provider.
   Reuse scoped event selection, conversational clarification, reply mappings and navigation.
+  Follow-up requests may use the current unexpired actor-owned event panel in the same
+  organisation/chat/topic; explicit event descriptions/replies take priority. Context
+  contains only an event reference/label, never previous answers or participant data.
   Read-only queries do not require confirmation and cannot carry mutation patches.
   Verify permission revocation, public/unknown visibility, factual results, pagination,
   provider failure fallback and end-to-end routing with mocked AI/Telegram. Live development

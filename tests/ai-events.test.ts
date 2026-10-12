@@ -796,3 +796,90 @@ it('retains a question about an unspecified event without attendance or draft wr
   expect(eventDiscovery.attendanceSummary).not.toHaveBeenCalled();
   expect(eventDrafts.prepare).not.toHaveBeenCalled();
 });
+
+it('retains the event from the current actor panel for a follow-up without sending previous answers', async () => {
+  const { ctx } = privateContext('Кто вышел оттуда?');
+
+  const event = {
+    id: 77,
+    revision: 1,
+    venue: 'Context Hall',
+    starts_at: null,
+    ends_at: null,
+    description: 'SENSITIVE OLD ANSWER',
+    attendance: 0,
+    max_attendees: 25,
+    registration_deleted: false,
+  };
+
+  ctx.adminSession = {
+    ...session,
+    panel_message_id: 88,
+    panel_expires_at: new Date(Date.now() + 60000),
+  };
+  jest
+    .mocked(eventDiscovery.mapping)
+    .mockResolvedValue({ event_id: 77, draft_id: null, search: '' });
+  jest.mocked(eventDiscovery.event).mockResolvedValue(event);
+  jest
+    .mocked(interpretEvent)
+    .mockResolvedValue({ ...intent, action: 'unsupported', venueRef: null, date: null });
+
+  await aiEvents(config)(ctx, jest.fn());
+
+  expect(eventDiscovery.mapping).toHaveBeenCalledWith(
+    expect.objectContaining({ organisationId: 1, actorId: 123 }),
+    88,
+    true,
+  );
+  expect(interpretEvent).toHaveBeenCalledWith(
+    config,
+    'Кто вышел оттуда?',
+    expect.objectContaining({
+      contextEventRef: 'E1',
+      repliedEventRef: null,
+      events: [expect.objectContaining({ ref: 'E1', venue: 'Context Hall' })],
+    }),
+  );
+  expect(JSON.stringify(jest.mocked(interpretEvent).mock.calls)).not.toContain(
+    'SENSITIVE OLD ANSWER',
+  );
+});
+
+it('does not reuse an expired panel as conversational context', async () => {
+  const { ctx } = privateContext('Кто вышел оттуда?');
+
+  ctx.adminSession = {
+    ...session,
+    panel_message_id: 88,
+    panel_expires_at: new Date(Date.now() - 1000),
+  };
+  await aiEvents(config)(ctx, jest.fn());
+
+  expect(eventDiscovery.mapping).not.toHaveBeenCalled();
+  expect(interpretEvent).toHaveBeenCalledWith(
+    config,
+    expect.anything(),
+    expect.objectContaining({ contextEventRef: null }),
+  );
+});
+
+it('uses an explicit event reply instead of the current panel context', async () => {
+  const { ctx } = privateContext('Кто вышел из этой игры?');
+
+  ctx.message!.reply_to_message = { ...message, from: botInfo, message_id: 55 };
+  ctx.adminSession = {
+    ...session,
+    panel_message_id: 88,
+    panel_expires_at: new Date(Date.now() + 60000),
+  };
+  jest.mocked(eventDiscovery.lookup).mockResolvedValue(null);
+  await aiEvents(config)(ctx, jest.fn());
+
+  expect(eventDiscovery.mapping).not.toHaveBeenCalled();
+  expect(interpretEvent).toHaveBeenCalledWith(
+    config,
+    expect.anything(),
+    expect.objectContaining({ contextEventRef: null }),
+  );
+});

@@ -37,6 +37,7 @@ export interface AdminSession {
   form: AdminForm | null;
   form_expires_at: Date | null;
   panel_message_id?: number;
+  panel_expires_at?: Date;
 }
 
 export interface EventListPosition {

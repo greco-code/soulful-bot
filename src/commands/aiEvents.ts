@@ -295,6 +295,20 @@ export function aiEvents(config: AppConfig['ai']) {
         events.unshift(await eventDiscovery.event(owner, repliedId));
       }
 
+      const contextId =
+        !reply &&
+        owner &&
+        session.panel_message_id &&
+        session.panel_expires_at &&
+        session.panel_expires_at.getTime() > Date.now()
+          ? ((await eventDiscovery.mapping(owner, session.panel_message_id, true))?.event_id ??
+            null)
+          : null;
+
+      if (contextId && owner && !events.some((row) => row.id === contextId)) {
+        events.unshift(await eventDiscovery.event(owner, contextId));
+      }
+
       const venues = configuration?.venues.slice(0, 40) ?? [];
       const candidates = events.slice(0, 31);
 
@@ -375,6 +389,9 @@ export function aiEvents(config: AppConfig['ai']) {
           startsAt: event.starts_at?.toISOString() ?? null,
           endsAt: event.ends_at?.toISOString() ?? null,
         })),
+        contextEventRef: contextId
+          ? `E${candidates.findIndex((row) => row.id === contextId) + 1}`
+          : null,
         repliedEventRef: repliedId
           ? `E${candidates.findIndex((row) => row.id === repliedId) + 1}`
           : null,

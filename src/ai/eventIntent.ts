@@ -198,6 +198,7 @@ export interface EventChoices {
   venues: { ref: string; name: string; aliases: string[] }[];
   events: { ref: string; venue: string | null; startsAt: string | null; endsAt: string | null }[];
   repliedEventRef: string | null;
+  contextEventRef?: string | null;
 }
 
 export class AiError extends Error {

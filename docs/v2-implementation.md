@@ -49,6 +49,16 @@ Use one focused commit per completed, verified step. Do not automatically push o
 
 - Checkpoint 9.5 complete: reviewed AI self attendance and manual administration, persisted source/actor-bound questions and confirmations; migration 014.
 
+## Checkpoint 10 follow-up — conversational event context — complete
+
+Reuses the current unexpired actor-owned event panel as event context within the same
+organisation/chat/topic. Explicit replies override it. Only scoped event references and
+labels/times go to AI; previous answers, names and counts stay local. No new table or
+conversation transcript. Existing expiry, role checks and organisation switching apply.
+Verified: 370 unit tests; 135 integration tests on each PostgreSQL 17/18; lint and types
+passed. Regression reproduces “Кто вышел оттуда?”, expired panels and explicit reply
+precedence. Synthetic live Gemini selected the contextual event among two choices.
+
 ## Checkpoint 9.5 — AI attendance operations — complete
 
 Added typed self-signup/cancellation and guest add/remove for participants in configured
