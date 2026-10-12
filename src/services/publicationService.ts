@@ -1,3 +1,4 @@
+import { withTransaction } from '../db/transaction';
 import type { DraftActor } from '../types/scope';
 import { DraftInputError, integer, text } from '../utils/input';
 import AbortController from 'abort-controller';
@@ -99,10 +100,7 @@ export class PublicationService {
       source: Destination | undefined,
     ) => Promise<T>,
   ): Promise<T> {
-    const client = await this.pool.connect();
-
-    try {
-      await client.query('BEGIN');
+    return withTransaction(this.pool, async (client) => {
       await client.query('SELECT id FROM organisations WHERE id = $1 FOR SHARE', [
         actor.organisationId,
       ]);
@@ -164,15 +162,8 @@ export class PublicationService {
 
       const result = await work(client, event, source);
 
-      await client.query('COMMIT');
-
       return result;
-    } catch (error) {
-      await client.query('ROLLBACK');
-      throw error;
-    } finally {
-      client.release();
-    }
+    });
   }
 
   async createLegacy(

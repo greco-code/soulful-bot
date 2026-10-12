@@ -1,7 +1,8 @@
+import { withTransaction } from '../db/transaction';
 import { DraftInputError } from '../utils/input';
 import type { DraftActor } from '../types/scope';
 import { randomBytes } from 'node:crypto';
-import type { Pool, PoolClient } from 'pg';
+import type { Pool } from 'pg';
 
 import { requireAdminSource } from './adminAccess';
 
@@ -52,24 +53,6 @@ export interface EventListPosition {
 export class AdminSessionService {
   constructor(private readonly pool: Pool) {}
 
-  private async transaction<T>(work: (client: PoolClient) => Promise<T>): Promise<T> {
-    const client = await this.pool.connect();
-
-    try {
-      await client.query('BEGIN');
-      const result = await work(client);
-
-      await client.query('COMMIT');
-
-      return result;
-    } catch (error) {
-      await client.query('ROLLBACK');
-      throw error;
-    } finally {
-      client.release();
-    }
-  }
-
   async load(actorId: number, chatId: number, token?: string, topicId = 0): Promise<AdminSession> {
     if (
       !Number.isSafeInteger(actorId) ||
@@ -85,7 +68,7 @@ export class AdminSessionService {
       );
     }
 
-    return this.transaction(async (client) => {
+    return withTransaction(this.pool, async (client) => {
       let organisationId: number | null = null;
 
       if (chatId < 0) {
@@ -162,7 +145,7 @@ export class AdminSessionService {
       eventList?: EventListPosition | null;
     },
   ): Promise<AdminSession> {
-    return this.transaction(async (client) => {
+    return withTransaction(this.pool, async (client) => {
       const organisationId =
         patch.organisationId === undefined ? session.organisation_id : patch.organisationId;
 
@@ -274,7 +257,7 @@ export class AdminSessionService {
   async people(
     actor: DraftActor,
   ): Promise<{ user_id: string; display_name: string; username: string | null; admin: boolean }[]> {
-    return this.transaction(async (client) => {
+    return withTransaction(this.pool, async (client) => {
       await client.query('SELECT id FROM organisations WHERE id=$1 FOR SHARE', [
         actor.organisationId,
       ]);

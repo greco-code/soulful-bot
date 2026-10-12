@@ -1,3 +1,4 @@
+import { withTransaction } from '../db/transaction';
 import type { DraftActor } from '../types/scope';
 import { DraftInputError, positiveId } from '../utils/input';
 import type { Pool, PoolClient } from 'pg';
@@ -64,22 +65,13 @@ export class AttendanceReviewService {
     actor: AttendanceActor,
     work: (client: PoolClient) => Promise<T>,
   ): Promise<T> {
-    const client = await this.pool.connect();
-
-    try {
-      await client.query('BEGIN');
+    return withTransaction(this.pool, async (client) => {
       await requireAttendanceSource(client, actor);
+
       const result = await work(client);
 
-      await client.query('COMMIT');
-
       return result;
-    } catch (error) {
-      await client.query('ROLLBACK');
-      throw error;
-    } finally {
-      client.release();
-    }
+    });
   }
 
   async events(

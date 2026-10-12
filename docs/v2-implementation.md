@@ -19,7 +19,7 @@ sequence is separate from the completed product milestones and pending productio
 - [x] R3: Confirmed defect fixes and stronger test gate; required before R4.
 - [x] R4: Remove runtime barrel cycles.
 - [x] R5: Give shared contracts and validation explicit owners.
-- [ ] R6: Consolidate transaction lifecycle boilerplate.
+- [x] R6: Consolidate transaction lifecycle boilerplate.
 - [ ] R7: Separate draft preparation and rendering.
 - [ ] R8: Separate draft confirmation branches within existing transactions.
 - [ ] R9: Separate conversational orchestration and typed internal dispatch.
@@ -84,6 +84,16 @@ TypeScript declaration comparison found no other body/declaration changes across
 UTF-16 text limits and distinct setting/ID bounds, passing before and after extraction.
 416 unit tests and 152 integration tests on each PostgreSQL 17/18 passed; lint:fix,
 lint, types, build, runtime-cycle and diff checks passed.
+
+R6 verified: db/transaction owns connection/begin/commit/rollback/release for eight
+equivalent service wrappers. Bare wrappers were removed; actor/source authorisation,
+organisation/destination/event lock ordering and operation queries remain in the services.
+Specialised early-commit/network delivery transactions stay explicit. New real-PostgreSQL
+tests verify complete commit/result return, atomic rollback on SQL/application failures,
+original error propagation and reuse of the sole connection. 416 unit tests and 155
+integration tests on each PostgreSQL 17/18 passed, including concurrency, revocation,
+history rollback, delivery recovery and complete conversations; lint:fix, lint, types,
+build, runtime-cycle and diff checks passed.
 
 ## Current state
 

@@ -1,3 +1,4 @@
+import { withTransaction } from '../db/transaction';
 import { DraftInputError, object, keys, text, integer } from '../utils/input';
 import type { DraftActor } from '../types/scope';
 import { settingsSummary, venueSummary } from './eventPresentation';
@@ -83,11 +84,7 @@ export class EventDraftService {
     actor: DraftActor,
     work: (client: PoolClient, revision: number, defaults: Partial<Settings>) => Promise<T>,
   ): Promise<T> {
-    const client = await this.pool.connect();
-
-    try {
-      await client.query('BEGIN');
-
+    return withTransaction(this.pool, async (client) => {
       // Same organisation lock used by role/binding changes. Confirmation cannot race revocation.
       const org = await client.query<{
         settings_revision: number;
@@ -104,15 +101,8 @@ export class EventDraftService {
 
       const result = await work(client, org.rows[0].settings_revision, org.rows[0].event_defaults);
 
-      await client.query('COMMIT');
-
       return result;
-    } catch (error) {
-      await client.query('ROLLBACK');
-      throw error;
-    } finally {
-      client.release();
-    }
+    });
   }
 
   async configuration(actor: DraftActor): Promise<{

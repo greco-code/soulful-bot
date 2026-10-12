@@ -1,3 +1,4 @@
+import { withTransaction } from '../db/transaction';
 import { positiveId, DraftInputError } from '../utils/input';
 import { queueAttendanceDeliveries } from './notificationSettings';
 import { wakeDeliveries } from './deliveryWake';
@@ -60,24 +61,6 @@ export interface HistoryEntry {
 
 export class AttendanceService {
   constructor(private readonly pool: Pool) {}
-
-  private async transaction<T>(action: (client: PoolClient) => Promise<T>): Promise<T> {
-    const client = await this.pool.connect();
-
-    try {
-      await client.query('BEGIN');
-      const value = await action(client);
-
-      await client.query('COMMIT');
-
-      return value;
-    } catch (error) {
-      await client.query('ROLLBACK');
-      throw error;
-    } finally {
-      client.release();
-    }
-  }
 
   private async authorise(
     client: PoolClient,
@@ -184,7 +167,7 @@ export class AttendanceService {
       )
       .digest('hex');
 
-    const changed = await this.transaction(async (client) => {
+    const changed = await withTransaction(this.pool, async (client) => {
       const event = await this.lockEvent(client, request, action.kind.startsWith('manual_'));
 
       if (request.review) {
@@ -434,7 +417,7 @@ export class AttendanceService {
       throw new Error('Invalid capacity');
     }
 
-    await this.transaction(async (client) => {
+    await withTransaction(this.pool, async (client) => {
       await this.lockEvent(client, request, true);
 
       const count = await client.query<{ count: number }>(
@@ -465,7 +448,7 @@ export class AttendanceService {
       throw new Error('Invalid history cursor');
     }
 
-    return this.transaction(async (client) => {
+    return withTransaction(this.pool, async (client) => {
       await this.authorise(client, org, actor, true);
 
       const privateDestination = await client.query(

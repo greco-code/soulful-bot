@@ -1,3 +1,4 @@
+import { withTransaction } from '../db/transaction';
 import { DraftInputError, positiveId } from '../utils/input';
 import { createHash } from 'node:crypto';
 
@@ -54,24 +55,6 @@ export class OrganisationService {
     return result.rowCount === 1;
   }
 
-  private async transaction<T>(action: (client: PoolClient) => Promise<T>): Promise<T> {
-    const client = await this.pool.connect();
-
-    try {
-      await client.query('BEGIN');
-      const result = await action(client);
-
-      await client.query('COMMIT');
-
-      return result;
-    } catch (error) {
-      await client.query('ROLLBACK');
-      throw error;
-    } finally {
-      client.release();
-    }
-  }
-
   private async requireManager(client: PoolClient, actor: number, org: number): Promise<number> {
     // All organisation mutations share this lock, including admin removal.
     const exists = await client.query<{ settings_revision: number }>(
@@ -104,7 +87,7 @@ export class OrganisationService {
     name = nameValue(name);
     positiveId(String(initialAdmin));
 
-    return this.transaction(async (client) => {
+    return withTransaction(this.pool, async (client) => {
       const admin = await client.query(
         'SELECT user_id FROM app_admins WHERE user_id = $1 FOR SHARE',
         [actor],
@@ -179,7 +162,7 @@ export class OrganisationService {
     expectedRevision?: number,
   ): Promise<void> {
     positiveId(String(user));
-    await this.transaction(async (client) => {
+    await withTransaction(this.pool, async (client) => {
       const revision = await this.requireManager(client, actor, org);
 
       if (expectedRevision !== undefined && expectedRevision !== revision) {
@@ -222,7 +205,7 @@ export class OrganisationService {
   }
 
   async admins(actor: number, org: number): Promise<string[]> {
-    return this.transaction(async (client) => {
+    return withTransaction(this.pool, async (client) => {
       await this.requireManager(client, actor, org);
 
       return (
@@ -261,7 +244,7 @@ export class OrganisationService {
       throw new Error('Уведомления требуют приватного назначения');
     }
 
-    await this.transaction(async (client) => {
+    await withTransaction(this.pool, async (client) => {
       const revision = await this.requireManager(client, actor, org);
 
       if (expectedRevision !== undefined && expectedRevision !== revision) {
@@ -291,7 +274,7 @@ export class OrganisationService {
   }
 
   async destinations(actor: number, org: number): Promise<Destination[]> {
-    return this.transaction(async (client) => {
+    return withTransaction(this.pool, async (client) => {
       await this.requireManager(client, actor, org);
 
       return (
@@ -309,7 +292,7 @@ export class OrganisationService {
     destinationId: number,
     expectedRevision?: number,
   ): Promise<void> {
-    await this.transaction(async (client) => {
+    await withTransaction(this.pool, async (client) => {
       const revision = await this.requireManager(client, actor, org);
 
       if (expectedRevision !== undefined && expectedRevision !== revision) {

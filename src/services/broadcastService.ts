@@ -1,3 +1,4 @@
+import { withTransaction } from '../db/transaction';
 import type { DraftActor } from '../types/scope';
 import { DraftInputError, text, positiveId } from '../utils/input';
 import { randomUUID } from 'node:crypto';
@@ -59,25 +60,17 @@ export class BroadcastService {
     actor: DraftActor,
     work: (client: PoolClient) => Promise<T>,
   ): Promise<T> {
-    const client = await this.pool.connect();
-
-    try {
-      await client.query('BEGIN');
+    return withTransaction(this.pool, async (client) => {
       await client.query('SELECT id FROM organisations WHERE id=$1 FOR SHARE', [
         actor.organisationId,
       ]);
+
       await requireAdminSource(client, actor, true);
+
       const result = await work(client);
 
-      await client.query('COMMIT');
-
       return result;
-    } catch (error) {
-      await client.query('ROLLBACK');
-      throw error;
-    } finally {
-      client.release();
-    }
+    });
   }
 
   private async current(client: PoolClient, actor: DraftActor, eventId: number) {

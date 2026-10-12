@@ -1,3 +1,4 @@
+import { withTransaction } from '../db/transaction';
 import type { DraftActor } from '../types/scope';
 import { DraftInputError } from '../utils/input';
 import { requireAdminSource } from './adminAccess';
@@ -62,11 +63,7 @@ export class EventDiscoveryService {
     privateOnly = false,
     signupAllowed = false,
   ): Promise<T> {
-    const client = await this.pool.connect();
-
-    try {
-      await client.query('BEGIN');
-
+    return withTransaction(this.pool, async (client) => {
       const org = await client.query('SELECT id FROM organisations WHERE id=$1 FOR SHARE', [
         actor.organisationId,
       ]);
@@ -79,15 +76,8 @@ export class EventDiscoveryService {
 
       const result = await work(client);
 
-      await client.query('COMMIT');
-
       return result;
-    } catch (error) {
-      await client.query('ROLLBACK');
-      throw error;
-    } finally {
-      client.release();
-    }
+    });
   }
 
   async list(actor: DraftActor, past = false, page = 0, search = ''): Promise<EventCard[]> {
