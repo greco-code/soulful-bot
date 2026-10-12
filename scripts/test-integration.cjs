@@ -28,7 +28,7 @@ async function main() {
       await new Promise(resolve => setTimeout(resolve, 300));
     }
     const result = spawnSync(process.execPath, ['node_modules/jest/bin/jest.js',
-      '--config', 'jest.integration.config.cjs', '--runInBand'], {
+      '--config', 'jest.integration.config.cjs', '--runInBand', ...process.argv.slice(2)], {
       stdio: 'inherit', env: { ...process.env, TEST_PG_CONTAINER: container, TEST_PG_PORT: match[1] },
     });
     if (result.error) throw result.error;

@@ -15,7 +15,7 @@ Implement and verify one numbered step, commit it, then continue to the next. Th
 sequence is separate from the completed product milestones and pending production gates.
 
 - [x] R1: Complete real-service bot-conversation tests.
-- [ ] R2: Varied inputs, generated operation sequences and mutation checks.
+- [x] R2: Varied inputs, generated operation sequences and mutation checks.
 - [ ] R3: Confirmed defect fixes and stronger test gate; required before R4.
 - [ ] R4: Remove runtime barrel cycles.
 - [ ] R5: Give shared contracts and validation explicit owners.
@@ -44,6 +44,19 @@ and foreign/stale/revoked confirmation rejection. Corrected synthetic mention en
 and preserved topic metadata when editing synthetic messages; no application changes.
 393 unit tests and 144 integration tests on each PostgreSQL 17/18 passed; lint:fix,
 lint, type checks, build and diff checks passed. No live provider/Telegram/database calls.
+
+R2 verified: six deterministic seeds exercise 360 attendance operations against an
+independent roster/history model, including old-update replays through fresh service
+instances and rejected organisation/topic scopes. Every operation checks roster contents,
+capacity, account uniqueness, guest ownership, history and operation count. Added malformed
+and forged callbacks through real bot routing; Unicode/length/control limits, monetary and
+capacity limits, all 366 leap-year dates, five years of DST boundaries and all mixed AI
+patch pairs (including clarification). The disposable runner now forwards Jest arguments
+for focused checks. In an isolated temporary copy, disabling capacity failed 5/6 sequence
+tests, disabling replay failed 6/6, and allowing mixed patches failed 8/19 boundary tests;
+all mutations were restored. 412 unit and 151 integration tests on each PostgreSQL 17/18
+passed; lint:fix, lint, types, build and diff checks passed. One concurrent unit runner
+exited with SIGSEGV; a complete isolated rerun passed. No application behaviour changed.
 
 ## Current state
 

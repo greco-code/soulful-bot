@@ -429,3 +429,36 @@ it('rejects stale previews and revoked administrators without publishing', async
       .rows,
   ).toHaveLength(0);
 });
+
+it('rejects varied malformed callbacks and forged signup sources without changing attendance', async () => {
+  const review = await preview();
+
+  await text('yes', admin, 10, 0, review);
+  const event = (await pool.query('SELECT * FROM events')).rows[0];
+  const post = storedMessage(-1001, Number(event.message_id));
+
+  for (const data of [
+    '',
+    'add',
+    'add:0',
+    'add:-1',
+    'add:1.5',
+    'add:1e2',
+    'add:9007199254740992',
+    `add:${event.id}:extra`,
+    `unknown:${event.id}`,
+    'add:NaN',
+  ]) {
+    await press(data, post, participant);
+  }
+
+  await press(`add:${event.id}`, { ...post, chat: chat(-2001) }, participant);
+  await press(`add:${event.id}`, { ...post, message_thread_id: 6 }, participant);
+  await press(`add:${event.id}`, { ...post, message_id: post.message_id + 1 }, participant);
+  expect((await pool.query('SELECT * FROM attendees')).rows).toEqual([]);
+  expect((await pool.query('SELECT * FROM attendance_operations')).rows).toEqual([]);
+  expect((await pool.query('SELECT * FROM attendance_history')).rows).toEqual([]);
+  expect(publicationsSent()).toHaveLength(2);
+  await press(`add:${event.id}`, post, participant);
+  expect((await pool.query('SELECT user_id FROM attendees')).rows).toEqual([{ user_id: '100' }]);
+});
