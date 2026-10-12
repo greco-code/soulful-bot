@@ -20,7 +20,7 @@ sequence is separate from the completed product milestones and pending productio
 - [x] R4: Remove runtime barrel cycles.
 - [x] R5: Give shared contracts and validation explicit owners.
 - [x] R6: Consolidate transaction lifecycle boilerplate.
-- [ ] R7: Separate draft preparation and rendering.
+- [x] R7: Separate draft preparation and rendering.
 - [ ] R8: Separate draft confirmation branches within existing transactions.
 - [ ] R9: Separate conversational orchestration and typed internal dispatch.
 - [ ] R10: Separate navigation from feature menu operations.
@@ -94,6 +94,17 @@ original error propagation and reuse of the sole connection. 416 unit tests and 
 integration tests on each PostgreSQL 17/18 passed, including concurrency, revocation,
 history rollback, delivery recovery and complete conversations; lint:fix, lint, types,
 build, runtime-cycle and diff checks passed.
+
+R7 verified: captured exact defaults/venue/event/edit preview copy from the pre-refactor
+service, then extracted draft contracts, configuration/event preparation and pure preview
+rendering. Event preparation has explicit venue, snapshot/schedule and destination-policy
+phases; it uses the caller's transaction client and never connects/commits independently.
+The authorised service chooses preparation and persists its result. All 21 SQL literals
+are unchanged across the extraction; expected revision checks and query ordering remain.
+416 unit tests and 156 integration tests on each PostgreSQL 17/18 passed, including the
+unchanged preview snapshot, old snapshot versions, one-off venues, schedule/capacity
+validation, stale/foreign confirmations and full conversations. Lint:fix, lint, types,
+build, unused declarations, runtime-cycle and diff checks passed.
 
 ## Current state
 

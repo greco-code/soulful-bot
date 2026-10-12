@@ -13,7 +13,7 @@ import { handleAiSetup, type SetupPerson } from './aiSetup';
 import { handleAiAttendance } from './aiAttendance';
 import { attendanceReviews } from '../services/attendanceReviews';
 import type { AdminSession, AdminForm } from '../services/adminSessionService';
-import type { Preview } from '../services/eventDraftService';
+import type { Preview } from '../services/eventDraftTypes';
 import { venueSummary } from '../services/eventPresentation';
 import { adminSessions } from '../services/adminSessions';
 import { organisations } from '../services/organisations';

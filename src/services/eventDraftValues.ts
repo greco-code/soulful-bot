@@ -387,3 +387,6 @@ export function renderAnnouncement(snapshot: EventSnapshot): string {
     (_, field: 'venue' | 'date' | 'startTime') => values[field],
   );
 }
+
+export const unavailable = () =>
+  new DraftInputError('Черновик недоступен, устарел или уже подтверждён. Создайте новый preview.');

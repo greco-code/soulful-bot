@@ -1,6 +1,6 @@
 import { DraftActor } from '../../src/types/scope';
 import { renderEvent, renderAnnouncement } from '../../src/services/eventDraftValues';
-import type { EventPayload } from '../../src/services/eventDraftService';
+import type { EventPayload } from '../../src/services/eventDraftTypes';
 import { Pool } from 'pg';
 import { applyMigrations } from '../../src/db/migrations';
 import { OrganisationService } from '../../src/services/organisationService';
@@ -78,6 +78,128 @@ beforeEach(async () => {
 });
 afterAll(() => pool.end());
 afterEach(() => jest.restoreAllMocks());
+
+it('preserves exact defaults, venue, event and edit preview copy during structural changes', async () => {
+  await seed();
+  const configuration = await service.prepare(actor, 'defaults', { price: 25 });
+  const location = await service.prepare(actor, 'venue', venue);
+  const creation = await service.prepare(actor, 'event', eventInput);
+  const confirmed = await service.confirm(actor, creation.id);
+
+  if (!confirmed.eventId) {
+    throw new Error('Missing confirmed event');
+  }
+
+  const editable = await service.editable(actor, confirmed.eventId);
+
+  const editing = await service.prepare(actor, 'edit', {
+    ...editable,
+    settings: { ...defaults, price: 25 },
+  });
+
+  expect({
+    defaults: configuration.text,
+    venue: location.text,
+    event: creation.text,
+    edit: editing.text,
+  }).toMatchInlineSnapshot(`
+    {
+      "defaults": "Новые настройки организации (полностью):
+    🕐 Начало (HH:mm): 17:00
+    🕐 Конец (HH:mm): 22:00
+    💰 Стоимость: 25
+    Валюта: CAD
+    💳 Оплата: Synthetic payment
+    👥 Минимум: 2
+    👥 Максимум: 20
+    Шаблон события: {{venue}}: {{date}}
+    Текст анонса: не задано / наследуется
+    Ссылка в анонсе: не задано / наследуется",
+      "edit": "Превью изменений
+
+    📝 Пост регистрации
+    ────────────
+    Test Hall: 2099-10-04
+
+    🕐 Воскресенье, 4 октября 2099, 5.00 pm - 10.00 pm
+
+    📍Адрес: 1 Test Road
+
+    💰Стоимость $25 CAD
+
+    🚗 Visitor spaces
+
+    ☎️ @synthetic
+
+    Synthetic payment
+    ────────────
+
+    ⚙️ Настройки
+    Участников: от 2 до 20
+
+    Закрепления
+    ➖ Пост регистрации
+    ➖ Анонс
+
+    Уведомления
+    ✅ Анонсы
+    🔕 Минимум набран
+    🔕 Ниже минимума",
+      "event": "Превью события
+
+    📝 Пост регистрации
+    ────────────
+    Test Hall: 2099-10-04
+
+    🕐 Воскресенье, 4 октября 2099, 5.00 pm - 10.00 pm
+
+    📍Адрес: 1 Test Road
+
+    💰Стоимость $20 CAD
+
+    🚗 Visitor spaces
+
+    ☎️ @synthetic
+
+    Synthetic payment
+    ────────────
+
+    📣 Анонс
+    ────────────
+    📣 Регистрация открыта!
+
+    🗓 Воскресенье, 4 октября 2099
+    🕐 5.00 pm (Toronto)
+    📍 Test Hall
+    ────────────
+
+    ⚙️ Настройки
+    Участников: от 2 до 20
+
+    Закрепления
+    ➖ Пост регистрации
+    ➖ Анонс
+
+    Уведомления
+    ✅ Анонсы
+    🔕 Минимум набран
+    🔕 Ниже минимума",
+      "venue": "Сохранить/заменить площадку:
+    📍 Test Hall
+    Адрес: 1 Test Road
+
+    Альтернативные названия: hall
+
+    🚗 Паркинг: Visitor spaces
+
+    ☎️ Контакт: @synthetic
+
+    Обычное время:
+    🕐 Начало: наследуется от организации
+    🕐 Конец: наследуется от организации",
+    }
+  `);
+});
 
 it('ignores old venue financial overrides, snapshots event overrides and keeps another organisation isolated', async () => {
   await seed();
