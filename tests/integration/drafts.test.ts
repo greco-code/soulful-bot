@@ -110,7 +110,7 @@ it('ignores old venue financial overrides, snapshots event overrides and keeps a
   expect(row.description).toContain('💰Стоимость $30 CAD');
   expect(row.description).toContain('Payment $30 CAD');
   expect(row.description).not.toMatch(/Минимум|Максимум|Old venue/);
-  expect(preview.text).toContain('Минимум участников: 12. Максимум: 25.');
+  expect(preview.text).toContain('Участников: от 12 до 25');
   const other = await organisations.create(1, 'Other', 20);
 
   const otherActor = {
@@ -285,8 +285,10 @@ it('creates one event snapshot with shared defaults and event overrides and no a
   await seed();
   const draft = await service.prepare(actor, 'event', { ...eventInput, settings: { max: 30 } });
 
-  expect(draft.text).toContain('Players');
-  expect(draft.text).toContain('News');
+  expect(draft.text).not.toContain('Регистрация: Players');
+  expect(draft.text).toContain('📣 Анонс');
+  expect(draft.text).toContain('────────────');
+  expect(draft.text).not.toContain('Проверьте все данные');
   expect(draft.text).toContain('2099-10-04');
   expect(await eventCount()).toBe(0);
   const result = await service.confirm(actor, draft.id);

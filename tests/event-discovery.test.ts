@@ -182,7 +182,7 @@ it('summarises sent deliveries while destination details remain available', () =
     ],
   };
 
-  expect(publicationReport(status)).toContain('1/1 отправлено');
+  expect(publicationReport(status)).toContain('✅ Опубликовано');
   expect(publicationReport(status)).not.toContain('Test group');
   expect(publicationReport(status, true)).toContain('Test group — Players');
   expect(publicationReport(status, true)).not.toContain('тема 3');

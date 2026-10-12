@@ -57,6 +57,7 @@ export function classifySendError(error: unknown): {
 export function publicationReport(
   status: import('./publicationService').PublicationStatus,
   details = false,
+  includeLink = true,
 ): string {
   const labels = {
     cancelled: 'отменено настройками',
@@ -67,15 +68,37 @@ export function publicationReport(
     uncertain: 'результат неизвестен; проверьте чат, повтор заблокирован',
   };
 
+  const posts = status.destinations.filter((row) =>
+    ['registration', 'announcement'].includes(row.kind),
+  );
+
+  const published =
+    !status.deleted && posts.length > 0 && posts.every((row) => row.state === 'sent');
+
+  const registration = status.destinations.find(
+    (row) => row.kind === 'registration' && row.state === 'sent',
+  );
+
+  const link =
+    includeLink && !status.deleted && registration?.message_id
+      ? registrationLink(
+          registration.chat_id,
+          registration.topic_id,
+          Number(registration.message_id),
+        )
+      : null;
+
   return [
-    `Публикации события ${status.eventId}`,
+    published ? '✅ Опубликовано' : '⚠️ Публикация не завершена',
     status.deleted ? 'Пост регистрации удалён. Повторная публикация отключена.' : '',
     !status.deleted && status.roster === 'failed'
       ? `Список участников не обновлён. После устранения ошибки: /publish_event ${status.eventId}`
       : !status.deleted && status.roster === 'pending'
         ? 'Список участников ожидает обновления.'
         : '',
-    `Сообщения: ${status.destinations.filter((d) => d.state === 'sent').length}/${status.destinations.length} отправлено.`,
+    published && !details
+      ? ''
+      : `Сообщения: ${status.destinations.filter((d) => d.state === 'sent').length}/${status.destinations.length} отправлено.`,
     ...status.destinations
       .filter(
         (d) => d.pin_state && (details || d.pin_state === 'failed' || d.pin_state === 'pending'),
@@ -88,9 +111,8 @@ export function publicationReport(
       (destination) =>
         `${destination.kind === 'registration' ? 'Регистрация' : destination.kind === 'announcement' ? 'Анонс' : 'Уведомление'} — ${destination.destination_name}: ${labels[destination.state]}${destination.retry_at && destination.retry_at.getTime() > Date.now() ? `; повтор после ${destination.retry_at.toLocaleString('ru-RU', { timeZone: 'America/Toronto' })} (Toronto)` : ''}${destination.error_code ? ` [${destination.error_code}]` : ''}`,
     ),
-    status.destinations.length
-      ? `Проверить публикации: /publication_status ${status.eventId}`
-      : 'Это событие создано до подключения публикации. Создайте новый preview.',
+    !status.destinations.length ? 'Публикации не настроены.' : '',
+    link ? `🔗 Пост регистрации\n${link}` : '',
   ]
     .filter(Boolean)
     .join('\n\n');

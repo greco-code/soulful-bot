@@ -37,7 +37,7 @@ Use one focused commit per completed, verified step. Do not automatically push o
 - Checkpoint 9.2 complete: AI venue creation/edits, shared fees/payment/limits/hours/templates and local settings queries use reviewed source-bound drafts. PostgreSQL 17/18 regressions and synthetic provider checks passed.
 - Checkpoint 9.3 complete: reviewed AI notification/pin controls, safe publication retries/status and scoped event browsing/search. PostgreSQL 17/18 regressions and synthetic provider checks passed.
 - Checkpoint 9.4 complete locally: reviewed organisation-admin/binding controls, private organisation selection/creation and trusted new-chat handoff. Live setup generation is unverified because Gemini returned HTTP 503.
-- Step 10 complete locally: authoritative AI attendance totals/roster/history queries. Interactive Telegram acceptance remains required before production; checkpoints 10.1–10.3 are complete locally; next is step 11, fresh production setup.
+- Step 10 complete locally: authoritative AI attendance totals/roster/history queries. Interactive Telegram acceptance remains required before production; checkpoints 10.1–10.4 are complete locally; next is step 11, fresh production setup.
 - Model quota follow-up complete: default/development model switched to pinned 3.5 Flash Lite after the 3.8 Flash daily allowance was exhausted; details below.
 - Checkpoint 9.4a complete: complete conversational event requests, one-off locations,
   event-only pricing and local relative scheduling; private pending-task context retained.
@@ -754,6 +754,29 @@ Applied only migrations 015–016 to Neon development; database and polling star
 on 2026-10-12 at 16:14 UTC after restart. Interactive Telegram acceptance
 remains manual. Production, old deployment/data and Git remotes remain untouched.
 Next: step 11, fresh production setup; no legacy migration.
+
+### 10.4. Compact admin previews and results — complete locally
+
+Registration/announcement preview copy is separated by labelled divider sections, with
+readable pin/notification settings and no redundant destination labels. Routine expiry,
+payment-review and publication explanations are removed; save reviews say “Хочешь
+сохранить?”. Existing exact public post copy, validation and confirmation rules remain.
+Custom registration copy still exposes concise underlying date/venue/price for review.
+
+Successful event publication/editing replaces the preview with one compact result card,
+current event controls and registration link. Full registration content and the separate
+completion receipt are removed from admin cards. Settings/broadcast/profile confirmations
+also reuse their panel where applicable. Persisted preview chunk IDs allow removal of
+extra chunks after restart; deletion failure is logged and cannot replay the business action.
+Uncertain/failed publication and deleted-post warnings remain visible. Links do not expand
+into bulky previews. Auto-added inline Menu controls and persistent input keyboard are
+removed; Back and /menu remain. Open /menu once to remove a previously installed keyboard.
+
+Verified: 393 unit tests and 139 integration tests on each PostgreSQL 17/18, lint:fix,
+lint, types, build, unused-code and diff checks. Covered preview replacement without
+extra sends, overflow cleanup, persisted chunk IDs, compact publication formatting and
+unchanged publication/attendance/replay behaviour. No migration or new dependency.
+Manual Telegram appearance remains to check; no production changes or push.
 
 ### 11. Fresh production setup — pending; legacy migration skipped
 

@@ -2,6 +2,7 @@ import { pinKinds, parsePins } from '../../services/pinService';
 import { checkTelegramBinding } from '../../services/telegramBinding';
 
 import { InlineKeyboard } from 'grammy';
+import { menuMessage } from '../../utils/menuMessage';
 
 import type { BotContext } from '../../types';
 import { adminSessions } from '../../services/adminSessions';
@@ -36,6 +37,9 @@ export async function confirm(ctx: BotContext, session: AdminSession): Promise<v
   if (!form) {
     throw new DraftInputError('Нет активной формы.');
   }
+
+  ctx.replaceMenu = true;
+  ctx.replacedMenuIds = form.messageIds;
 
   if (form.setupReview) {
     if (!form.reviewed) {
@@ -86,9 +90,11 @@ export async function confirm(ctx: BotContext, session: AdminSession): Promise<v
       );
     }
 
-    await ctx.reply('Настройка организации сохранена.', {
-      message_thread_id: session.topic_id || undefined,
-    });
+    await menuMessage(
+      ctx,
+      '✅ Сохранено',
+      new InlineKeyboard().text('← Назад', button(session, 'home')),
+    );
 
     return;
   }
@@ -105,28 +111,23 @@ export async function confirm(ctx: BotContext, session: AdminSession): Promise<v
       await requirePrivateAttendance(ctx);
       const state = await broadcasts.send(user, review.id, ctx.api);
 
-      await ctx.reply(
+      ctx.resultNotice =
         state === 'sent'
-          ? 'Сообщение участникам отправлено.'
+          ? '✅ Отправлено'
           : state === 'failed'
-            ? 'Telegram отклонил отправку. Создайте новый предпросмотр после проверки прав бота.'
-            : 'Результат отправки неизвестен. Проверьте чат регистрации; повторная отправка заблокирована.',
-        { message_thread_id: session.topic_id || undefined },
-      );
+            ? '⚠️ Не отправлено. Проверь права бота и создай новое превью.'
+            : '⚠️ Результат неизвестен. Проверь чат регистрации; повтор заблокирован.';
     } else if (review.kind === 'notifications') {
       await notifications.configure(user, review.eventId, review.patch, review);
-      await ctx.reply('Уведомления сохранены.', {
-        message_thread_id: session.topic_id || undefined,
-      });
+      ctx.resultNotice = '✅ Сохранено';
     } else if (review.kind === 'pins') {
       await pins.configure(user, review.eventId, review.patch, review);
-      await ctx.reply('Настройки закрепления сохранены.', {
-        message_thread_id: session.topic_id || undefined,
-      });
+      ctx.resultNotice = '✅ Сохранено';
     } else {
-      await ctx.reply(
-        publicationReport(await publications.publish(user, review.eventId, ctx.api, review), true),
-        { message_thread_id: session.topic_id || undefined },
+      ctx.resultNotice = publicationReport(
+        await publications.publish(user, review.eventId, ctx.api, review),
+        false,
+        false,
       );
     }
 
@@ -177,27 +178,24 @@ export async function confirm(ctx: BotContext, session: AdminSession): Promise<v
     useSession(ctx, session);
 
     if (result.eventId !== null) {
-      if (form.kind === 'event') {
-        await ctx.reply(
-          publicationReport(await publications.publish(user, result.eventId, ctx.api)),
-          { message_thread_id: session.topic_id || undefined },
-        );
-      } else {
-        await ctx.reply('Изменения сохранены. Обновление поста поставлено в очередь.', {
-          message_thread_id: session.topic_id || undefined,
-        });
-      }
+      const notice =
+        form.kind === 'event'
+          ? publicationReport(
+              await publications.publish(user, result.eventId, ctx.api),
+              false,
+              false,
+            )
+          : '✅ Сохранено';
 
-      ctx.freshMenu = true;
-
-      await showEvent(ctx, result.eventId);
+      await showEvent(ctx, result.eventId, notice);
 
       return;
     } else {
-      await ctx.reply('Настройки сохранены.', { message_thread_id: session.topic_id || undefined });
+      ctx.resultNotice = '✅ Сохранено';
     }
   }
 
+  ctx.resultNotice ??= '✅ Сохранено';
   useSession(ctx, session);
   ctx.freshMenu = true;
   await formParent(ctx, session, form);

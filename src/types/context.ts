@@ -6,6 +6,9 @@ import type { Destination } from '../services/organisationService';
 // Extended context with validated data from middleware
 export interface BotContext extends Context {
   freshMenu?: boolean;
+  replaceMenu?: boolean;
+  replacedMenuIds?: number[];
+  resultNotice?: string;
   eventList?: EventListPosition | null;
   destination?: Destination;
   adminActor?: DraftActor;

@@ -247,6 +247,14 @@ those checks remain required before production release. Implement this scope inc
   Preserve non-admin private-chat restrictions; explicit nickname, review/confirmation,
   bounded expiry/replay protection, no changes to another person or existing roster snapshots.
 
+- **10.4:** Compact, friendly administration screens. Separate exact registration/announcement
+  preview copy with labelled dividers, simplify notification/pin settings and omit redundant
+  destination labels and routine confirmation warnings. Use “Хочешь сохранить?” for save
+  reviews. Replace the preview (including extra chunks) with one compact result card,
+  current event controls and a post link; no duplicate full registration body/status message.
+  Keep actionable failed/uncertain delivery warnings. Remove bottom Menu controls while
+  retaining Back navigation and /menu fallback. Preserve published event copy and permissions.
+
 Every checkpoint preserves the permissions, minimised context and button-optional scope below.
 
 - Use the official Gemini SDK with a configurable free-tier model and no automatic paid fallback. Commands/buttons continue working during AI failures.

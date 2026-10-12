@@ -1,4 +1,3 @@
-import { Keyboard } from 'grammy';
 import type { Bot, Context } from 'grammy';
 import type { BotContext } from '../types';
 import { adminSessions } from '../services/adminSessions';
@@ -119,18 +118,6 @@ export async function personalMenu(ctx: BotContext): Promise<void> {
 
     session = await adminSessions.change(session, {});
     useSession(ctx, session);
-
-    if (
-      ctx.chat?.type === 'private' &&
-      ctx.message?.text !== 'Меню' &&
-      ((await organisations.list(user.actorId)).length ||
-        (await organisations.isAppAdmin(user.actorId)))
-    ) {
-      await ctx.reply('Меню всегда доступно кнопкой рядом с полем ввода.', {
-        reply_markup: new Keyboard().text('Меню').resized().persistent(),
-      });
-      ctx.freshMenu = true;
-    }
 
     await home(ctx, session);
   } catch (error) {

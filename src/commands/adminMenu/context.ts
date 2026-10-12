@@ -76,14 +76,6 @@ export async function panel(
   draftId?: string,
   isHome = false,
 ): Promise<void> {
-  if (
-    !isHome &&
-    ctx.adminSession &&
-    !keyboard.inline_keyboard.flat().some((item) => item.text === 'Меню')
-  ) {
-    keyboard.row().text('Меню', `ui:${ctx.adminSession?.token}:home`);
-  }
-
   const org = ctx.adminActor
     ? (await organisations.list(ctx.adminActor.actorId)).find(
         (row) => row.id === ctx.adminActor?.organisationId,
@@ -95,7 +87,12 @@ export async function panel(
     ctx.chat?.type !== 'private' && ctx.from
       ? `${ctx.from.first_name} · Панель администратора\n\n${body}`
       : body;
-  const ids = await menuMessage(ctx, labelled, keyboard);
+
+  const ids = await menuMessage(
+    ctx,
+    `${ctx.resultNotice ? `${ctx.resultNotice}\n\n` : ''}${labelled}`,
+    keyboard,
+  );
 
   if (ctx.adminActor) {
     for (const id of ids) {

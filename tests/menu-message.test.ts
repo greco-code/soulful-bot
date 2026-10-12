@@ -129,6 +129,7 @@ it('treats unchanged text/keyboard as success and removes old controls when no k
   await expect(menuMessage(ctx, 'Same')).resolves.toEqual([10]);
   expect(telegram).not.toHaveBeenCalled();
   expect(ctx.api.editMessageText).toHaveBeenCalledWith(-100123, 10, 'Same', {
+    link_preview_options: { is_disabled: true },
     reply_markup: expect.objectContaining({ inline_keyboard: [] }),
   });
 });
@@ -181,6 +182,54 @@ it('splits long output into plain overflow and a single edited navigation panel'
     expect.anything(),
     'sendMessage',
     expect.not.objectContaining({ reply_markup: expect.anything() }),
+    undefined,
+  );
+});
+
+it('replaces a typed confirmation preview and removes earlier preview chunks without sending duplicates', async () => {
+  const { ctx, telegram } = context({
+    update_id: 1,
+    message: {
+      message_id: 50,
+      date: 0,
+      from: user,
+      chat: { id: 123, type: 'private', first_name: 'Test' },
+      text: 'да',
+    },
+  });
+
+  ctx.adminSession = {
+    actor_id: '123',
+    chat_id: '123',
+    organisation_id: 1,
+    token: 'token',
+    revision: 1,
+    form: null,
+    form_expires_at: null,
+    panel_message_id: 42,
+  };
+  ctx.replaceMenu = true;
+  ctx.replacedMenuIds = [41, 42];
+
+  expect(
+    await menuMessage(ctx, '✅ Опубликовано', new InlineKeyboard().text('Состав', 'ev:roster:7:0')),
+  ).toEqual([42]);
+  expect(telegram).toHaveBeenCalledWith(
+    expect.anything(),
+    'editMessageText',
+    expect.objectContaining({ chat_id: 123, message_id: 42, text: '✅ Опубликовано' }),
+    undefined,
+  );
+  expect(telegram).toHaveBeenCalledWith(
+    expect.anything(),
+    'deleteMessage',
+    { chat_id: 123, message_id: 41 },
+    undefined,
+  );
+  expect(telegram).not.toHaveBeenCalledWith(
+    expect.anything(),
+    'sendMessage',
+    expect.anything(),
     undefined,
   );
 });

@@ -422,3 +422,19 @@ it('persists private nickname reviews and atomically rejects foreign, stale and 
   expect(await profiles.resolveAiReview(100, expired.id, 95, true)).toBe(false);
   expect((await profiles.get(100)).nickname).toBe('New nickname');
 });
+
+it('persists all preview message IDs across restart for completion cleanup', async () => {
+  const { AdminSessionService } = await import('../../src/services/adminSessionService');
+  const menus = new AdminSessionService(pool);
+  const initial = await menus.load(10, 10);
+
+  const selected = await menus.change(initial, { organisationId: actor.organisationId });
+
+  const current = await menus.change(selected, {
+    newForm: true,
+    form: { kind: 'event', field: null, values: {} },
+  });
+
+  await menus.rememberPanel(current, 92, [91, 92]);
+  expect((await new AdminSessionService(pool).load(10, 10)).form?.messageIds).toEqual([91, 92]);
+});

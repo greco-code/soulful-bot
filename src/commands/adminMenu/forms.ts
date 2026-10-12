@@ -45,9 +45,9 @@ export async function showForm(ctx: BotContext, session: AdminSession, notice = 
   if (form.deliveryReview || form.setupReview) {
     await panel(
       ctx,
-      `${notice ? `${notice}\n\n` : ''}${form.deliveryReview?.text ?? form.setupReview?.text}\n\nОтветьте на этот предпросмотр «да», чтобы подтвердить, или «нет», чтобы отменить.`,
+      `${notice ? `${notice}\n\n` : ''}${form.deliveryReview?.text ?? form.setupReview?.text}\n\nХочешь сохранить?`,
       new InlineKeyboard()
-        .text('Подтвердить', button(session, 'confirm'))
+        .text('Сохранить', button(session, 'confirm'))
         .text('Отмена', button(session, 'cancel')),
     );
 
@@ -170,7 +170,7 @@ export async function showForm(ctx: BotContext, session: AdminSession, notice = 
 
   await panel(
     ctx,
-    `${notice ? `${notice}\n\n` : ''}${form.advanced ? 'Дополнительные настройки' : form.kind === 'edit' ? 'Изменить событие' : form.kind === 'event' ? 'Новое событие' : form.kind === 'venue' ? 'Площадка' : form.kind === 'defaults' ? 'Настройки организации' : 'Администрирование'}\n\n${lines.join('\n\n')}\n\n${form.kind === 'event' || form.kind === 'edit' ? 'Время в Торонто. Окончание по умолчанию в тот же день.\n' : ''}Форма сохраняется на один час.`,
+    `${notice ? `${notice}\n\n` : ''}${form.advanced ? 'Дополнительные настройки' : form.kind === 'edit' ? 'Изменить событие' : form.kind === 'event' ? 'Новое событие' : form.kind === 'venue' ? 'Площадка' : form.kind === 'defaults' ? 'Настройки организации' : 'Администрирование'}\n\n${lines.join('\n\n')}\n\n${form.kind === 'event' || form.kind === 'edit' ? 'Время по Торонто.' : ''}`,
     keyboard,
   );
 }
@@ -445,7 +445,7 @@ export async function preview(ctx: BotContext, session: AdminSession): Promise<v
       ctx,
       label,
       new InlineKeyboard()
-        .text('Подтвердить', button(session, 'confirm'))
+        .text('Сохранить', button(session, 'confirm'))
         .text('← Назад', button(session, 'back')),
     );
 

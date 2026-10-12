@@ -140,7 +140,7 @@ it('opens an organisation-bound group menu with inline controls and no private n
   expect(ctx.adminActor).toMatchObject({ chatId: -100123, topicId: 5, privateChat: false });
   const output = JSON.stringify(telegram.mock.calls);
 
-  expect(output).toContain('Создать событие');
+  expect(output).toContain('Создать игру');
   expect(output).toContain('message_thread_id');
   expect(output).not.toContain('is_persistent');
   expect(output).not.toContain('Сменить организацию');
@@ -307,7 +307,7 @@ it('shows organisation-labelled buttons and uses current access before showing a
 
   await personalMenu(ctx);
   expect(JSON.stringify(telegram.mock.calls)).toContain('Club A');
-  expect(JSON.stringify(telegram.mock.calls)).toContain('Создать событие');
+  expect(JSON.stringify(telegram.mock.calls)).toContain('Создать игру');
   expect(JSON.stringify(telegram.mock.calls)).not.toContain('Подключить чат/тему');
   expect(ctx.adminActor).toEqual({
     organisationId: 1,
@@ -349,14 +349,14 @@ it('does not intercept a group message named Menu as private administration', as
   expect(telegram).not.toHaveBeenCalled();
 });
 
-it('offers a persistent private Menu keyboard and preserves the form when returning Home', async () => {
+it('removes the persistent private Menu keyboard and preserves the form when returning Home', async () => {
   const form = { kind: 'event' as const, field: 'date', values: { venue: 'Hall' } };
 
   jest.mocked(adminSessions.load).mockResolvedValue({ ...session, form });
   const { ctx, telegram } = privateContext('/menu');
 
   await personalMenu(ctx);
-  expect(JSON.stringify(telegram.mock.calls)).toContain('"keyboard":[[{"text":"Меню"}]]');
+  expect(JSON.stringify(telegram.mock.calls)).toContain('"remove_keyboard":true');
   expect(JSON.stringify(telegram.mock.calls)).toContain('Продолжить форму');
   expect(adminSessions.change).not.toHaveBeenCalledWith(
     expect.anything(),
@@ -407,7 +407,7 @@ it('clears revoked navigation state rather than showing an old form and offers o
     form: null,
   });
   expect(JSON.stringify(telegram.mock.calls)).toContain('Нет доступных организаций');
-  expect(JSON.stringify(telegram.mock.calls)).not.toContain('Создать событие');
+  expect(JSON.stringify(telegram.mock.calls)).not.toContain('Создать игру');
   expect(JSON.stringify(telegram.mock.calls)).not.toContain('is_persistent');
 });
 
@@ -787,7 +787,7 @@ it('offers separate opt-in pins and keeps draft toggles local until reviewed con
     }),
   );
   expect(configure.mock.calls.every((call) => call.length === 2)).toBe(true);
-  expect(JSON.stringify(telegram.mock.calls)).toContain('Регистрация: вкл');
+  expect(JSON.stringify(telegram.mock.calls)).toContain('📌 Пост регистрации');
   expect(eventDrafts.confirm).not.toHaveBeenCalled();
 });
 
@@ -876,7 +876,7 @@ it('rejects buttons on an old panel even if they use the current session token',
   expect(JSON.stringify(telegram.mock.calls)).toContain('Меню устарело');
 });
 
-it('places event controls after the durable completion receipt rather than editing the preview above it', async () => {
+it('replaces the preview with one compact completion card and event controls', async () => {
   jest.mocked(adminSessions.load).mockResolvedValue({
     ...session,
     form: { kind: 'edit', field: null, values: { eventId: 7 }, draftId: 'reviewed' },
@@ -896,28 +896,18 @@ it('places event controls after the durable completion receipt rather than editi
   const { ctx, telegram } = privateCallback(`ui:${session.token}:confirm`);
 
   await personalCallback(ctx);
-  expect(telegram).toHaveBeenNthCalledWith(
-    2,
+  expect(telegram).toHaveBeenCalledWith(
+    expect.anything(),
+    'editMessageText',
+    expect.objectContaining({ message_id: 10, text: expect.stringContaining('✅ Сохранено') }),
+    undefined,
+  );
+  expect(telegram).not.toHaveBeenCalledWith(
     expect.anything(),
     'sendMessage',
-    expect.objectContaining({ text: expect.stringContaining('Изменения сохранены') }),
-    undefined,
-  );
-  expect(telegram).toHaveBeenNthCalledWith(
-    3,
-    expect.anything(),
-    'sendMessage',
-    expect.objectContaining({ reply_markup: expect.anything() }),
-    undefined,
-  );
-  expect(telegram).toHaveBeenNthCalledWith(
-    4,
-    expect.anything(),
-    'editMessageReplyMarkup',
     expect.anything(),
     undefined,
   );
-  expect(eventDiscovery.retireCard).toHaveBeenCalledWith(expect.anything(), 10);
   expect(ctx.adminSession?.form).toBeNull();
 });
 

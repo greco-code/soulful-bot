@@ -966,7 +966,7 @@ it('allows reviewed per-event announcement and alert overrides before immediate 
     notifications: { announcement: { enabled: true, destinationIds: [news.id] } },
   });
 
-  expect(preview.text).toContain('News');
+  expect(preview.text).toContain('✅ Анонсы');
   expect(preview.text).not.toContain('Other news');
   await service.recover(api);
   expect(sendMessage).toHaveBeenCalledTimes(2);
@@ -1093,7 +1093,7 @@ it('leaves pinning off by default and applies reviewed per-event overrides indep
   await pins.configure(actor, null, { registration: true, announcement: true });
   const second = await prepare({ pins: { registration: false } });
 
-  expect(second.preview.text).toContain('Закрепление регистрации: выкл; анонсов: вкл');
+  expect(second.preview.text).toContain('➖ Пост регистрации\n📌 Анонс');
   await service.publish(actor, second.eventId, { ...api, ...pinApi });
   expect(pinApi.pinChatMessage).toHaveBeenCalledTimes(2);
   expect(

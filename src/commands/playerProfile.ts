@@ -31,11 +31,17 @@ export async function profileMenu(ctx: BotContext): Promise<void> {
     keyboard.row().text('Панель администратора', 'profile:menu');
   }
 
-  const text = `Мой профиль\n\n🎭 Игровой ник: ${profile.nickname ?? 'Не задан'}\n\nНик используется при новых записях на события во всех клубах. Если ник не задан, используется имя Telegram. Текущие записи и история не меняются.`;
+  const text = `${ctx.resultNotice ? `${ctx.resultNotice}\n\n` : ''}Мой профиль\n\n🎭 Игровой ник: ${profile.nickname ?? 'Не задан'}\n\nДля новых записей во всех клубах. Без ника — имя Telegram.`;
 
-  if (ctx.callbackQuery?.message) {
+  if (ctx.callbackQuery?.message || (ctx.replaceMenu && ctx.message?.reply_to_message)) {
     try {
-      await ctx.editMessageText(text, { reply_markup: keyboard });
+      if (ctx.callbackQuery?.message) {
+        await ctx.editMessageText(text, { reply_markup: keyboard });
+      } else {
+        await ctx.api.editMessageText(userId, ctx.message!.reply_to_message!.message_id, text, {
+          reply_markup: keyboard,
+        });
+      }
     } catch (error) {
       if (
         !(error instanceof GrammyError) ||

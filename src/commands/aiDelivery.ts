@@ -254,7 +254,7 @@ export async function handleAiDelivery(
 
     const prepared = await broadcasts.prepare(owner, eventId!, intent.broadcast.text);
 
-    text = `${label}\n\n📣 Сообщение участникам\nКуда: ${prepared.destination}\nУпоминаний: ${prepared.count}\n\n${intent.broadcast.text}\n\nГости и участники без аккаунта Telegram не упоминаются. Отправки с неизвестным результатом не повторяются.`;
+    text = `${label}\n\n📣 Сообщение участникам\nКуда: ${prepared.destination}\nУпоминаний: ${prepared.count}\n\n────────────\n${intent.broadcast.text}\n────────────`;
     review = { kind: 'broadcast', id: prepared.id, eventId: eventId!, ...expected, text };
   } else if (intent.action === 'set_notifications' || intent.action === 'show_notifications') {
     const patch =
@@ -293,11 +293,9 @@ export async function handleAiDelivery(
             (!policy.destinationIds || policy.destinationIds.includes(destination.id)),
         );
 
-        return `${notificationLabels[kind]}: ${policy.enabled ? 'вкл' : 'выкл'}\nКуда: ${destinations.map((d) => (d.chat_title ? `${d.chat_title} — ${d.name}` : d.name)).join(', ') || 'подходящих чатов нет'}`;
+        return `${policy.enabled ? '✅' : '🔕'} ${notificationLabels[kind]}${patch?.[kind]?.destinationIds ? `\nКуда: ${destinations.map((d) => d.name).join(', ') || 'чат не выбран'}` : ''}`;
       })
-      .join(
-        '\n\n',
-      )}\n\nОтключение отменяет ожидающие сообщения. Включение не повторяет прошлые уведомления.`;
+      .join('\n\n')}`;
 
     if (patch) {
       review = { kind: 'notifications', eventId, patch, ...expected, text };
@@ -334,7 +332,7 @@ export async function handleAiDelivery(
       ...next,
     };
 
-    text = `${label}\n\nЗакрепление:\nРегистрация: ${effective.registration ? 'вкл' : 'выкл'}\nАнонсы: ${effective.announcement ? 'вкл' : 'выкл'}\n\nБез уведомления участникам. Включение применяется к новым публикациям; выключение не открепляет старые посты.`;
+    text = `${label}\n\nЗакрепление:\nРегистрация: ${effective.registration ? 'вкл' : 'выкл'}\nАнонсы: ${effective.announcement ? 'вкл' : 'выкл'}\n\nДля новых постов. Старые останутся как есть.`;
 
     if (patch) {
       review = { kind: 'pins', eventId, patch, ...expected, text };

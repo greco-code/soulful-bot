@@ -27,6 +27,9 @@ export async function resolveProfileReview(
   ) {
     throw new DraftInputError('Предпросмотр ника устарел или недоступен. Запросите новый.');
   }
+
+  ctx.replaceMenu = true;
+  ctx.resultNotice = confirmed ? '✅ Сохранено' : 'Отменено';
 }
 
 export async function handleProfileAi(
@@ -159,7 +162,7 @@ export async function handleProfileAi(
 
     const sent = await ctx.reply(
       pending.ready
-        ? `🎭 Мой игровой ник\n\nСейчас: ${profile.nickname ?? 'Не задан'}\nПосле изменения: ${nickname ?? 'Не задан'}\n\nТекущие записи не изменятся. Ответьте «да», чтобы сохранить, или «нет», чтобы отменить.`
+        ? `🎭 Мой игровой ник\n\nСейчас: ${profile.nickname ?? 'Не задан'}\nПосле изменения: ${nickname ?? 'Не задан'}\n\nХочешь сохранить?`
         : 'Какой у вас игровой ник? Ответьте на это сообщение точным ником.',
       { reply_markup: keyboard },
     );

@@ -9,7 +9,7 @@ import { eventLabel, historyText } from '../services/eventDiscoveryValues';
 import type { DraftActor } from '../services/eventDraftService';
 import { DraftInputError } from '../services/eventDraftValues';
 import { publications } from '../services/publications';
-import { publicationReport } from '../services/publicationValues';
+import { registrationLink, publicationReport } from '../services/publicationValues';
 import { logger } from '../utils/logger';
 import { adminSessions } from '../services/adminSessions';
 
@@ -36,15 +36,18 @@ async function send(
 ): Promise<void> {
   const user = actor(ctx);
 
-  if (keyboard && ctx.adminSession) {
-    keyboard.row().text('Меню', `ui:${ctx.adminSession.token}:home`);
-  }
-
   const org =
     ctx.adminSession || user.privateChat
       ? (await organisations.list(user.actorId)).find((row) => row.id === user.organisationId)
       : undefined;
-  const body = org ? `${org.name}\n\n${text}` : text;
+  const titleEnd = text.indexOf('\n\n');
+
+  const body =
+    org && /^(✅|⚠️|🎲)/u.test(text) && titleEnd > 0
+      ? `${text.slice(0, titleEnd)}\n\n${org.name}\n\n${text.slice(titleEnd + 2)}`
+      : org
+        ? `${org.name}\n\n${text}`
+        : text;
 
   const labelled =
     ctx.adminSession && ctx.chat?.type !== 'private' && ctx.from
@@ -108,7 +111,7 @@ export async function showEvents(
   );
 }
 
-export async function showEvent(ctx: BotContext, id: number): Promise<void> {
+export async function showEvent(ctx: BotContext, id: number, result?: string): Promise<void> {
   const row = await eventDiscovery.event(actor(ctx), id);
 
   const keyboard = new InlineKeyboard()
@@ -121,17 +124,22 @@ export async function showEvent(ctx: BotContext, id: number): Promise<void> {
   if (ctx.adminSession || ctx.chat?.type === 'private') {
     keyboard
       .row()
-      .text('Изменить событие', `ev:edit:${id}`)
+      .text('Изменить', `ev:edit:${id}`)
       .text('Уведомления', `ev:notifications:${id}`)
       .row()
-      .text('Закрепление', `ev:pins:${id}`);
+      .text('Закрепления', `ev:pins:${id}`);
   }
 
   keyboard.row().text('← Назад', 'ev:return');
 
+  const link =
+    row.chat_id && row.message_id && !row.registration_deleted
+      ? registrationLink(row.chat_id, row.topic_id ?? 0, Number(row.message_id))
+      : null;
+
   await send(
     ctx,
-    `${eventLabel(row, true)}\n\n👥 Участников: ${row.attendance}/${row.max_attendees}\n${row.registration_deleted ? 'Пост регистрации удалён.\n' : ''}ID события: ${row.id}\n\n${row.description}`,
+    `${result ?? ctx.resultNotice ?? '🎲 Событие'}\n\n${eventLabel(row, true)}\n\n👥 Участников: ${row.attendance}/${row.max_attendees}\n${row.registration_deleted ? 'Пост регистрации удалён.\n' : ''}ID события: ${row.id}${link ? `\n\n🔗 Пост регистрации\n${link}` : ''}`,
     keyboard,
     id,
   );

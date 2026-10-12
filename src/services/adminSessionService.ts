@@ -7,6 +7,7 @@ import type { DeliveryReview } from './deliveryReview';
 import type { SetupReview, BindingTarget } from './setupReview';
 
 export interface AdminForm {
+  messageIds?: number[];
   setupReview?: SetupReview;
   deliveryReview?: DeliveryReview;
   ai?: {
@@ -224,11 +225,22 @@ export class AdminSessionService {
     });
   }
 
-  async rememberPanel(session: AdminSession, messageId: number): Promise<void> {
+  async rememberPanel(
+    session: AdminSession,
+    messageId: number,
+    messageIds?: number[],
+  ): Promise<void> {
     // A delayed response cannot replace a newer session's navigation target.
     await this.pool.query(
-      `UPDATE admin_sessions SET panel_message_id=$3 WHERE actor_id=$1 AND chat_id=$2 AND revision=$4 AND topic_id=$5`,
-      [session.actor_id, session.chat_id, messageId, session.revision, session.topic_id ?? 0],
+      `UPDATE admin_sessions SET panel_message_id=$3,form=CASE WHEN form IS NOT NULL AND $6::BIGINT[] IS NOT NULL THEN jsonb_set(form,'{messageIds}',to_jsonb($6::BIGINT[])) ELSE form END WHERE actor_id=$1 AND chat_id=$2 AND revision=$4 AND topic_id=$5`,
+      [
+        session.actor_id,
+        session.chat_id,
+        messageId,
+        session.revision,
+        session.topic_id ?? 0,
+        messageIds ?? null,
+      ],
     );
   }
 

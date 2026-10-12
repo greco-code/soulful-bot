@@ -69,9 +69,9 @@ export async function home(ctx: BotContext, session: AdminSession): Promise<void
 
   const keyboard = new InlineKeyboard()
     .text('События', button(session, 'events'))
-    .text('Создать событие', button(session, 'new'))
+    .text('Создать игру', button(session, 'new'))
     .row()
-    .text('Площадки', button(session, 'venues'))
+    .text('Локации', button(session, 'venues'))
     .text('Настройки', button(session, 'settings'))
     .row();
 
@@ -147,11 +147,7 @@ export async function showAdmins(ctx: BotContext, session: AdminSession): Promis
     .text('Добавить по Telegram ID', button(session, 'externaladmin'))
     .row()
     .text('← Назад', button(session, 'settings'));
-  await panel(
-    ctx,
-    'Администраторы организации\n\nВыберите администратора или добавьте нового:',
-    keyboard,
-  );
+  await panel(ctx, 'Админы\n\nКого меняем?', keyboard);
 }
 
 export async function showNotifications(
@@ -168,7 +164,7 @@ export async function showNotifications(
 
     keyboard
       .text(
-        `${notificationLabels[kind]}: ${policy.enabled ? 'вкл' : 'выкл'}`,
+        `${policy.enabled ? '✅' : '🔕'} ${notificationLabels[kind]}`,
         button(session, `toggle:${eventId ?? 0}:${kind}`),
       )
       .text('Куда', button(session, `notifydest:${eventId ?? 0}:${kind}`))
@@ -181,7 +177,7 @@ export async function showNotifications(
 
   await panel(
     ctx,
-    `${eventId === null ? 'Уведомления организации' : 'Уведомления события'}\n\nПереключатели применяются сразу.\n«Куда» выбирает чаты и темы для отправки.`,
+    `${eventId === null ? 'Уведомления организации' : 'Уведомления события'}\n\nМинимум — порог участников в настройках игры.\n«Куда» — чат или тема для уведомления.`,
     keyboard.text(
       '← Назад',
       button(session, eventId === null ? 'settings' : `pinevent:${eventId}`),
@@ -209,7 +205,7 @@ export async function showPins(
 
     keyboard
       .text(
-        `${kind === 'registration' ? 'Регистрация' : 'Анонсы'}: ${enabled ? 'вкл' : 'выкл'}`,
+        `${enabled ? '📌' : '➖'} ${kind === 'registration' ? 'Пост регистрации' : 'Анонс'}`,
         button(session, `pin:${eventId ?? 0}:${kind}`),
       )
       .row();
@@ -228,7 +224,7 @@ export async function showPins(
   );
   await panel(
     ctx,
-    `Закрепление ${eventId === null ? 'организации' : 'события'}\n\nБез уведомления участникам.\nВыключение не открепляет уже закреплённые посты.`,
+    `Закрепление ${eventId === null ? 'организации' : 'события'}\n\nТолько новые посты. Старые останутся как есть.`,
     keyboard,
   );
 }

@@ -83,7 +83,7 @@ async function review(
 
   const ids = await menuMessage(
     ctx,
-    `${preview.text}\n\nОтветьте на этот предпросмотр «да», чтобы ${kind === 'event' ? 'опубликовать' : 'сохранить изменения'}, или «нет», чтобы отменить.`,
+    `${preview.text}\n\n${kind === 'event' ? 'Публикуем?' : 'Хочешь сохранить?'}`,
     new InlineKeyboard()
       .text(kind === 'event' ? 'Опубликовать' : 'Сохранить', button(current, 'confirm'))
       .row()

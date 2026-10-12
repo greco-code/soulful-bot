@@ -1071,3 +1071,9 @@ Review the proposed change and reply `да` to the current bot message (or use i
 Non-admin private AI is restricted to self-profile actions. Reviews expire after 15 minutes,
 survive restart and cannot be reused after confirmation/cancellation/profile changes.
 The existing /profile and /nickname commands remain available without AI.
+
+Admin previews separate registration and announcement copy with divider lines. After
+confirmation the same panel becomes a compact result with event controls and a post link.
+Extra preview chunks are removed; published post text stays unchanged. Save reviews use
+“Хочешь сохранить?”. Back and /menu replace bottom Menu buttons; open /menu once to
+remove any old persistent keyboard. Delivery failures and uncertain outcomes remain explicit.

@@ -128,7 +128,7 @@ it('confirms only through the service using the callback actor and exact source 
     expect.anything(),
     'editMessageText',
     expect.objectContaining({
-      text: expect.stringContaining('42'),
+      text: expect.stringContaining('Публикация не завершена'),
       chat_id: -100123,
       message_id: 10,
     }),

@@ -1,4 +1,4 @@
-import { settingsSummary, venueSummary, formattedEvent } from './eventPresentation';
+import { settingsSummary, venueSummary } from './eventPresentation';
 import { parsePins, pinConfiguration, pinKinds } from './pinService';
 import type { PinSettings } from './pinService';
 import { requireAdminSource } from './adminAccess';
@@ -86,8 +86,6 @@ export interface Preview {
 
 const unavailable = () =>
   new DraftInputError('Черновик недоступен, устарел или уже подтверждён. Создайте новый preview.');
-
-const destinationLabel = (d: Destination) => `${d.chat_title ? `${d.chat_title} — ` : ''}${d.name}`;
 
 export class EventDraftService {
   constructor(private readonly pool: Pool) {}
@@ -537,24 +535,17 @@ export class EventDraftService {
                 (!policy.destinationIds || policy.destinationIds.includes(d.id)),
             );
 
-            return `${labels[kind]}: ${policy.enabled ? 'вкл' : 'выкл'}; ${targets.map(destinationLabel).join(', ') || 'назначений нет'}`;
+            return `${policy.enabled ? '✅' : '🔕'} ${labels[kind]}${policy.enabled && !targets.length ? ' — чат не настроен' : ''}`;
           })
           .join('\n');
 
-        const customDetails = registrationText
-          ? `\n\nПараметры события:\n${formattedEvent({ ...snapshot, settings: { ...settings, template: '' } })}`
+        const context = registrationText
+          ? `\n\n📍 ${venue.name}\n🕐 ${snapshot.date}, ${settings.startTime}–${settings.endTime}\n💰 $${settings.price} ${settings.currency}`
           : '';
 
-        preview = `${kind === 'edit' ? 'Изменения регистрации' : 'Новое событие'}${customDetails}\n\nТекст регистрации:\n${body}\n\nПлощадка: ${venue.name}\nЧасовой пояс: America/Toronto\nМинимум участников: ${settings.min}. Максимум: ${settings.max}.\n\nЗакрепление регистрации: ${effectivePins.registration ? 'вкл' : 'выкл'}; анонсов: ${effectivePins.announcement ? 'вкл' : 'выкл'}\n\n${notificationSummary}\n\nРегистрация: ${destinationLabel(registration)}${kind === 'event' ? `\n\nАнонс:\n${announcementBody}${settings.announcementLink ? '\n[Ссылка на регистрацию будет добавлена при публикации; доступ к закрытой группе требуется отдельно.]' : ''}\n\nНазначения анонсов:\n${announcements.map(destinationLabel).join('\n') || 'Нет'}` : ''}`;
+        preview = `${kind === 'edit' ? 'Превью изменений' : 'Превью события'}${context}\n\n📝 Пост регистрации\n────────────\n${body}\n────────────${kind === 'event' ? `\n\n📣 Анонс\n────────────\n${announcementBody}\n────────────` : ''}\n\n⚙️ Настройки\nУчастников: от ${settings.min} до ${settings.max}\n\nЗакрепления\n${effectivePins.registration ? '📌' : '➖'} Пост регистрации\n${effectivePins.announcement ? '📌' : '➖'} Анонс\n\nУведомления\n${notificationSummary}`;
       }
 
-      preview +=
-        '\n\nПроверьте все данные, особенно реквизиты оплаты. Подтверждение действует 1 час.' +
-        (kind === 'edit'
-          ? '\nПодтверждение обновит регистрацию.'
-          : kind === 'event'
-            ? '\nПодтверждение сразу публикует регистрацию и выбранные анонсы.'
-            : '\nПодтверждение сохранит настройки.');
       const id = randomUUID();
 
       await client.query(
