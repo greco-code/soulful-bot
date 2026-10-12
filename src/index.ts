@@ -2,7 +2,7 @@ import { pool } from './db/db';
 import { DeliveryWorker } from './services/deliveryWorker';
 import { setDeliveryWake } from './services/deliveryWake';
 import { appConfig } from './config/runtime';
-import { logger } from './utils';
+import { logger } from './utils/logger';
 import { Bot } from 'grammy';
 import { setupBotCommands } from './commands';
 import { organisations } from './services/organisations';

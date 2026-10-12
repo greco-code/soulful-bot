@@ -1,7 +1,7 @@
 import { Pool } from 'pg';
 import { appConfig } from '../config/runtime';
 import { assertMigrationsCurrent } from './migrations';
-import { logger } from '../utils';
+import { logger } from '../utils/logger';
 
 export const pool = new Pool(appConfig.database);
 

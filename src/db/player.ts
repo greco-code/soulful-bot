@@ -1,5 +1,5 @@
 import { getDbClient } from './db';
-import { logger } from '../utils';
+import { logger } from '../utils/logger';
 
 export const getEventAttendeesWithUserId = async (
   eventId: string | number,

@@ -1,7 +1,7 @@
 import { text } from '../services/eventDraftValues';
 import { wakeDeliveries } from '../services/deliveryWake';
 import type { EventScope } from '../services/organisationService';
-import { logger } from '../utils';
+import { logger } from '../utils/logger';
 import { getDbClient } from './db';
 
 export const getEventByMessageId = async (messageId: number, scope: EventScope) => {

@@ -1,5 +1,5 @@
 import { BotContext } from '../types';
-import { getDbClient } from '../db';
+import { getDbClient } from '../db/db';
 import { logger } from './logger';
 import { refreshRoster } from '../services/rosterDelivery';
 

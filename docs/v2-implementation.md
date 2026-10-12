@@ -17,7 +17,7 @@ sequence is separate from the completed product milestones and pending productio
 - [x] R1: Complete real-service bot-conversation tests.
 - [x] R2: Varied inputs, generated operation sequences and mutation checks.
 - [x] R3: Confirmed defect fixes and stronger test gate; required before R4.
-- [ ] R4: Remove runtime barrel cycles.
+- [x] R4: Remove runtime barrel cycles.
 - [ ] R5: Give shared contracts and validation explicit owners.
 - [ ] R6: Consolidate transaction lifecycle boilerplate.
 - [ ] R7: Separate draft preparation and rendering.
@@ -67,6 +67,13 @@ old-message writes stay rejected. The application change is one field preservati
 no structural refactor. 412 unit tests and 152 integration tests on each PostgreSQL
 17/18 passed; lint:fix, lint, types, build and diff checks passed. R1–R3 test gate is
 closed locally; live provider interpretation and existing release gates remain separate.
+
+R4 verified: a transpiled-import regression first reported the five db/utils/updateList
+cycles, then passed after seven imports were changed to direct logger/database modules.
+The regression ignores erased type-only imports. No function bodies changed. Existing
+startup configuration, event lookup, real bot conversations and roster delivery remain
+covered. 413 unit tests and 152 integration tests on each PostgreSQL 17/18 passed;
+lint:fix, lint, types, build and diff checks passed.
 
 ## Current state
 
