@@ -37,17 +37,17 @@ Use one focused commit per completed, verified step. Do not automatically push o
 - Checkpoint 9.2 complete: AI venue creation/edits, shared fees/payment/limits/hours/templates and local settings queries use reviewed source-bound drafts. PostgreSQL 17/18 regressions and synthetic provider checks passed.
 - Checkpoint 9.3 complete: reviewed AI notification/pin controls, safe publication retries/status and scoped event browsing/search. PostgreSQL 17/18 regressions and synthetic provider checks passed.
 - Checkpoint 9.4 complete locally: reviewed organisation-admin/binding controls, private organisation selection/creation and trusted new-chat handoff. Live setup generation is unverified because Gemini returned HTTP 503.
-- Next: step 10 (AI attendance/history questions and end-to-end acceptance). Interactive Telegram checks remain required before production. All earlier checkpoint records remain intact.
-- Model quota follow-up complete: default/development model switched to pinned 3.5 Flash Lite after the 3.8 Flash daily allowance was exhausted; details below. Step 10 remains next.
+- Step 10 complete locally: authoritative AI attendance totals/roster/history queries. Interactive Telegram acceptance remains required before production; next implementation checkpoint is step 11 (migration/rollback rehearsal).
+- Model quota follow-up complete: default/development model switched to pinned 3.5 Flash Lite after the 3.8 Flash daily allowance was exhausted; details below.
 - Checkpoint 9.4a complete: complete conversational event requests, one-off locations,
   event-only pricing and local relative scheduling; private pending-task context retained.
-  Step 10 remains next; earlier records and release gates remain intact.
+  Earlier records and release gates remain intact.
 - Production database location, backups, credentials, and chat mappings have not been verified. Development setup is recorded below.
 
 - Checkpoint 9.4b complete: private player profiles and personal game nicknames for future
-  registrations; additive migration 013. Step 10 remains next.
+  registrations; additive migration 013.
 
-- Checkpoint 9.5 complete: reviewed AI self attendance and manual administration, persisted source/actor-bound questions and confirmations; migration 014. Step 10 is next.
+- Checkpoint 9.5 complete: reviewed AI self attendance and manual administration, persisted source/actor-bound questions and confirmations; migration 014.
 
 ## Checkpoint 9.5 — AI attendance operations — complete
 
@@ -609,9 +609,33 @@ names succeeded. No raw provider errors or credentials were logged. Interactive 
 generation remains unverified until provider access is resolved. No production changes,
 push or deployment; steps 9.2–12 and previous checkpoint records remain intact.
 
-### 10. AI attendance/history questions and development checks — pending
+### 10. AI attendance/history questions and development checks — complete locally
 
-Answer supported questions from database records with minimal provider-visible information. Verify access control, factual results, provider failure fallback, and actual workflows in approved development groups/topics. Obtain development credentials only when required.
+Added strict read-only summary, current roster, cancellation and full history queries,
+using scoped E references, existing conversational clarification and reply mappings.
+Database results are rendered locally; provider context never includes participant
+lists, history or query results. Summary counts distinguish registered players, guests
+and manual entries, show free places and explicitly unknown legacy minimums. Roster
+and history require admin roles plus a private source; actual Telegram visibility is
+checked before sensitive reads. Both use bounded pages and existing menu navigation.
+No migration, new dependency or mutation confirmation is needed.
+
+Verified: 367 unit tests across 31 suites; 135 integration tests on each PostgreSQL 17
+and 18; lint:fix, lint, types, build, unused-code and diff checks passed. Coverage
+includes query routing with one provider call, mixed mutation/filter rejection,
+missing event clarification, role/org isolation, public/unknown/mismatched visibility,
+authoritative totals, roster pagination and cancellation history retained after rejoining.
+Existing quota/failure fallback and
+attendance capacity/history regressions remain covered. Four synthetic live Gemini
+checks passed for summary, roster, cancellations and history, without participant
+data, Telegram sends or database writes. Dedicated development bot restarted; database and
+polling startup verified on 2026-10-12 at 15:24 UTC. No production changes or push.
+
+Interactive acceptance before production: ask all four query types for a known event
+in the bot's private chat and private admin destination; verify totals against signup,
+check removals after rejoining and pagination/Back, then verify a public destination
+cannot expose names. Earlier checkpoint interactive gates remain required. Next is
+step 11; production cutover stays separately authorised.
 
 ### 11. Migration and rollback rehearsal — pending
 

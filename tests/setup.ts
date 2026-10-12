@@ -76,6 +76,8 @@ jest.mock('../src/services/publications', () => ({
 
 jest.mock('../src/services/eventDiscovery', () => ({
   eventDiscovery: {
+    attendanceSummary: jest.fn(),
+    roster: jest.fn(),
     list: jest.fn(),
     event: jest.fn(),
     history: jest.fn(),

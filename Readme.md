@@ -907,10 +907,10 @@ Admins can use their private/admin chat to request `Добавь участни�
 explicit and unambiguous; adding a manual name does not assign a Telegram account.
 Questions/reviews persist for 15 minutes; confirmation requires the same actor/chat/topic
 and current bot message. Changed permissions/events/removal targets invalidate the review.
-Capacity and duplicate protection remain enforced. Questions about attendance/history
-are step 10; commands/buttons remain available during AI failure.
+Capacity and duplicate protection remain enforced. Attendance/history questions are supported for admins; commands/buttons remain available
+during AI failure.
 
-### AI administration (checkpoints 9.1–9.5)
+### AI administration (checkpoints 9.1–10)
 
 Save `GEMINI_API_KEY` in the ignored `.env.dev` and restart the development bot.
 `GEMINI_MODEL` defaults to pinned `gemini-3.5-flash-lite`. Explicit `gemini-3.8-flash`, `gemini-2.5-flash` and
@@ -999,7 +999,7 @@ the real chat/topic without manually finding its ID. User/bot rights and privacy
 checked again before saving. Groups need delete-message permission; topics also need
 the bot's manage-topic permission. A conflicting/unfinished private form must be completed
 or cancelled first. Connection reviews survive restart for one hour; switching organisations
-clears them. History and attendance remain later AI checkpoints.
+clears them. Attendance actions and admin attendance/history questions are supported.
 The original request and limited venue/date choices go to Gemini; keep secrets out of
 requests. Saved payment/contact text, participant lists and database IDs are excluded
 from provider context. Google Free-tier data handling is described in its
@@ -1030,3 +1030,19 @@ announcements are not reformatted automatically; a reviewed content edit uses th
 layout while preserving custom signup text. Automated checks cover legacy drafts,
 exact preview/stored publication text and rendering limits. Actual Telegram appearance
 remains a manual development check; start a new preview to inspect it.
+
+### AI attendance questions (checkpoint 10)
+
+In a private chat or configured admin chat, identify the event by date/venue or reply
+to its card, then ask `Сколько мест осталось?`, `Покажи текущий состав`,
+`Кто вышел?` or `Покажи историю записей`. Missing or ambiguous events prompt for
+clarification. Summary includes registered players, guests, manual entries, available
+places and the saved minimum; legacy events without a saved minimum say so.
+
+Roster and history names require a private admin source whose Telegram visibility
+is rechecked before loading names. Cancellations show historical removals, including
+people who later rejoined. Rosters and history use ten entries/operations per page
+with Next/Previous/Back buttons; natural-language page requests are also supported.
+These queries are read-only and need no confirmation. Results come directly from
+the database and never go to Gemini. Participant AI remains limited to self attendance.
+Person/time-filtered history and payment-status questions are unsupported.

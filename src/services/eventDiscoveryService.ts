@@ -25,6 +25,19 @@ export interface HistoryOperation {
   names: string[];
 }
 
+export interface AttendanceSummary extends EventCard {
+  minimum: number | null;
+  registered: number;
+  guests: number;
+  manual: number;
+}
+
+export interface RosterEntry {
+  name: string;
+  guest: boolean;
+  total: number;
+}
+
 export interface CardMapping {
   list_position?: EventListPosition | null;
   event_id: number | null;
@@ -243,6 +256,60 @@ export class EventDiscoveryService {
         WHERE o.organisation_id=$1 AND o.event_id=$2 AND (NOT $3::BOOLEAN OR h.change_type='removed')
         GROUP BY o.id ORDER BY o.id DESC LIMIT 11 OFFSET $4`,
             [actor.organisationId, eventId, cancellations, page * 10],
+          )
+        ).rows;
+      },
+      true,
+    );
+  }
+
+  async attendanceSummary(actor: DraftActor, eventId: number): Promise<AttendanceSummary> {
+    return this.authorised(actor, async (client) => {
+      const row = (
+        await client.query<AttendanceSummary>(
+          `SELECT ${eventColumns},(e.snapshot->'snapshot'->'settings'->>'min')::INTEGER AS minimum,
+         stats.registered,stats.guests,stats.manual FROM events e
+         CROSS JOIN LATERAL (SELECT count(*) FILTER(WHERE user_id IS NOT NULL)::INTEGER AS registered,
+         count(*) FILTER(WHERE guest_of_user_id IS NOT NULL)::INTEGER AS guests,
+         count(*) FILTER(WHERE user_id IS NULL AND guest_of_user_id IS NULL)::INTEGER AS manual
+         FROM attendees WHERE event_id=e.id) stats
+         WHERE e.id=$2 AND e.organisation_id=$1`,
+          [actor.organisationId, eventId],
+        )
+      ).rows[0];
+
+      if (!row) {
+        throw new DraftInputError('Событие не найдено.');
+      }
+
+      return row;
+    });
+  }
+
+  async roster(actor: DraftActor, eventId: number, page = 0): Promise<RosterEntry[]> {
+    if (!Number.isSafeInteger(page) || page < 0 || page > 100000) {
+      throw new DraftInputError('Некорректная страница.');
+    }
+
+    return this.authorised(
+      actor,
+      async (client) => {
+        if (
+          !(
+            await client.query('SELECT id FROM events WHERE organisation_id=$1 AND id=$2', [
+              actor.organisationId,
+              eventId,
+            ])
+          ).rowCount
+        ) {
+          throw new DraftInputError('Событие не найдено.');
+        }
+
+        return (
+          await client.query<RosterEntry>(
+            `SELECT name,guest_of_user_id IS NOT NULL AS guest,count(*) OVER()::INTEGER AS total
+         FROM attendees WHERE event_id=$1 ORDER BY COALESCE(guest_of_user_id,user_id),user_id NULLS LAST,id LIMIT 11 OFFSET $2`,
+            [eventId, page * 10],
           )
         ).rows;
       },

@@ -7,6 +7,7 @@ import type { EventChoices } from '../ai/eventIntent';
 import { configurationChange } from '../ai/configuration';
 import { eventRequestValues } from '../ai/eventRequest';
 import { handleAiDelivery } from './aiDelivery';
+import { handleAiQuestions } from './aiQuestions';
 import { handleAiSetup, type SetupPerson } from './aiSetup';
 import { handleAiAttendance } from './aiAttendance';
 import { attendanceReviews } from '../services/attendanceReviews';
@@ -427,6 +428,10 @@ export function aiEvents(config: AppConfig['ai']) {
 
       if (connectTarget && intent.action !== 'clarify') {
         throw new DraftInputError('Сначала завершите или отмените подключение чата.');
+      }
+
+      if (await handleAiQuestions(ctx, session, intent, candidates, request)) {
+        return;
       }
 
       if (await handleAiDelivery(ctx, session, intent, configuration, candidates, request)) {

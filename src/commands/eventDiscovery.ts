@@ -113,6 +113,7 @@ export async function showEvent(ctx: BotContext, id: number): Promise<void> {
 
   const keyboard = new InlineKeyboard()
     .text('Публикации', `ev:status:${id}`)
+    .text('Состав', `ev:roster:${id}:0`)
     .row()
     .text('История', `ev:history:${id}:0:0`)
     .text('Кто вышел', `ev:history:${id}:1:0`);
@@ -142,28 +143,8 @@ export async function showHistory(
   cancellations = false,
   page = 0,
 ): Promise<void> {
+  await requirePrivateAttendance(ctx);
   const user = actor(ctx);
-
-  if (
-    (!user.privateChat &&
-      (!ctx.destination?.is_private || !ctx.destination.purposes.includes('admin'))) ||
-    !(await organisations.canManage(user.actorId, user.organisationId))
-  ) {
-    throw new DraftInputError(
-      'История доступна в настроенном приватном чате/теме администраторов.',
-    );
-  }
-
-  // Recheck Telegram visibility before loading sensitive history; a topic cannot be private by itself.
-  const chat = await ctx.api.getChat(user.chatId);
-
-  if (
-    chat.type !== 'private' &&
-    (('username' in chat && chat.username) ||
-      ('active_usernames' in chat && chat.active_usernames?.length))
-  ) {
-    throw new DraftInputError('История недоступна в публичной группе.');
-  }
 
   const event = await eventDiscovery.event(user, id);
   const rows = await eventDiscovery.history(user, id, cancellations, page);
@@ -188,6 +169,86 @@ export async function showHistory(
   await send(
     ctx,
     `${cancellations ? 'Кто вышел' : 'История записей'}\nСтраница ${page + 1}\n\n${eventLabel(event, true)}\n\n${historyText(rows.slice(0, 10))}\n\nДанные доступны с момента включения истории.`,
+    keyboard,
+    id,
+  );
+}
+
+export async function requirePrivateAttendance(ctx: BotContext): Promise<void> {
+  const user = actor(ctx);
+
+  if (
+    (!user.privateChat &&
+      (!ctx.destination?.is_private || !ctx.destination.purposes.includes('admin'))) ||
+    !(await organisations.canManage(user.actorId, user.organisationId))
+  ) {
+    throw new DraftInputError(
+      'История доступна в настроенном приватном чате/теме администраторов.',
+    );
+  }
+
+  // Recheck Telegram visibility before loading sensitive history; a topic cannot be private by itself.
+  const chat = await ctx.api.getChat(user.chatId);
+
+  if (
+    chat.id !== user.chatId ||
+    (user.privateChat ? chat.type !== 'private' : !['group', 'supergroup'].includes(chat.type))
+  ) {
+    throw new DraftInputError(
+      'Не удалось подтвердить приватность чата. Используйте личный чат с ботом.',
+    );
+  }
+
+  if (
+    chat.type !== 'private' &&
+    (('username' in chat && chat.username) ||
+      ('active_usernames' in chat && chat.active_usernames?.length))
+  ) {
+    throw new DraftInputError('История недоступна в публичной группе.');
+  }
+}
+
+export async function showAttendanceSummary(ctx: BotContext, id: number): Promise<void> {
+  const row = await eventDiscovery.attendanceSummary(actor(ctx), id);
+
+  const minimum =
+    row.minimum === null
+      ? 'Минимум участников для этого события не сохранён.'
+      : `Минимум: ${row.minimum} — ${row.attendance >= row.minimum ? 'набрано ✅' : 'пока не набрано'}.`;
+
+  await send(
+    ctx,
+    `${eventLabel(row, true)}\n\n👥 Всего: ${row.attendance}/${row.max_attendees}\nИгроков: ${row.registered + row.manual}\nГостей (+1): ${row.guests}\nДобавлено вручную: ${row.manual}\nСвободных мест: ${Math.max(0, row.max_attendees - row.attendance)}\n\n${minimum}`,
+    new InlineKeyboard().text('Состав', `ev:roster:${id}:0`).row().text('← Назад', `ev:card:${id}`),
+    id,
+  );
+}
+
+export async function showRoster(ctx: BotContext, id: number, page = 0): Promise<void> {
+  await requirePrivateAttendance(ctx);
+  const user = actor(ctx);
+  const event = await eventDiscovery.event(user, id);
+  const rows = await eventDiscovery.roster(user, id, page);
+  const keyboard = new InlineKeyboard();
+
+  if (page > 0) {
+    keyboard.text('← Предыдущая', `ev:roster:${id}:${page - 1}`);
+  }
+
+  if (rows.length > 10) {
+    keyboard.text('Далее →', `ev:roster:${id}:${page + 1}`);
+  }
+
+  keyboard.row().text('← Назад', `ev:card:${id}`);
+
+  const names = rows
+    .slice(0, 10)
+    .map((row, index) => `${row.guest ? '   ↳' : `${page * 10 + index + 1}.`} ${row.name}`)
+    .join('\n');
+
+  await send(
+    ctx,
+    `Текущий состав\nСтраница ${page + 1}\n\n${eventLabel(event, true)}\n\n${names || 'Записей на этой странице нет.'}${rows[0] ? `\n\nВсего участников: ${rows[0].total}` : ''}`,
     keyboard,
     id,
   );
@@ -289,6 +350,14 @@ export async function discoveryCallback(ctx: BotContext): Promise<void> {
       }
 
       await showHistory(ctx, Number(id), cancellations === '1', Number(page));
+    } else if (/^ev:roster:[1-9]\d*:\d+$/.test(data)) {
+      const [, , id, page] = data.split(':');
+
+      if (mapping.event_id !== Number(id)) {
+        throw new DraftInputError('Событие недоступно.');
+      }
+
+      await showRoster(ctx, Number(id), Number(page));
     } else {
       throw new DraftInputError('Некорректное действие.');
     }

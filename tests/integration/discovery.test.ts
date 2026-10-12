@@ -182,6 +182,13 @@ it('paginates whole operations newest first, keeps guest bundles and historical 
   expect(rows).toHaveLength(11);
   expect(rows[1].actor_name).toBe('Old George');
   expect(await service.history(actor, eventId, false, 1)).toHaveLength(4);
+  await attendance.change({
+    ...request,
+    requestKey: 'rejoin',
+    action: { kind: 'register', name: 'Vesper' },
+  });
+  expect((await service.roster(actor, eventId))[0].name).toBe('Vesper');
+  expect((await service.history(actor, eventId, true))[0].names).toHaveLength(13);
   await expect(service.history({ ...actor, chatId: -1001, topicId: 1 }, eventId)).rejects.toThrow(
     'Нет доступа',
   );
@@ -226,4 +233,68 @@ it('backfills reviewed instants and leaves unstructured legacy dates unknown', a
   } finally {
     await rm(directory, { recursive: true, force: true });
   }
+});
+
+it('reads authoritative attendance totals and paginated names with organisation and private-source checks', async () => {
+  const attendance = new AttendanceService(pool);
+
+  const request = {
+    organisationId: actor.organisationId,
+    eventId,
+    actorId: 100,
+    actorName: 'Vesper',
+    source: { chatId: -1001, topicId: 1, messageId: 77 },
+  };
+
+  await attendance.change({
+    ...request,
+    requestKey: 'summary:join',
+    action: { kind: 'register', name: 'Vesper' },
+  });
+  await attendance.change({
+    ...request,
+    requestKey: 'summary:guest',
+    action: { kind: 'add_guest', name: 'Vesper' },
+  });
+
+  for (let i = 0; i < 10; i++) {
+    await pool.query('INSERT INTO attendees (event_id,name) VALUES ($1,$2)', [
+      eventId,
+      `Manual ${i}`,
+    ]);
+  }
+
+  expect(await service.attendanceSummary(actor, eventId)).toMatchObject({
+    attendance: 12,
+    registered: 1,
+    guests: 1,
+    manual: 10,
+    minimum: null,
+    max_attendees: 20,
+  });
+  await pool.query('UPDATE events SET snapshot=$2 WHERE id=$1', [
+    eventId,
+    { snapshot: { settings: { min: 12 } } },
+  ]);
+  expect((await service.attendanceSummary(actor, eventId)).minimum).toBe(12);
+  const first = await service.roster(actor, eventId);
+  const second = await service.roster(actor, eventId, 1);
+
+  expect(first).toHaveLength(11);
+  expect(first[0]).toMatchObject({ name: 'Vesper', guest: false, total: 12 });
+  expect(first[1].guest).toBe(true);
+  expect(second).toHaveLength(2);
+  expect(first.slice(0, 10).some((row) => second.some((next) => next.name === row.name))).toBe(
+    false,
+  );
+  await expect(service.roster(actor, eventId, -1)).rejects.toThrow('страница');
+  await expect(service.attendanceSummary({ ...actor, actorId: 20 }, eventId)).rejects.toThrow(
+    'Нет доступа',
+  );
+  await expect(service.roster({ ...actor, organisationId: other }, eventId)).rejects.toThrow(
+    'Нет доступа',
+  );
+  await organisations.bind(10, actor.organisationId, -1002, 2, 'Public admins', ['admin'], false);
+  await expect(service.roster(actor, eventId)).rejects.toThrow('Нет доступа');
+  expect((await service.attendanceSummary(actor, eventId)).attendance).toBe(12);
 });

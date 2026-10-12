@@ -217,6 +217,17 @@ those checks remain required before production release. Implement this scope inc
   leaves buttons/commands and existing text confirmations usable. Test scope isolation,
   foreign/stale/expired/replayed confirmations, guests, nickname snapshots and recovery.
 - **10:** Supported attendance/history questions and end-to-end AI acceptance.
+  Add admin-only typed summary/roster/history/cancellation queries with bounded pages.
+  Render database totals, guest/manual counts, available places and minimum status locally;
+  unknown legacy minimums remain explicitly unknown. Current rosters and historical
+  cancellation/operation names stay private-admin only, with actual Telegram visibility
+  checked before sensitive reads. Never send results/rosters/history to the provider.
+  Reuse scoped event selection, conversational clarification, reply mappings and navigation.
+  Read-only queries do not require confirmation and cannot carry mutation patches.
+  Verify permission revocation, public/unknown visibility, factual results, pagination,
+  provider failure fallback and end-to-end routing with mocked AI/Telegram. Live development
+  interpretation checks use synthetic inputs; outstanding manual Telegram acceptance stays
+  explicit and required before production release.
 
 Every checkpoint preserves the permissions, minimised context and button-optional scope below.
 

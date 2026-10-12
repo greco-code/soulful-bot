@@ -655,3 +655,144 @@ it('routes admin attendance to one reviewed operation without a second AI call',
   );
   expect(eventDrafts.prepare).not.toHaveBeenCalled();
 });
+
+it.each(['summary', 'roster', 'history', 'cancellations'] as const)(
+  'answers %s from local database results with one provider call and no mutation',
+  async (kind) => {
+    const { ctx, telegram } = privateContext('Кто записался на игру в Hall?');
+
+    const event = {
+      id: 7,
+      revision: 1,
+      venue: 'Hall',
+      starts_at: new Date('2099-10-18T22:00Z'),
+      ends_at: new Date('2099-10-19T03:00Z'),
+      description: 'SENSITIVE DESCRIPTION',
+      attendance: 4,
+      max_attendees: 25,
+      registration_deleted: false,
+    };
+
+    jest.spyOn(ctx.api, 'getChat').mockResolvedValue({
+      id: 123,
+      type: 'private',
+      first_name: 'User',
+      accent_color_id: 0,
+      max_reaction_count: 0,
+    });
+    jest.mocked(eventDiscovery.list).mockResolvedValue([event]);
+    jest.mocked(eventDiscovery.event).mockResolvedValue(event);
+    jest
+      .mocked(eventDiscovery.attendanceSummary)
+      .mockResolvedValue({ ...event, minimum: 12, registered: 2, guests: 1, manual: 1 });
+    jest
+      .mocked(eventDiscovery.roster)
+      .mockResolvedValue([{ name: 'SENSITIVE PLAYER', guest: false, total: 1 }]);
+    jest.mocked(eventDiscovery.history).mockResolvedValue([
+      {
+        id: '1',
+        action: 'unregister',
+        actor_name: 'SENSITIVE ACTOR',
+        actor_username: null,
+        created_at: new Date(),
+        names: ['SENSITIVE PLAYER'],
+      },
+    ]);
+    jest.mocked(interpretEvent).mockResolvedValue({
+      ...intent,
+      action: 'attendance_query',
+      venueRef: null,
+      date: null,
+      eventRef: 'E1',
+      attendanceQuery: { kind, page: 0 },
+    });
+
+    await aiEvents(config)(ctx, jest.fn());
+
+    expect(interpretEvent).toHaveBeenCalledTimes(1);
+    expect(JSON.stringify(jest.mocked(interpretEvent).mock.calls)).not.toContain('SENSITIVE');
+    expect(eventDrafts.prepare).not.toHaveBeenCalled();
+    const output = JSON.stringify(telegram.mock.calls);
+
+    expect(output).toContain(kind === 'summary' ? 'Свободных мест: 21' : 'SENSITIVE PLAYER');
+
+    if (kind === 'cancellations') {
+      expect(eventDiscovery.history).toHaveBeenCalledWith(expect.anything(), 7, true, 0);
+    }
+  },
+);
+
+it.each(['public', 'unknown', 'mismatch', 'revoked'])(
+  'denies sensitive query results when the current source is %s',
+  async (source) => {
+    const { ctx, telegram } = privateContext('Кто вышел?');
+
+    const event = {
+      id: 7,
+      revision: 1,
+      venue: 'Hall',
+      starts_at: null,
+      ends_at: null,
+      description: 'Game',
+      attendance: 0,
+      max_attendees: 25,
+      registration_deleted: false,
+    };
+
+    if (source === 'revoked') {
+      jest.mocked(organisations.canManage).mockResolvedValue(false);
+      jest.mocked(organisations.list).mockResolvedValue([]);
+    } else {
+      jest.spyOn(ctx.api, 'getChat').mockResolvedValue({
+        id: source === 'mismatch' ? 456 : 123,
+        type: 'supergroup',
+        title: 'Group',
+        username: source === 'public' ? 'public_group' : undefined,
+        accent_color_id: 0,
+        max_reaction_count: 0,
+      });
+    }
+
+    jest.mocked(eventDiscovery.list).mockResolvedValue([event]);
+    jest.mocked(interpretEvent).mockResolvedValue({
+      ...intent,
+      action: 'attendance_query',
+      venueRef: null,
+      date: null,
+      eventRef: 'E1',
+      attendanceQuery: { kind: 'cancellations', page: 0 },
+    });
+
+    await aiEvents(config)(ctx, jest.fn());
+
+    expect(eventDiscovery.history).not.toHaveBeenCalled();
+    expect(eventDiscovery.roster).not.toHaveBeenCalled();
+    expect(eventDrafts.prepare).not.toHaveBeenCalled();
+    expect(JSON.stringify(telegram.mock.calls)).not.toContain('SENSITIVE PLAYER');
+  },
+);
+
+it('retains a question about an unspecified event without attendance or draft writes', async () => {
+  const { ctx, telegram } = privateContext('Сколько мест осталось?');
+
+  jest.mocked(interpretEvent).mockResolvedValue({
+    ...intent,
+    action: 'attendance_query',
+    venueRef: null,
+    date: null,
+    eventRef: null,
+    attendanceQuery: { kind: 'summary', page: 0 },
+  });
+
+  await aiEvents(config)(ctx, jest.fn());
+
+  expect(adminSessions.change).toHaveBeenCalledWith(
+    expect.anything(),
+    expect.objectContaining({
+      form: expect.objectContaining({ ai: { request: 'Сколько мест осталось?' } }),
+    }),
+  );
+  expect(JSON.stringify(telegram.mock.calls)).toContain('Какое событие?');
+  expect(eventDiscovery.attendanceSummary).not.toHaveBeenCalled();
+  expect(eventDrafts.prepare).not.toHaveBeenCalled();
+});

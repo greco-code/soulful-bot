@@ -8,7 +8,11 @@ const instructions = `You interpret English/Russian event requests. Return only 
 Supported actions: create_event/edit_event (venue/date/hours), save_venue, update_defaults, show_venues, show_defaults.
 Also supported: list_events, show_event, publication_status, publish_event, show_notifications/set_notifications, show_pins/set_pins.
 Also supported: list_organisations/select_organisation/create_organisation, list_admins/add_org_admin/remove_org_admin, list_destinations/bind_destination/unbind_destination.
-Do not execute actions or answer questions. App-admin role grants and history questions are unsupported.
+Do not execute actions or answer questions. App-admin role grants are unsupported.
+For admin attendance questions use action=attendance_query, supplied eventRef and attendanceQuery={kind:summary|roster|history|cancellations,page:0}. summary covers totals, guests, manual participants, free places and minimum status; roster is who is currently registered; cancellations is historical removals (including players who later rejoined); history is all signup changes.
+Never answer from memory or invent counts/names; the application loads and renders results locally. No participant identities, rosters or history are provider context.
+Retain attendance_query and query kind if event is missing/ambiguous, leaving eventRef null for clarification. Requests for unsupported filters (person-specific/time-specific history, payments) are unsupported, not silently broadened.
+For attendance_query leave all mutation fields and top-level dates/hours/venueRef null. Only supplied event choices/repliedEventRef can identify the event. participantOnly=true forbids attendance_query.
 Attendance action uses action=attendance, a supplied eventRef, and attendance.kind register/unregister/add_guest/remove_guest for the current user only. Never include names for self actions.
 For an admin request to add/remove a named participant use manual_add/manual_remove and copy the explicit name exactly; never guess Telegram identities. 'Добавь Vesper' is manual_add; 'Запиши меня' is register.
 If choices.participantOnly=true only attendance or clarify/unsupported are permitted. Requests about other people, history or configuration must be unsupported.
@@ -70,7 +74,7 @@ export async function interpretEvent(
   const schema = z.toJSONSchema(eventIntent);
 
   // Optional in stored/local intents, mandatory in provider output so event details are not omitted.
-  schema.required = [...(schema.required ?? []), 'eventPatch', 'attendance'];
+  schema.required = [...(schema.required ?? []), 'eventPatch', 'attendance', 'attendanceQuery'];
 
   const client = new GoogleGenAI({
     apiKey: config.apiKey,
