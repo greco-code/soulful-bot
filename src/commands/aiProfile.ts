@@ -1,9 +1,10 @@
+import { DraftInputError } from '../utils/input';
 import { InlineKeyboard } from 'grammy';
 import type { BotContext } from '../types';
 import type { AppConfig } from '../config/config';
 import { interpretEvent } from '../ai/gemini';
 import { AiError } from '../ai/eventIntent';
-import { torontoDate, DraftInputError } from '../services/eventDraftValues';
+import { torontoDate } from '../services/eventDraftValues';
 import type { PlayerProfile } from '../services/playerProfileService';
 import { playerProfiles } from '../services/playerProfiles';
 import { logger } from '../utils/logger';

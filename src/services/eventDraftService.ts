@@ -1,3 +1,5 @@
+import { DraftInputError, object, keys, text, integer } from '../utils/input';
+import type { DraftActor } from '../types/scope';
 import { settingsSummary, venueSummary } from './eventPresentation';
 import { parsePins, pinConfiguration, pinKinds } from './pinService';
 import type { PinSettings } from './pinService';
@@ -16,14 +18,9 @@ import { randomUUID } from 'node:crypto';
 import type { Pool, PoolClient } from 'pg';
 import type { Destination } from './organisationService';
 import {
-  DraftInputError,
   EventSnapshot,
   Venue,
   Settings,
-  object,
-  keys,
-  text,
-  integer,
   parseSettings,
   parseVenue,
   venueHours,
@@ -34,14 +31,6 @@ import {
   renderEvent,
   renderAnnouncement,
 } from './eventDraftValues';
-
-export interface DraftActor {
-  organisationId: number;
-  actorId: number;
-  chatId: number;
-  topicId: number;
-  privateChat?: boolean;
-}
 
 export type EventPayload = {
   snapshot: EventSnapshot;

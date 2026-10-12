@@ -1,6 +1,7 @@
+import { DraftInputError } from '../src/utils/input';
 import { notificationCommand } from '../src/commands/notifications';
 import { NotificationService } from '../src/services/notificationService';
-import { DraftInputError } from '../src/services/eventDraftValues';
+
 import { callback } from './fixtures';
 
 it('passes only trusted context scope and parsed preferences to the service', async () => {

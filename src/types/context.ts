@@ -1,5 +1,6 @@
+import type { DraftActor } from './scope';
 import { Context } from 'grammy';
-import type { DraftActor } from '../services/eventDraftService';
+
 import type { AdminSession, EventListPosition } from '../services/adminSessionService';
 import type { Destination } from '../services/organisationService';
 

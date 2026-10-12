@@ -1,8 +1,9 @@
+import { positiveId } from '../utils/input';
 import { GrammyError } from 'grammy';
 import { logger } from '../utils/logger';
 import type { Bot, Context } from 'grammy';
 import { organisations } from '../services/organisations';
-import { positiveId, purposes, Purpose } from '../services/organisationService';
+import { purposes, Purpose } from '../services/organisationService';
 import { chatTopic } from '../middleware/organisation';
 
 class SetupInputError extends Error {}

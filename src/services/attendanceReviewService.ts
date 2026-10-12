@@ -1,10 +1,10 @@
+import type { DraftActor } from '../types/scope';
+import { DraftInputError, positiveId } from '../utils/input';
 import type { Pool, PoolClient } from 'pg';
 import { randomUUID } from 'node:crypto';
-import type { DraftActor } from './eventDraftService';
+
 import type { AttendanceAction } from './attendanceService';
 import { requireAdminSource } from './adminAccess';
-import { DraftInputError } from './eventDraftValues';
-import { positiveId } from './organisationService';
 
 export interface AttendanceActor extends DraftActor {
   adminSource: boolean;

@@ -1,3 +1,4 @@
+import { DraftInputError } from '../src/utils/input';
 import { NotificationService } from '../src/services/notificationService';
 import {
   personalMenu,
@@ -12,7 +13,6 @@ import { eventDrafts } from '../src/services/eventDrafts';
 import { organisations } from '../src/services/organisations';
 import { eventDiscovery } from '../src/services/eventDiscovery';
 import { context, user, botInfo, message } from './fixtures';
-import { DraftInputError } from '../src/services/eventDraftValues';
 
 const session: AdminSession = {
   actor_id: '123',

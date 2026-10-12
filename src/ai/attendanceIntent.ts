@@ -1,6 +1,6 @@
+import { DraftInputError } from '../utils/input';
 import type { EventIntent } from './eventIntent';
 import type { AttendanceAction } from '../services/attendanceService';
-import { DraftInputError } from '../services/eventDraftValues';
 
 export function attendanceAction(
   input: NonNullable<EventIntent['attendance']>,

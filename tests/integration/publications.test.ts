@@ -1,3 +1,4 @@
+import { DraftActor } from '../../src/types/scope';
 import { PinService } from '../../src/services/pinService';
 import { DeliveryWorker } from '../../src/services/deliveryWorker';
 
@@ -10,7 +11,7 @@ import { Pool } from 'pg';
 import { GrammyError, type Api } from 'grammy';
 import { applyMigrations } from '../../src/db/migrations';
 import { OrganisationService } from '../../src/services/organisationService';
-import { EventDraftService, DraftActor } from '../../src/services/eventDraftService';
+import { EventDraftService } from '../../src/services/eventDraftService';
 import { PublicationService } from '../../src/services/publicationService';
 import { AttendanceService } from '../../src/services/attendanceService';
 

@@ -1,3 +1,5 @@
+import type { DraftActor } from '../../types/scope';
+import { DraftInputError } from '../../utils/input';
 import { PinService } from '../../services/pinService';
 
 import { InlineKeyboard } from 'grammy';
@@ -6,9 +8,6 @@ import type { BotContext } from '../../types';
 
 import type { AdminSession } from '../../services/adminSessionService';
 import { organisations } from '../../services/organisations';
-
-import type { DraftActor } from '../../services/eventDraftService';
-import { DraftInputError } from '../../services/eventDraftValues';
 
 import { pool } from '../../db/db';
 import { NotificationService } from '../../services/notificationService';

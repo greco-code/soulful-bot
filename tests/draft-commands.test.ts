@@ -1,7 +1,8 @@
+import { DraftInputError } from '../src/utils/input';
 import { publications } from '../src/services/publications';
 import { draftCommand, draftCallback } from '../src/commands/drafts';
 import { eventDrafts } from '../src/services/eventDrafts';
-import { DraftInputError } from '../src/services/eventDraftValues';
+
 import { context, callback, message, user } from './fixtures';
 import { adminSessions } from '../src/services/adminSessions';
 

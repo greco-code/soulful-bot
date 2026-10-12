@@ -1,3 +1,4 @@
+import type { DraftActor } from '../../src/types/scope';
 import { Pool } from 'pg';
 import { Bot, type Context, type Transformer } from 'grammy';
 import type { Message, Update, User } from 'grammy/types';
@@ -6,7 +7,7 @@ import { applyMigrations } from '../../src/db/migrations';
 import { OrganisationService } from '../../src/services/organisationService';
 import { EventDraftService } from '../../src/services/eventDraftService';
 import { AdminSessionService } from '../../src/services/adminSessionService';
-import type { DraftActor } from '../../src/services/eventDraftService';
+
 import type { EventIntent } from '../../src/ai/eventIntent';
 
 // Keep every business service real; only connect its singleton to the disposable pool.

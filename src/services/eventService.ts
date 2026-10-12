@@ -1,4 +1,5 @@
-import type { EventScope } from './organisationService';
+import type { EventScope } from '../types/scope';
+
 import { logger } from '../utils/logger';
 import { getEventById, getEventByMessageId, updateEventDescription } from '../db';
 import { Event } from '../models/event';

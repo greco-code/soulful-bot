@@ -1,11 +1,10 @@
+import { DraftInputError } from '../utils/input';
 import type { Bot, Context } from 'grammy';
 import type { BotContext } from '../types';
 import { adminSessions } from '../services/adminSessions';
 
 import { organisations } from '../services/organisations';
 import { eventDrafts } from '../services/eventDrafts';
-
-import { DraftInputError } from '../services/eventDraftValues';
 
 import { notificationKinds, notificationPolicy } from '../services/notificationSettings';
 import { eventDiscovery } from '../services/eventDiscovery';

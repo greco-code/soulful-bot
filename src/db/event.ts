@@ -1,6 +1,8 @@
-import { text } from '../services/eventDraftValues';
+import { text } from '../utils/input';
+import type { EventScope } from '../types/scope';
+
 import { wakeDeliveries } from '../services/deliveryWake';
-import type { EventScope } from '../services/organisationService';
+
 import { logger } from '../utils/logger';
 import { getDbClient } from './db';
 

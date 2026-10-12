@@ -1,6 +1,6 @@
+import { DraftInputError } from '../utils/input';
 import type { NotificationSettings } from './notificationSettings';
 import type { PinKind } from './pinService';
-import { DraftInputError } from './eventDraftValues';
 
 export interface ReviewRevision {
   settingsRevision: number;

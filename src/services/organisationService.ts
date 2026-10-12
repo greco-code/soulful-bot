@@ -1,5 +1,6 @@
+import { DraftInputError, positiveId } from '../utils/input';
 import { createHash } from 'node:crypto';
-import { DraftInputError } from './eventDraftValues';
+
 import type { Pool, PoolClient } from 'pg';
 
 export const purposes = ['registrations', 'announcements', 'admin', 'notifications'] as const;
@@ -15,22 +16,6 @@ export interface Destination {
   chat_title?: string | null;
   purposes: Purpose[];
   is_private: boolean;
-}
-
-export interface EventScope {
-  organisationId: number;
-  chatId: number;
-  topicId: number;
-}
-
-export function positiveId(value: string): number {
-  const id = Number(value);
-
-  if (!/^\d+$/.test(value) || !Number.isSafeInteger(id) || id < 1) {
-    throw new Error('Некорректный ID');
-  }
-
-  return id;
 }
 
 function nameValue(value: string): string {

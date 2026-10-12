@@ -1,4 +1,5 @@
-import { DraftInputError } from '../src/services/eventDraftValues';
+import { DraftInputError } from '../src/utils/input';
+
 import { GrammyError } from 'grammy';
 import { errorDetails, formatLogLine, logDetails } from '../src/utils/logDetails';
 

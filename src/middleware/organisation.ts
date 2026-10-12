@@ -1,7 +1,8 @@
+import type { EventScope } from '../types/scope';
 import { adminSessions } from '../services/adminSessions';
 import type { BotContext } from '../types';
 import { organisations } from '../services/organisations';
-import type { EventScope } from '../services/organisationService';
+
 import { mentionsBot } from '../utils/botMention';
 
 export function chatTopic(ctx: BotContext): number {

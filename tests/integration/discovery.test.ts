@@ -1,9 +1,10 @@
+import type { DraftActor } from '../../src/types/scope';
 import { Pool } from 'pg';
 import { applyMigrations } from '../../src/db/migrations';
 import { OrganisationService } from '../../src/services/organisationService';
 import { EventDiscoveryService } from '../../src/services/eventDiscoveryService';
 import { AttendanceService } from '../../src/services/attendanceService';
-import type { DraftActor } from '../../src/services/eventDraftService';
+
 import { readdir, mkdtemp, copyFile, rm } from 'node:fs/promises';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';

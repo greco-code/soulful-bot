@@ -18,7 +18,7 @@ sequence is separate from the completed product milestones and pending productio
 - [x] R2: Varied inputs, generated operation sequences and mutation checks.
 - [x] R3: Confirmed defect fixes and stronger test gate; required before R4.
 - [x] R4: Remove runtime barrel cycles.
-- [ ] R5: Give shared contracts and validation explicit owners.
+- [x] R5: Give shared contracts and validation explicit owners.
 - [ ] R6: Consolidate transaction lifecycle boilerplate.
 - [ ] R7: Separate draft preparation and rendering.
 - [ ] R8: Separate draft confirmation branches within existing transactions.
@@ -74,6 +74,16 @@ The regression ignores erased type-only imports. No function bodies changed. Exi
 startup configuration, event lookup, real bot conversations and roster delivery remain
 covered. 413 unit tests and 152 integration tests on each PostgreSQL 17/18 passed;
 lint:fix, lint, types, build and diff checks passed.
+
+R5 verified: shared DraftActor/EventScope contracts now live in types/scope, while
+DraftInputError and object/key/text/integer/Telegram-ID validation live in utils/input.
+Consumers migrated before obsolete exports were removed; event/venue/snapshot rules
+remain in their event module. Function bodies and names were moved unchanged; a
+TypeScript declaration comparison found no other body/declaration changes across the
+44 modified application files. Added characterisation of exact error text, trimming,
+UTF-16 text limits and distinct setting/ID bounds, passing before and after extraction.
+416 unit tests and 152 integration tests on each PostgreSQL 17/18 passed; lint:fix,
+lint, types, build, runtime-cycle and diff checks passed.
 
 ## Current state
 

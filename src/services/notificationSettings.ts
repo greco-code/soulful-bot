@@ -1,7 +1,7 @@
+import { DraftInputError, integer, keys, object } from '../utils/input';
 import { eventLabel } from './eventDiscoveryValues';
 import type { EventCard } from './eventDiscoveryService';
 import type { PoolClient } from 'pg';
-import { DraftInputError, integer, keys, object } from './eventDraftValues';
 
 export const notificationKinds = ['announcement', 'minimum_reached', 'below_minimum'] as const;
 

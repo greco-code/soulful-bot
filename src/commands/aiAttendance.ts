@@ -1,3 +1,4 @@
+import { DraftInputError } from '../utils/input';
 import type { BotContext } from '../types';
 import type { AppConfig } from '../config/config';
 import type { EventIntent } from '../ai/eventIntent';
@@ -8,7 +9,7 @@ import { attendanceReviews } from '../services/attendanceReviews';
 import type { AttendanceActor, AttendanceEvent } from '../services/attendanceReviewService';
 import { attendance } from '../services/attendance';
 import { attendanceMessage } from './attendance';
-import { DraftInputError, torontoDate } from '../services/eventDraftValues';
+import { torontoDate } from '../services/eventDraftValues';
 import { mentionsBot } from '../utils/botMention';
 import { chatTopic } from '../middleware/organisation';
 import { adminSessions } from '../services/adminSessions';

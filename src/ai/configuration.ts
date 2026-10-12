@@ -1,7 +1,7 @@
+import { DraftInputError } from '../utils/input';
 import type { EventIntent } from './eventIntent';
 import { AiError } from './eventIntent';
 import type { EventDraftService } from '../services/eventDraftService';
-import { DraftInputError } from '../services/eventDraftValues';
 
 type Configuration = Awaited<ReturnType<EventDraftService['configuration']>>;
 

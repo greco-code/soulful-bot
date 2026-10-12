@@ -582,9 +582,7 @@ it('keeps creation context after schedule validation fails, instead of treating 
   jest
     .mocked(eventDrafts.prepare)
     .mockRejectedValueOnce(
-      new (await import('../src/services/eventDraftValues')).DraftInputError(
-        'Начало должно быть в будущем.',
-      ),
+      new (await import('../src/utils/input')).DraftInputError('Начало должно быть в будущем.'),
     );
   await aiEvents(config)(ctx, jest.fn());
   expect(ctx.adminSession?.form?.kind).toBe('event');

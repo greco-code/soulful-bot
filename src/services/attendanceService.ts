@@ -1,10 +1,10 @@
+import { positiveId, DraftInputError } from '../utils/input';
 import { queueAttendanceDeliveries } from './notificationSettings';
 import { wakeDeliveries } from './deliveryWake';
 import { createHash } from 'node:crypto';
 import type { Pool, PoolClient } from 'pg';
-import { positiveId } from './organisationService';
+
 import { requireAttendanceSource, type AttendanceActor } from './attendanceReviewService';
-import { DraftInputError } from './eventDraftValues';
 
 export type AttendanceAction =
   | { kind: 'register' | 'add_guest' | 'manual_add' | 'manual_remove'; name: string }

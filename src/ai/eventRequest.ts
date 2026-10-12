@@ -1,6 +1,7 @@
+import { DraftInputError } from '../utils/input';
 import type { EventIntent } from './eventIntent';
 import { exactText } from './configuration';
-import { DraftInputError, torontoDate, torontoInstant } from '../services/eventDraftValues';
+import { torontoDate, torontoInstant } from '../services/eventDraftValues';
 
 const clock = new Intl.DateTimeFormat('en-CA', {
   timeZone: 'America/Toronto',

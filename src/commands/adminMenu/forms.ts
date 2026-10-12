@@ -1,3 +1,4 @@
+import { DraftInputError, object, text } from '../../utils/input';
 import { randomUUID } from 'node:crypto';
 import { InlineKeyboard } from 'grammy';
 
@@ -7,7 +8,6 @@ import type { AdminSession, AdminForm } from '../../services/adminSessionService
 
 import { eventDrafts } from '../../services/eventDrafts';
 
-import { DraftInputError, object, text } from '../../services/eventDraftValues';
 import type { Settings } from '../../services/eventDraftValues';
 import {
   defaultEventTemplate,

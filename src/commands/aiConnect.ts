@@ -1,9 +1,10 @@
+import { DraftInputError } from '../utils/input';
 import type { AppConfig } from '../config/config';
 import type { BotContext } from '../types';
 import { adminSessions } from '../services/adminSessions';
 import { organisations } from '../services/organisations';
 import { checkTelegramBinding } from '../services/telegramBinding';
-import { DraftInputError } from '../services/eventDraftValues';
+
 import { mentionsBot } from '../utils/botMention';
 import { chatTopic } from '../middleware/organisation';
 import { logger } from '../utils/logger';

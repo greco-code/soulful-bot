@@ -1,3 +1,5 @@
+import type { DraftActor } from '../types/scope';
+import { DraftInputError, integer, text } from '../utils/input';
 import AbortController from 'abort-controller';
 import { requireReviewRevision, type ReviewRevision } from './deliveryReview';
 import { PinService, queuePin, hasPinApi } from './pinService';
@@ -9,8 +11,7 @@ import { wakeDeliveries } from './deliveryWake';
 import type { Api } from 'grammy';
 import type { Pool, PoolClient } from 'pg';
 import type { Destination } from './organisationService';
-import type { DraftActor } from './eventDraftService';
-import { DraftInputError, integer, text } from './eventDraftValues';
+
 import { classifySendError, registrationKeyboard, registrationLink } from './publicationValues';
 
 export interface Publication {

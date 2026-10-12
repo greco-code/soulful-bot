@@ -1,3 +1,4 @@
+import { DraftInputError } from '../../utils/input';
 import { pinKinds, parsePins } from '../../services/pinService';
 
 import { InlineKeyboard } from 'grammy';
@@ -7,8 +8,6 @@ import { adminSessions } from '../../services/adminSessions';
 import type { AdminSession } from '../../services/adminSessionService';
 import { organisations } from '../../services/organisations';
 import { eventDrafts } from '../../services/eventDrafts';
-
-import { DraftInputError } from '../../services/eventDraftValues';
 
 import { notificationKinds, notificationPolicy } from '../../services/notificationSettings';
 

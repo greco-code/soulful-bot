@@ -1,3 +1,4 @@
+import { DraftInputError } from '../utils/input';
 import { InlineKeyboard } from 'grammy';
 import type { BotContext } from '../types';
 import type { AppConfig } from '../config/config';
@@ -18,7 +19,7 @@ import { adminSessions } from '../services/adminSessions';
 import { organisations } from '../services/organisations';
 import { eventDiscovery } from '../services/eventDiscovery';
 import { eventDrafts } from '../services/eventDrafts';
-import { DraftInputError, torontoDate } from '../services/eventDraftValues';
+import { torontoDate } from '../services/eventDraftValues';
 import { actor, source, useSession, button } from './adminMenu/context';
 import { confirm, dispatch } from './adminMenu/actions';
 import { menuMessage } from '../utils/menuMessage';

@@ -1,8 +1,9 @@
+import { DraftInputError } from '../utils/input';
 import { logger } from '../utils/logger';
 import type { BotContext } from '../types';
 import { pool } from '../db/db';
 import { NotificationService } from '../services/notificationService';
-import { DraftInputError } from '../services/eventDraftValues';
+
 import { eventScope } from '../middleware/organisation';
 
 const notifications = new NotificationService(pool);

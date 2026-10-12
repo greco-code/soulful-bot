@@ -1,3 +1,4 @@
+import type { DraftActor } from '../../src/types/scope';
 import { Pool } from 'pg';
 import { applyMigrations } from '../../src/db/migrations';
 import { OrganisationService } from '../../src/services/organisationService';
@@ -7,7 +8,6 @@ import { EventDiscoveryService } from '../../src/services/eventDiscoveryService'
 import { NotificationService } from '../../src/services/notificationService';
 import { PublicationService } from '../../src/services/publicationService';
 import { PinService } from '../../src/services/pinService';
-import type { DraftActor } from '../../src/services/eventDraftService';
 
 const port = Number(process.env.TEST_PG_PORT);
 

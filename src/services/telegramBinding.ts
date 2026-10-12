@@ -1,6 +1,6 @@
+import { DraftInputError } from '../utils/input';
 import type { Api } from 'grammy';
 import type { BindingTarget } from './setupReview';
-import { DraftInputError } from './eventDraftValues';
 
 export async function checkTelegramBinding(
   api: Pick<Api, 'getChat' | 'getChatMember'>,

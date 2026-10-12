@@ -1,7 +1,6 @@
+import { positiveId, DraftInputError } from '../utils/input';
 import type { Pool } from 'pg';
 import { randomUUID } from 'node:crypto';
-import { positiveId } from './organisationService';
-import { DraftInputError } from './eventDraftValues';
 
 export function validateNickname(value: string): string {
   const nickname = value.trim();

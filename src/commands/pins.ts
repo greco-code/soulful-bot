@@ -1,8 +1,9 @@
+import { DraftInputError } from '../utils/input';
 import type { BotContext } from '../types';
 import { pool } from '../db/db';
 import { PinService } from '../services/pinService';
 import { eventScope } from '../middleware/organisation';
-import { DraftInputError } from '../services/eventDraftValues';
+
 import { logger } from '../utils/logger';
 
 const pins = new PinService(pool);

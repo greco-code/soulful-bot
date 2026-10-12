@@ -1,9 +1,9 @@
+import { positiveId, DraftInputError } from '../../utils/input';
 import type { BotContext } from '../../types';
 import { eventScope } from '../../middleware/organisation';
 import { eventDiscovery } from '../../services/eventDiscovery';
-import { positiveId } from '../../services/organisationService';
+
 import { showEvents, showHistory, discoveryFailure } from '../eventDiscovery';
-import { DraftInputError } from '../../services/eventDraftValues';
 
 export async function eventIdCommand(ctx: BotContext): Promise<void> {
   try {

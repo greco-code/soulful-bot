@@ -1,3 +1,4 @@
+import { DraftInputError, text } from '../../utils/input';
 import { pinKinds, parsePins } from '../../services/pinService';
 import { checkTelegramBinding } from '../../services/telegramBinding';
 
@@ -9,8 +10,6 @@ import { adminSessions } from '../../services/adminSessions';
 import type { AdminSession, AdminForm } from '../../services/adminSessionService';
 import { organisations } from '../../services/organisations';
 import { eventDrafts } from '../../services/eventDrafts';
-
-import { DraftInputError, text } from '../../services/eventDraftValues';
 
 import { notificationKinds, notificationPolicy } from '../../services/notificationSettings';
 

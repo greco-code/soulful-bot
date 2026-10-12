@@ -1,8 +1,6 @@
+import { DraftInputError, object, text } from '../utils/input';
 import {
-  DraftInputError,
   parseSettings,
-  object,
-  text,
   resolveEventDate,
   torontoDate,
   torontoInstant,

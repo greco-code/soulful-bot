@@ -1,10 +1,10 @@
+import { DraftInputError } from '../utils/input';
 import { GrammyError, InlineKeyboard } from 'grammy';
 import type { BotContext } from '../types';
 import type { AppConfig } from '../config/config';
 import { handleProfileAi, resolveProfileReview } from './aiProfile';
 import { playerProfiles } from '../services/playerProfiles';
 import { organisations } from '../services/organisations';
-import { DraftInputError } from '../services/eventDraftValues';
 
 function privateActor(ctx: BotContext): number {
   if (!ctx.from || ctx.chat?.type !== 'private' || ctx.chat.id !== ctx.from.id) {

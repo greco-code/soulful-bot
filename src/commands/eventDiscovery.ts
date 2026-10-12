@@ -1,3 +1,5 @@
+import type { DraftActor } from '../types/scope';
+import { DraftInputError } from '../utils/input';
 import { menuMessage } from '../utils/menuMessage';
 import { InlineKeyboard } from 'grammy';
 import type { Bot, Context } from 'grammy';
@@ -6,8 +8,7 @@ import { eventScope } from '../middleware/organisation';
 import { organisations } from '../services/organisations';
 import { eventDiscovery } from '../services/eventDiscovery';
 import { eventLabel, historyText } from '../services/eventDiscoveryValues';
-import type { DraftActor } from '../services/eventDraftService';
-import { DraftInputError } from '../services/eventDraftValues';
+
 import { publications } from '../services/publications';
 import { registrationLink, publicationReport } from '../services/publicationValues';
 import { logger } from '../utils/logger';

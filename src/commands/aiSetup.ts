@@ -1,3 +1,4 @@
+import { DraftInputError } from '../utils/input';
 import { randomUUID } from 'node:crypto';
 import { InlineKeyboard } from 'grammy';
 import type { BotContext } from '../types';
@@ -5,7 +6,7 @@ import { AiError, type EventIntent } from '../ai/eventIntent';
 import type { AdminSession, AdminSessionService } from '../services/adminSessionService';
 import type { EventDraftService } from '../services/eventDraftService';
 import type { SetupReview, BindingTarget } from '../services/setupReview';
-import { DraftInputError } from '../services/eventDraftValues';
+
 import { organisations } from '../services/organisations';
 import { adminSessions } from '../services/adminSessions';
 import { checkTelegramBinding } from '../services/telegramBinding';

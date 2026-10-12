@@ -1,6 +1,6 @@
+import type { DraftActor } from '../types/scope';
+import { DraftInputError } from '../utils/input';
 import type { PoolClient } from 'pg';
-import type { DraftActor } from './eventDraftService';
-import { DraftInputError } from './eventDraftValues';
 
 export function personalSource(actor: DraftActor): boolean {
   return actor.privateChat === true && actor.chatId === actor.actorId && actor.topicId === 0;
