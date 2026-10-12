@@ -19,8 +19,6 @@ services:
     build: .
     container_name: soulful-bot
     command: /usr/local/bin/wait-for-it.sh postgres:5432 -- node build/index.js
-    ports:
-      - "3000:3000"
     environment:
       BOT_TOKEN: ${BOT_TOKEN}
       ADMIN_ID: ${ADMIN_ID}

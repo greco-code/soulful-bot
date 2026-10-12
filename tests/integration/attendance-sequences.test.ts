@@ -1,13 +1,13 @@
 import { Pool } from 'pg';
 import { applyMigrations } from '../../src/db/migrations';
-import { OrganisationService } from '../../src/services/organisationService';
+import { OrganisationService } from '../../src/features/organisations/organisationService';
 import {
   AttendanceService,
   type AttendanceAction,
   type AttendanceRequest,
   type AttendanceResult,
   type AttendanceStatus,
-} from '../../src/services/attendanceService';
+} from '../../src/features/attendance/attendanceService';
 
 const port = Number(process.env.TEST_PG_PORT);
 

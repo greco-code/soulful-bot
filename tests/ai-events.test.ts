@@ -1,16 +1,19 @@
-import { aiEvents } from '../src/commands/aiEvents';
+import { aiEvents } from '../src/features/administration/commands/aiEvents';
 import { interpretEvent } from '../src/ai/gemini';
 import { AiError } from '../src/ai/eventIntent';
-import { adminSessions } from '../src/services/adminSessions';
-import { eventDrafts } from '../src/services/eventDrafts';
-import { eventDiscovery } from '../src/services/eventDiscovery';
-import { organisations } from '../src/services/organisations';
+import { adminSessions } from '../src/features/administration/adminSessions';
+import { eventDrafts } from '../src/features/events/eventDrafts';
+import { eventDiscovery } from '../src/features/events/eventDiscovery';
+import { organisations } from '../src/features/organisations/organisations';
 import { context, user, message, botInfo } from './fixtures';
-import type { AdminSession } from '../src/services/adminSessionService';
-import { confirm, dispatch } from '../src/commands/adminMenu/actions';
+import type { AdminSession } from '../src/features/administration/adminSessionService';
+import { confirm, dispatch } from '../src/features/administration/menu/actions';
 
 jest.mock('../src/ai/gemini', () => ({ interpretEvent: jest.fn() }));
-jest.mock('../src/commands/adminMenu/actions', () => ({ confirm: jest.fn(), dispatch: jest.fn() }));
+jest.mock('../src/features/administration/menu/actions', () => ({
+  confirm: jest.fn(),
+  dispatch: jest.fn(),
+}));
 
 const config = { apiKey: 'synthetic-key', model: 'gemini-2.5-flash' };
 
@@ -606,7 +609,7 @@ it('still rejects plain private confirmation without replying to the reviewed pr
 });
 
 it('routes admin attendance to one reviewed operation without a second AI call', async () => {
-  const { attendanceReviews } = await import('../src/services/attendanceReviews');
+  const { attendanceReviews } = await import('../src/features/attendance/attendanceReviews');
   const { ctx } = privateContext('Добавь участника Vesper на Hall');
 
   const row = {

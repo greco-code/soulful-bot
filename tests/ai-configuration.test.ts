@@ -1,4 +1,4 @@
-import { configurationChange } from '../src/ai/configuration';
+import { configurationChange } from '../src/features/events/configuration';
 import { parseEventIntent } from '../src/ai/eventIntent';
 import type { EventIntent } from '../src/ai/eventIntent';
 

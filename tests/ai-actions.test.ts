@@ -1,5 +1,5 @@
 import { eventIntent, parseEventIntent } from '../src/ai/eventIntent';
-import { toAdminAction } from '../src/ai/adminActions';
+import { toAdminAction } from '../src/features/administration/adminActions';
 
 const empty = {
   venueRef: null,

@@ -25,7 +25,7 @@ sequence is separate from the completed product milestones and pending productio
 - [x] R9: Separate conversational orchestration and typed internal dispatch.
 - [x] R10: Separate navigation from feature menu operations.
 - [x] R11: Characterise and consolidate equivalent legacy command operations.
-- [ ] R12: Feature organisation, unused dependency removal and onboarding.
+- [x] R12: Feature organisation, unused dependency removal and onboarding.
 - [ ] R13: Independent final architecture/code review and verification.
 
 R1 acceptance scenarios: preview causes no event or publication; reply confirmation
@@ -158,6 +158,26 @@ snapshots/announcements, and guest exclusion/repeated immediate notifications wi
 broadcast intents. 446 unit tests and 159 integration tests on each PostgreSQL 17/18
 passed; lint:fix, lint, types, build, unused declarations, runtime-cycle and diff checks
 passed. No SQL, migrations, confirmation requirements or delivery retries changed.
+
+R12 verified: 88 modules now live with events, attendance, administration, organisations,
+profiles or delivery. Startup/ordered routing, PostgreSQL infrastructure, shared transport
+helpers and Gemini/wire-schema code remain outside features. Consumer imports and mocks
+were migrated before temporary bridges and obsolete cross-feature barrels were removed;
+compiled legacy paths were cleared before rebuilding. Delivery preference instances now
+belong to delivery rather than menu context. AST comparison verified all 197 moved
+top-level functions/classes/arrow functions retain their bodies, including registration
+order and guards. Final regressions caught an accidental guard removal during import
+cleanup (unit and real-conversation failures); original registrations were restored and
+every suite rerun green. Unused Express, dotenv, dotenv-cli and HTTP port exposure were
+removed; retained dependency versions are unchanged. README onboarding now describes
+the actual code map, development commands, test workflow and release boundaries, with
+verified local links. 446 unit tests and 159 integration tests on each PostgreSQL 17/18
+passed; lint:fix, lint, types, build, unused declarations, runtime-cycle and diff checks
+passed. Frozen-lockfile Docker build and network-disabled Linux Node 24.21.0 package
+smoke checks passed: all six features/16 migrations are present, obsolete outputs/unused
+packages and secret environment files are absent. Development Compose validates with
+placeholder configuration. No schema, provider contract, deployment or live resource
+was changed; final independent review remains R13.
 
 ## Current state
 

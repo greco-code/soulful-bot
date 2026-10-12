@@ -1,4 +1,4 @@
-import { eventRequestValues } from '../src/ai/eventRequest';
+import { eventRequestValues } from '../src/features/events/eventRequest';
 import type { EventIntent } from '../src/ai/eventIntent';
 
 const intent: EventIntent = {

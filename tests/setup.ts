@@ -2,15 +2,19 @@
 jest.mock('pg', () => {
   throw new Error('Tests must mock the database boundary');
 });
-jest.mock('dotenv', () => {
-  throw new Error('Tests must not load environment files');
-});
+jest.mock(
+  'dotenv',
+  () => {
+    throw new Error('Tests must not load environment files');
+  },
+  { virtual: true },
+);
 jest.mock('../src/utils/logger', () => ({
   logger: { info: jest.fn(), warn: jest.fn(), error: jest.fn(), debug: jest.fn() },
 }));
 
 export const database = { query: jest.fn(), release: jest.fn() };
-jest.mock('../src/services/attendanceReviews', () => ({
+jest.mock('../src/features/attendance/attendanceReviews', () => ({
   attendanceReviews: {
     get: jest.fn(),
     events: jest.fn(),
@@ -19,7 +23,7 @@ jest.mock('../src/services/attendanceReviews', () => ({
     cancel: jest.fn(),
   },
 }));
-jest.mock('../src/services/playerProfiles', () => ({
+jest.mock('../src/features/profiles/playerProfiles', () => ({
   playerProfiles: {
     get: jest.fn(),
     save: jest.fn(),
@@ -39,7 +43,7 @@ export const network = jest.fn(() => {
 jest.mock('node-fetch', () => ({ __esModule: true, default: network }));
 afterEach(() => expect(network).not.toHaveBeenCalled());
 
-jest.mock('../src/services/organisations', () => ({
+jest.mock('../src/features/organisations/organisations', () => ({
   organisations: {
     resolve: jest.fn(),
     recordChatTitle: jest.fn(),
@@ -55,7 +59,7 @@ jest.mock('../src/services/organisations', () => ({
   },
 }));
 
-jest.mock('../src/services/attendance', () => ({
+jest.mock('../src/features/attendance/attendance', () => ({
   attendance: {
     change: jest.fn(),
     setCapacity: jest.fn(),
@@ -63,7 +67,7 @@ jest.mock('../src/services/attendance', () => ({
   },
 }));
 
-jest.mock('../src/services/eventDrafts', () => ({
+jest.mock('../src/features/events/eventDrafts', () => ({
   eventDrafts: {
     prepare: jest.fn(),
     confirm: jest.fn(),
@@ -73,11 +77,11 @@ jest.mock('../src/services/eventDrafts', () => ({
   },
 }));
 
-jest.mock('../src/services/publications', () => ({
+jest.mock('../src/features/delivery/publications', () => ({
   publications: { createLegacy: jest.fn(), publish: jest.fn(), status: jest.fn() },
 }));
 
-jest.mock('../src/services/eventDiscovery', () => ({
+jest.mock('../src/features/events/eventDiscovery', () => ({
   eventDiscovery: {
     attendanceSummary: jest.fn(),
     roster: jest.fn(),
@@ -91,7 +95,7 @@ jest.mock('../src/services/eventDiscovery', () => ({
   },
 }));
 
-jest.mock('../src/services/adminSessions', () => ({
+jest.mock('../src/features/administration/adminSessions', () => ({
   adminSessions: {
     load: jest.fn(),
     change: jest.fn(),
@@ -115,6 +119,6 @@ jest.mock('@google/genai', () => ({
   GoogleGenAI: jest.fn(() => ({ models: { generateContent: aiGenerate } })),
 }));
 
-jest.mock('../src/services/broadcasts', () => ({
+jest.mock('../src/features/delivery/broadcasts', () => ({
   broadcasts: { prepare: jest.fn(), send: jest.fn() },
 }));

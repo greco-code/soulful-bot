@@ -1,9 +1,9 @@
 import { Api, Context, Transformer } from 'grammy';
-import { BotContext } from '../src/types';
-import type { Destination } from '../src/services/organisationService';
+import { BotContext } from '../src/types/index';
+import type { Destination } from '../src/features/organisations/organisationService';
 import { network } from './setup';
 import type { Update, User } from 'grammy/types';
-import type { Event } from '../src/models/event';
+import type { Event } from '../src/features/events/event';
 
 export const destination: Destination = {
   id: 1,

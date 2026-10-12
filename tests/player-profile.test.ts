@@ -1,10 +1,10 @@
 import type { Transformer } from 'grammy';
-import { profileText, profileCallback } from '../src/commands/playerProfile';
-import { playerProfiles } from '../src/services/playerProfiles';
-import { organisations } from '../src/services/organisations';
+import { profileText, profileCallback } from '../src/features/profiles/commands/playerProfile';
+import { playerProfiles } from '../src/features/profiles/playerProfiles';
+import { organisations } from '../src/features/organisations/organisations';
 import { context, user, message, botInfo } from './fixtures';
 
-import { validateNickname } from '../src/services/playerProfileService';
+import { validateNickname } from '../src/features/profiles/playerProfileService';
 
 it('trims game nicknames and accepts Unicode without treating names as account identifiers', () => {
   expect(validateNickname(' Vesper ')).toBe('Vesper');
@@ -122,8 +122,8 @@ it('ignores expired/stale nickname replies and rejects a mismatched private acto
 
 it('routes non-admin private Start through the full bot without invoking AI', async () => {
   const { Bot } = await import('grammy');
-  const { setupBotCommands } = await import('../src/commands/handlers');
-  const { adminSessions } = await import('../src/services/adminSessions');
+  const { setupBotCommands } = await import('../src/bot');
+  const { adminSessions } = await import('../src/features/administration/adminSessions');
   const { aiGenerate } = await import('./setup');
 
   jest.mocked(adminSessions.load).mockResolvedValue({
@@ -164,7 +164,7 @@ it('routes non-admin private Start through the full bot without invoking AI', as
 });
 
 it('uses private AI to prepare a self nickname review without saving until confirmation', async () => {
-  const { handleProfileAi } = await import('../src/commands/aiProfile');
+  const { handleProfileAi } = await import('../src/features/profiles/commands/aiProfile');
   const { aiGenerate } = await import('./setup');
   const { ctx } = privateContext('Мой ник Vesper');
   const profile = { nickname: null, input_message_id: null, input_expires_at: null };
@@ -207,7 +207,7 @@ it('uses private AI to prepare a self nickname review without saving until confi
 });
 
 it('rejects model-supplied admin actions or invented nicknames in private profile mode', async () => {
-  const { handleProfileAi } = await import('../src/commands/aiProfile');
+  const { handleProfileAi } = await import('../src/features/profiles/commands/aiProfile');
   const { aiGenerate } = await import('./setup');
   const { ctx } = privateContext('Мой ник Vesper');
   const profile = { nickname: null, input_message_id: null, input_expires_at: null };
@@ -253,7 +253,7 @@ it('rejects model-supplied admin actions or invented nicknames in private profil
 });
 
 it('confirms only the current private nickname review locally without an AI call', async () => {
-  const { handleProfileAi } = await import('../src/commands/aiProfile');
+  const { handleProfileAi } = await import('../src/features/profiles/commands/aiProfile');
   const { aiGenerate } = await import('./setup');
   const { ctx } = privateContext('да');
 
@@ -281,7 +281,7 @@ it('confirms only the current private nickname review locally without an AI call
 });
 
 it('keeps profile commands available on AI quota failure without saving a proposal', async () => {
-  const { handleProfileAi } = await import('../src/commands/aiProfile');
+  const { handleProfileAi } = await import('../src/features/profiles/commands/aiProfile');
   const { aiGenerate } = await import('./setup');
   const { ctx, telegram } = privateContext('Мой ник Vesper');
 
@@ -299,7 +299,7 @@ it('keeps profile commands available on AI quota failure without saving a propos
 });
 
 it('does not interpret or confirm profiles from a group or forged private actor', async () => {
-  const { handleProfileAi } = await import('../src/commands/aiProfile');
+  const { handleProfileAi } = await import('../src/features/profiles/commands/aiProfile');
   const { aiGenerate } = await import('./setup');
   const group = context({ update_id: 1, message: { ...message, text: 'Мой ник Vesper' } });
 
@@ -316,7 +316,7 @@ it('does not interpret or confirm profiles from a group or forged private actor'
 });
 
 it('requires text confirmation to reply to the current profile review without calling AI again', async () => {
-  const { handleProfileAi } = await import('../src/commands/aiProfile');
+  const { handleProfileAi } = await import('../src/features/profiles/commands/aiProfile');
   const { aiGenerate } = await import('./setup');
   const { ctx } = privateContext('да');
 

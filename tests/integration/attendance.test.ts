@@ -1,7 +1,10 @@
 import { Pool } from 'pg';
 import { applyMigrations } from '../../src/db/migrations';
-import { OrganisationService } from '../../src/services/organisationService';
-import { AttendanceService, AttendanceRequest } from '../../src/services/attendanceService';
+import { OrganisationService } from '../../src/features/organisations/organisationService';
+import {
+  AttendanceService,
+  AttendanceRequest,
+} from '../../src/features/attendance/attendanceService';
 
 const port = Number(process.env.TEST_PG_PORT);
 
@@ -285,7 +288,7 @@ it('enforces user uniqueness and guest-host integrity in PostgreSQL and protects
 });
 
 it('snapshots personal nicknames for signup and guests, preserves replays/history and falls back after clearing', async () => {
-  const { PlayerProfileService } = await import('../../src/services/playerProfileService');
+  const { PlayerProfileService } = await import('../../src/features/profiles/playerProfileService');
   const profiles = new PlayerProfileService(pool);
 
   await profiles.save(100, 'Vesper');
@@ -318,7 +321,7 @@ it('snapshots personal nicknames for signup and guests, preserves replays/histor
 });
 
 it('isolates persisted profile prompts by actor, expires old input and preserves Unicode', async () => {
-  const { PlayerProfileService } = await import('../../src/services/playerProfileService');
+  const { PlayerProfileService } = await import('../../src/features/profiles/playerProfileService');
   const profiles = new PlayerProfileService(pool);
 
   await profiles.save(100, 'Vesper');
@@ -339,7 +342,8 @@ it('isolates persisted profile prompts by actor, expires old input and preserves
 });
 
 it('confirms scoped AI attendance once with nickname/capacity safeguards and rejects a foreign confirmation source', async () => {
-  const { AttendanceReviewService } = await import('../../src/services/attendanceReviewService');
+  const { AttendanceReviewService } =
+    await import('../../src/features/attendance/attendanceReviewService');
   const reviews = new AttendanceReviewService(pool);
 
   const actor = {
@@ -375,7 +379,8 @@ it('confirms scoped AI attendance once with nickname/capacity safeguards and rej
 });
 
 it('rejects revoked administrators, stale event revisions, expired reviews and replaced removal targets', async () => {
-  const { AttendanceReviewService } = await import('../../src/services/attendanceReviewService');
+  const { AttendanceReviewService } =
+    await import('../../src/features/attendance/attendanceReviewService');
   const reviews = new AttendanceReviewService(pool);
 
   const actor = {
@@ -437,7 +442,8 @@ it('rejects revoked administrators, stale event revisions, expired reviews and r
 });
 
 it('keeps participant AI choices within the registration destination and enforces capacity across concurrent reviews', async () => {
-  const { AttendanceReviewService } = await import('../../src/services/attendanceReviewService');
+  const { AttendanceReviewService } =
+    await import('../../src/features/attendance/attendanceReviewService');
   const reviews = new AttendanceReviewService(pool);
 
   const actor = {

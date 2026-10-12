@@ -1,15 +1,19 @@
-import { handleAiSetup, setupPerson, type SetupContext } from '../src/commands/aiSetup';
-import { aiConnect } from '../src/commands/aiConnect';
-import { confirm } from '../src/commands/adminMenu/actions';
-import { showForm } from '../src/commands/adminMenu/forms';
-import { preview, field } from '../src/commands/adminMenu/formActions';
-import { checkTelegramBinding } from '../src/services/telegramBinding';
-import { organisations } from '../src/services/organisations';
-import { adminSessions } from '../src/services/adminSessions';
-import { eventDrafts } from '../src/services/eventDrafts';
+import {
+  handleAiSetup,
+  setupPerson,
+  type SetupContext,
+} from '../src/features/organisations/commands/aiSetup';
+import { aiConnect } from '../src/features/organisations/commands/aiConnect';
+import { confirm } from '../src/features/administration/menu/actions';
+import { showForm } from '../src/features/administration/menu/forms';
+import { preview, field } from '../src/features/administration/menu/formActions';
+import { checkTelegramBinding } from '../src/features/organisations/telegramBinding';
+import { organisations } from '../src/features/organisations/organisations';
+import { adminSessions } from '../src/features/administration/adminSessions';
+import { eventDrafts } from '../src/features/events/eventDrafts';
 import { parseEventIntent, type EventIntent } from '../src/ai/eventIntent';
-import type { AdminSession } from '../src/services/adminSessionService';
-import type { EventDraftService } from '../src/services/eventDraftService';
+import type { AdminSession } from '../src/features/administration/adminSessionService';
+import type { EventDraftService } from '../src/features/events/eventDraftService';
 import { context, message, user, botInfo } from './fixtures';
 
 const session: AdminSession = {

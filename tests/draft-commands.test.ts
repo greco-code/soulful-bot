@@ -1,10 +1,10 @@
 import { DraftInputError } from '../src/utils/input';
-import { publications } from '../src/services/publications';
-import { draftCommand, draftCallback } from '../src/commands/drafts';
-import { eventDrafts } from '../src/services/eventDrafts';
+import { publications } from '../src/features/delivery/publications';
+import { draftCommand, draftCallback } from '../src/features/events/commands/drafts';
+import { eventDrafts } from '../src/features/events/eventDrafts';
 
 import { context, callback, message, user } from './fixtures';
-import { adminSessions } from '../src/services/adminSessions';
+import { adminSessions } from '../src/features/administration/adminSessions';
 
 function adminContext(text: string) {
   const result = context({ update_id: 1, message: { ...message, text } });

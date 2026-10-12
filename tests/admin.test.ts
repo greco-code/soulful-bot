@@ -1,15 +1,15 @@
-import { eventDiscovery } from '../src/services/eventDiscovery';
-import { organisations } from '../src/services/organisations';
+import { eventDiscovery } from '../src/features/events/eventDiscovery';
+import { organisations } from '../src/features/organisations/organisations';
 import { Bot, Transformer } from 'grammy';
 import { network, database } from './setup';
-import { setupBotCommands } from '../src/commands/handlers';
-import { EventService } from '../src/services';
-import { attendance } from '../src/services/attendance';
+import { setupBotCommands } from '../src/bot';
+import { EventService } from '../src/features/events/eventService';
+import { attendance } from '../src/features/attendance/attendance';
 import { updateAttendeeList } from '../src/utils/updateList';
-import { MessageText } from '../src/const';
+import { MessageText } from '../src/const/index';
 import { botInfo, event, message, user, destination } from './fixtures';
 
-jest.mock('../src/services', () => ({
+jest.mock('../src/features/events/eventService', () => ({
   EventService: { getEventByMessageId: jest.fn(), updateEventDescription: jest.fn() },
 }));
 jest.mock('../src/utils/updateList', () => ({ updateAttendeeList: jest.fn() }));

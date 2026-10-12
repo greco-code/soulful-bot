@@ -4,9 +4,9 @@ import { Bot, type Context, type Transformer } from 'grammy';
 import type { Message, Update, User } from 'grammy/types';
 import type { GenerateContentParameters } from '@google/genai';
 import { applyMigrations } from '../../src/db/migrations';
-import { OrganisationService } from '../../src/services/organisationService';
-import { EventDraftService } from '../../src/services/eventDraftService';
-import { AdminSessionService } from '../../src/services/adminSessionService';
+import { OrganisationService } from '../../src/features/organisations/organisationService';
+import { EventDraftService } from '../../src/features/events/eventDraftService';
+import { AdminSessionService } from '../../src/features/administration/adminSessionService';
 
 import type { EventIntent } from '../../src/ai/eventIntent';
 
@@ -109,7 +109,7 @@ function storedMessage(chatId: number, messageId: number): Message.TextMessage {
 
 async function createBot() {
   // Load routing after the disposable pool exists, so all singletons use that pool.
-  const { setupBotCommands } = await import('../../src/commands/handlers');
+  const { setupBotCommands } = await import('../../src/bot');
   const instance = new Bot('999:synthetic-test-only', { botInfo });
 
   const transport = async (

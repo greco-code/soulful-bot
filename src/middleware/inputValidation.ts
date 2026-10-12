@@ -1,7 +1,7 @@
 import { Context } from 'grammy';
-import { logger } from '../utils';
-import { MessageText, Limits } from '../const';
-import { isIdValid } from '../utils';
+import { logger } from '../utils/index';
+import { MessageText, Limits } from '../const/index';
+import { isIdValid } from '../utils/index';
 import { BotContext } from '../types/context';
 
 export const validateUserId = async (ctx: Context, next: () => Promise<void>) => {

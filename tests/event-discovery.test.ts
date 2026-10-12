@@ -1,10 +1,10 @@
-import { eventsCommand, discoveryCallback } from '../src/commands/eventDiscovery';
-import { eventIdCommand } from '../src/commands/admin/history';
-import { eventDiscovery } from '../src/services/eventDiscovery';
-import { eventLabel } from '../src/services/eventDiscoveryValues';
-import { publicationReport } from '../src/services/publicationValues';
+import { eventsCommand, discoveryCallback } from '../src/features/events/commands/eventDiscovery';
+import { eventIdCommand } from '../src/features/attendance/commands/history';
+import { eventDiscovery } from '../src/features/events/eventDiscovery';
+import { eventLabel } from '../src/features/events/eventDiscoveryValues';
+import { publicationReport } from '../src/features/delivery/publicationValues';
 import { context, callback, message, destination } from './fixtures';
-import type { EventCard } from '../src/services/eventDiscoveryService';
+import type { EventCard } from '../src/features/events/eventDiscoveryService';
 
 const card: EventCard = {
   revision: 0,

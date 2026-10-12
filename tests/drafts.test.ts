@@ -4,7 +4,7 @@ import {
   renderEvent,
   parseSettings,
   parseVenue,
-} from '../src/services/eventDraftValues';
+} from '../src/features/events/eventDraftValues';
 
 const defaults = {
   startTime: '17:00',

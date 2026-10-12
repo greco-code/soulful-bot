@@ -3,13 +3,13 @@ import {
   renderAnnouncement,
   resolveSettings,
   type EventSnapshot,
-} from '../src/services/eventDraftValues';
+} from '../src/features/events/eventDraftValues';
 import {
   defaultEventTemplate,
   defaultAnnouncementTemplate,
   settingsSummary,
   venueSummary,
-} from '../src/services/eventPresentation';
+} from '../src/features/events/eventPresentation';
 
 const snapshot: EventSnapshot = {
   presentationVersion: 2,

@@ -1,6 +1,10 @@
 import { parseEventIntent, type EventIntent } from '../src/ai/eventIntent';
-import { parseSettings, resolveEventDate, torontoInstant } from '../src/services/eventDraftValues';
-import { validateNickname } from '../src/services/playerProfileService';
+import {
+  parseSettings,
+  resolveEventDate,
+  torontoInstant,
+} from '../src/features/events/eventDraftValues';
+import { validateNickname } from '../src/features/profiles/playerProfileService';
 
 const base = {
   venueRef: null,

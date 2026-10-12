@@ -1,4 +1,4 @@
-import type { BotContext } from '../types';
+import type { BotContext } from '../types/index';
 
 export function mentionsBot(ctx: BotContext): boolean {
   return Boolean(

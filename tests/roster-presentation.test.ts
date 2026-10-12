@@ -1,5 +1,5 @@
-import { renderRoster } from '../src/services/rosterPresentation';
-import { updateEventDescription } from '../src/db/event';
+import { renderRoster } from '../src/features/delivery/rosterPresentation';
+import { updateEventDescription } from '../src/features/events/legacyQueries';
 import { database } from './setup';
 
 it('rejects oversized legacy description edits before any database mutation', async () => {

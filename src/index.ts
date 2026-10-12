@@ -1,12 +1,12 @@
 import { pool } from './db/db';
-import { DeliveryWorker } from './services/deliveryWorker';
-import { setDeliveryWake } from './services/deliveryWake';
+import { DeliveryWorker } from './features/delivery/deliveryWorker';
+import { setDeliveryWake } from './features/delivery/deliveryWake';
 import { appConfig } from './config/runtime';
 import { logger } from './utils/logger';
 import { Bot } from 'grammy';
-import { setupBotCommands } from './commands';
-import { organisations } from './services/organisations';
-import { initDb, closeDb } from './db';
+import { setupBotCommands } from './bot';
+import { organisations } from './features/organisations/organisations';
+import { initDb, closeDb } from './db/db';
 
 logger.info(`Environment: ${appConfig.environment}`);
 

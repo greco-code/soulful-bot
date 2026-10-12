@@ -1,8 +1,8 @@
 import { GrammyError, InlineKeyboard } from 'grammy';
-import type { BotContext } from '../types';
-import { adminSessions } from '../services/adminSessions';
+import type { BotContext } from '../types/index';
+import { adminSessions } from '../features/administration/adminSessions';
 import { splitTelegramText } from './splitTelegramText';
-import { eventDiscovery } from '../services/eventDiscovery';
+import { eventDiscovery } from '../features/events/eventDiscovery';
 import { logger } from './logger';
 
 // Only call after authorising the screen. Errors/stale buttons must not overwrite a panel.

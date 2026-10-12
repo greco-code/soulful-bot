@@ -1,0 +1,195 @@
+import type { BotContext } from '../../../types/index';
+import type { AppConfig } from '../../../config/config';
+import { interpretEvent } from '../../../ai/gemini';
+import { AiError } from '../../../ai/eventIntent';
+import { toAdminAction } from '../adminActions';
+import { organisations } from '../../organisations/organisations';
+import { adminSessions } from '../adminSessions';
+import { DraftInputError } from '../../../utils/input';
+import { source, useSession, actor } from '../menu/context';
+import { mentionsBot } from '../../../utils/botMention';
+import { logger } from '../../../utils/logger';
+import { confirmConversation, continuationRequest } from './aiConversation';
+import { loadAiContext } from './aiContext';
+import { dispatchAiAction } from './aiAdminActions';
+
+export function aiEvents(config: AppConfig['ai']) {
+  return async (ctx: BotContext, next: () => Promise<void>): Promise<void> => {
+    const input = ctx.message?.text?.trim();
+    let session = ctx.adminSession;
+    const reply = ctx.message?.reply_to_message;
+
+    const addressed =
+      ctx.chat?.type === 'private' || mentionsBot(ctx) || reply?.from?.id === ctx.me.id;
+
+    if (!input || input.startsWith('/') || input === 'Меню' || !addressed || session?.form?.field) {
+      await next();
+
+      return;
+    }
+
+    if (!config && !session?.form?.ai) {
+      await next();
+
+      return;
+    }
+
+    let progressId: number | undefined;
+
+    try {
+      const user = source(ctx);
+
+      if (!session) {
+        throw new DraftInputError(
+          'Сначала откройте личный чат или настроенный чат администраторов.',
+        );
+      }
+
+      if (
+        session.actor_id !== String(user.actorId) ||
+        session.chat_id !== String(user.chatId) ||
+        (session.topic_id ?? 0) !== user.topicId ||
+        (ctx.destination && ctx.destination.organisation_id !== session.organisation_id)
+      ) {
+        throw new DraftInputError('Нет доступа: нужны права администратора организации.');
+      }
+
+      const permitted = ctx.chat?.type === 'private' ? await organisations.list(user.actorId) : [];
+
+      const appAdmin =
+        ctx.chat?.type === 'private' && (await organisations.isAppAdmin(user.actorId));
+
+      const scoped =
+        session.organisation_id !== null &&
+        (await organisations.canManage(user.actorId, session.organisation_id));
+
+      const selectedOrganisationId = session.organisation_id;
+
+      const allowedOrganisations = permitted.filter(
+        (org) => scoped || org.id !== selectedOrganisationId,
+      );
+
+      if (
+        !scoped &&
+        (ctx.chat?.type !== 'private' || (!allowedOrganisations.length && !appAdmin))
+      ) {
+        throw new DraftInputError('Нет доступа: нужны права администратора организации.');
+      }
+
+      useSession(ctx, session);
+      const owner = scoped ? actor(session) : undefined;
+
+      const responding = Boolean(
+        (scoped || session.organisation_id === null) &&
+        session.form?.ai &&
+        reply?.from?.id === ctx.me.id &&
+        reply.message_id === session.form.ai.messageId,
+      );
+
+      if (await confirmConversation(ctx, session, input, responding, scoped)) {
+        return;
+      }
+
+      if (!config) {
+        throw new AiError('ai_unavailable');
+      }
+
+      if (session.form && !session.form.ai) {
+        throw new DraftInputError(
+          'Есть незавершённая форма. Продолжите её или отмените через /menu.',
+        );
+      }
+
+      if (
+        ctx.chat?.type !== 'private' &&
+        session.form?.ai &&
+        reply?.from?.id === ctx.me.id &&
+        !responding &&
+        !mentionsBot(ctx)
+      ) {
+        throw new DraftInputError(
+          'Вопрос устарел. Ответьте на последний вопрос бота или начните новый запрос с упоминания.',
+        );
+      }
+
+      const { request, referenceTime } = continuationRequest(
+        session,
+        input,
+        responding,
+        ctx.chat?.type === 'private',
+      );
+
+      if (!scoped && session.organisation_id !== null && ctx.chat?.type === 'private') {
+        session = await adminSessions.change(session, { organisationId: null, form: null });
+        useSession(ctx, session);
+      }
+
+      try {
+        const text = '⏳ Обрабатываю запрос… Пожалуйста, подождите.';
+
+        const progress = await ctx.reply(
+          ctx.chat?.type === 'private' ? text : `${ctx.from!.first_name} · ${text}`,
+          {
+            message_thread_id: user.topicId || undefined,
+            disable_notification: true,
+          },
+        );
+
+        progressId = progress.message_id;
+      } catch (error) {
+        logger.warn('AI processing message could not be sent; request continues', {
+          error,
+          operation: 'ai_progress',
+          updateId: ctx.update.update_id,
+        });
+      }
+
+      const context = await loadAiContext(ctx, {
+        session,
+        owner,
+        allowedOrganisations,
+        appAdmin,
+        request,
+        referenceTime,
+        topicId: user.topicId,
+      });
+      const intent = toAdminAction(await interpretEvent(config, request, context.choices));
+
+      await dispatchAiAction(ctx, session, intent, context, request, referenceTime);
+    } catch (error) {
+      logger.warn('AI administration request rejected or failed', {
+        error,
+        operation: 'ai_administration',
+        updateId: ctx.update.update_id,
+      });
+      await ctx.reply(
+        error instanceof DraftInputError ||
+          (error instanceof Error &&
+            ['Нет доступа', 'Нельзя удалить последнего администратора организации'].includes(
+              error.message,
+            ))
+          ? error.message
+          : error instanceof AiError && error.code === 'ai_quota'
+            ? 'Лимит бесплатного ИИ исчерпан. Попробуйте позже или используйте /menu.'
+            : error instanceof AiError && error.code === 'ai_configuration'
+              ? 'Gemini отклонил запрос. Администратору приложения нужно проверить API-ключ и доступ к модели. Пока используйте /menu.'
+              : error instanceof AiError && error.code === 'ai_invalid_response'
+                ? 'Не удалось разобрать запрос. Уточните нужное действие; данные не изменены.'
+                : 'ИИ сейчас недоступен. Попробуйте позже или используйте /menu.',
+        { message_thread_id: ctx.adminActor?.topicId || ctx.destination?.topic_id || undefined },
+      );
+    } finally {
+      if (progressId !== undefined && ctx.chat) {
+        try {
+          await ctx.api.deleteMessage(ctx.chat.id, progressId);
+        } catch (error) {
+          logger.warn('AI processing message could not be removed; result is retained', {
+            error,
+            operation: 'ai_progress_cleanup',
+            updateId: ctx.update.update_id,
+          });
+        }
+      }
+    }
+  };
+}

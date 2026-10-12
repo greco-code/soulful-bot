@@ -1,16 +1,19 @@
-import { handleAiDelivery, notificationChanges } from '../src/commands/aiDelivery';
-import { confirm } from '../src/commands/adminMenu/actions';
-import { NotificationService } from '../src/services/notificationService';
-import { PinService } from '../src/services/pinService';
-import { publications } from '../src/services/publications';
-import { adminSessions } from '../src/services/adminSessions';
-import { eventDiscovery } from '../src/services/eventDiscovery';
-import { organisations } from '../src/services/organisations';
+import {
+  handleAiDelivery,
+  notificationChanges,
+} from '../src/features/delivery/commands/aiDelivery';
+import { confirm } from '../src/features/administration/menu/actions';
+import { NotificationService } from '../src/features/delivery/notificationService';
+import { PinService } from '../src/features/delivery/pinService';
+import { publications } from '../src/features/delivery/publications';
+import { adminSessions } from '../src/features/administration/adminSessions';
+import { eventDiscovery } from '../src/features/events/eventDiscovery';
+import { organisations } from '../src/features/organisations/organisations';
 import { parseEventIntent, type EventIntent } from '../src/ai/eventIntent';
 import { context, user } from './fixtures';
-import type { AdminSession } from '../src/services/adminSessionService';
-import type { EventCard } from '../src/services/eventDiscoveryService';
-import type { EventDraftService } from '../src/services/eventDraftService';
+import type { AdminSession } from '../src/features/administration/adminSessionService';
+import type { EventCard } from '../src/features/events/eventDiscoveryService';
+import type { EventDraftService } from '../src/features/events/eventDraftService';
 
 const base: EventIntent = {
   action: 'set_notifications',
@@ -341,7 +344,7 @@ it('rejects mixed scopes, unknown events and raw destination IDs or executable c
 });
 
 it('prepares an exact attendee broadcast in a private source without sending before confirmation', async () => {
-  const { broadcasts } = await import('../src/services/broadcasts');
+  const { broadcasts } = await import('../src/features/delivery/broadcasts');
   const { ctx } = fixture();
 
   jest.mocked(organisations.canManage).mockResolvedValue(true);
@@ -381,7 +384,7 @@ it('prepares an exact attendee broadcast in a private source without sending bef
 });
 
 it('does not prepare a broadcast when AI invents the announcement text', async () => {
-  const { broadcasts } = await import('../src/services/broadcasts');
+  const { broadcasts } = await import('../src/features/delivery/broadcasts');
   const { ctx } = fixture();
 
   jest.mocked(organisations.canManage).mockResolvedValue(true);

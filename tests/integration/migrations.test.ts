@@ -1,15 +1,22 @@
-import { AdminSessionService } from '../../src/services/adminSessionService';
-import { EventDiscoveryService } from '../../src/services/eventDiscoveryService';
-import { EventDraftService } from '../../src/services/eventDraftService';
+import { AdminSessionService } from '../../src/features/administration/adminSessionService';
+import { EventDiscoveryService } from '../../src/features/events/eventDiscoveryService';
+import { EventDraftService } from '../../src/features/events/eventDraftService';
 import { Pool } from 'pg';
 import { execFileSync, spawnSync } from 'node:child_process';
 import { mkdtemp, readFile, writeFile, rm, copyFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { applyMigrations, assertMigrationsCurrent } from '../../src/db/migrations';
-import { OrganisationService } from '../../src/services/organisationService';
-import { AttendanceService, AttendanceRequest } from '../../src/services/attendanceService';
-import { getEventById, getEventByMessageId, updateEventDescription } from '../../src/db/event';
+import { OrganisationService } from '../../src/features/organisations/organisationService';
+import {
+  AttendanceService,
+  AttendanceRequest,
+} from '../../src/features/attendance/attendanceService';
+import {
+  getEventById,
+  getEventByMessageId,
+  updateEventDescription,
+} from '../../src/features/events/legacyQueries';
 
 jest.mock('../../src/db/db', () => ({ getDbClient: () => pool.connect() }));
 jest.mock('../../src/utils/logger', () => ({
@@ -516,7 +523,7 @@ it('restores a custom-format backup with data, constraints, sequences, and migra
     [org],
   );
 
-  const { BroadcastService } = await import('../../src/services/broadcastService');
+  const { BroadcastService } = await import('../../src/features/delivery/broadcastService');
 
   await new BroadcastService(pool).prepare(
     { ...actor, chatId: 123, privateChat: true },
@@ -603,7 +610,8 @@ it('restores a custom-format backup with data, constraints, sequences, and migra
       expect((await restored.query(query)).rows).toEqual((await pool.query(query)).rows);
     }
 
-    const { AttendanceReviewService } = await import('../../src/services/attendanceReviewService');
+    const { AttendanceReviewService } =
+      await import('../../src/features/attendance/attendanceReviewService');
 
     expect(
       (

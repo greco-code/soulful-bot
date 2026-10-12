@@ -1,17 +1,20 @@
 import { DraftInputError } from '../src/utils/input';
-import { NotificationService } from '../src/services/notificationService';
+import { NotificationService } from '../src/features/delivery/notificationService';
 import {
   personalMenu,
   personalCallback,
   personalText,
   personalEventCallback,
-} from '../src/commands/personalAdmin';
-import { applyFormInput, formFieldHint } from '../src/commands/adminFormValues';
-import { adminSessions } from '../src/services/adminSessions';
-import type { AdminSession } from '../src/services/adminSessionService';
-import { eventDrafts } from '../src/services/eventDrafts';
-import { organisations } from '../src/services/organisations';
-import { eventDiscovery } from '../src/services/eventDiscovery';
+} from '../src/features/administration/commands/personalAdmin';
+import {
+  applyFormInput,
+  formFieldHint,
+} from '../src/features/administration/commands/adminFormValues';
+import { adminSessions } from '../src/features/administration/adminSessions';
+import type { AdminSession } from '../src/features/administration/adminSessionService';
+import { eventDrafts } from '../src/features/events/eventDrafts';
+import { organisations } from '../src/features/organisations/organisations';
+import { eventDiscovery } from '../src/features/events/eventDiscovery';
 import { context, user, botInfo, message } from './fixtures';
 
 const session: AdminSession = {
@@ -767,7 +770,7 @@ it('edits the existing menu on button navigation, acknowledges first and does no
 });
 
 it('offers separate opt-in pins and keeps draft toggles local until reviewed confirmation', async () => {
-  const { PinService } = await import('../src/services/pinService');
+  const { PinService } = await import('../src/features/delivery/pinService');
 
   const configure = jest.spyOn(PinService.prototype, 'configure').mockResolvedValue({
     defaults: {},

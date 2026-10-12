@@ -1,8 +1,11 @@
-import { attendanceHistoryCommand, eventIdCommand } from '../src/commands/admin/history';
-import { eventDiscovery } from '../src/services/eventDiscovery';
-import { organisations } from '../src/services/organisations';
+import {
+  attendanceHistoryCommand,
+  eventIdCommand,
+} from '../src/features/attendance/commands/history';
+import { eventDiscovery } from '../src/features/events/eventDiscovery';
+import { organisations } from '../src/features/organisations/organisations';
 import { context, message, destination } from './fixtures';
-import { historyText } from '../src/services/eventDiscoveryValues';
+import { historyText } from '../src/features/events/eventDiscoveryValues';
 
 function historyContext(text = '/cancellations 7') {
   const fixture = context({ update_id: 1, message: { ...message, text } });

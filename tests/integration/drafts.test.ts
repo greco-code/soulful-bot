@@ -1,10 +1,10 @@
 import { DraftActor } from '../../src/types/scope';
-import { renderEvent, renderAnnouncement } from '../../src/services/eventDraftValues';
-import type { EventPayload } from '../../src/services/eventDraftTypes';
+import { renderEvent, renderAnnouncement } from '../../src/features/events/eventDraftValues';
+import type { EventPayload } from '../../src/features/events/eventDraftTypes';
 import { Pool } from 'pg';
 import { applyMigrations } from '../../src/db/migrations';
-import { OrganisationService } from '../../src/services/organisationService';
-import { EventDraftService } from '../../src/services/eventDraftService';
+import { OrganisationService } from '../../src/features/organisations/organisationService';
+import { EventDraftService } from '../../src/features/events/eventDraftService';
 
 const port = Number(process.env.TEST_PG_PORT);
 

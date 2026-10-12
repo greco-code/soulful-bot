@@ -1,11 +1,11 @@
-import { aiAttendance } from '../src/commands/aiAttendance';
-import { attendanceReviews } from '../src/services/attendanceReviews';
-import { attendance } from '../src/services/attendance';
+import { aiAttendance } from '../src/features/attendance/commands/aiAttendance';
+import { attendanceReviews } from '../src/features/attendance/attendanceReviews';
+import { attendance } from '../src/features/attendance/attendance';
 import { interpretEvent } from '../src/ai/gemini';
 import { context, message, user, botInfo } from './fixtures';
 import { AiError } from '../src/ai/eventIntent';
 
-import { attendanceAction } from '../src/ai/attendanceIntent';
+import { attendanceAction } from '../src/features/attendance/attendanceIntent';
 
 it('allows only self actions for participants and uses trusted Telegram names', () => {
   expect(attendanceAction({ kind: 'register' }, false, 'Telegram Name', 'Запиши меня')).toEqual({

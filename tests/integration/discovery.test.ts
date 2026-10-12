@@ -1,9 +1,9 @@
 import type { DraftActor } from '../../src/types/scope';
 import { Pool } from 'pg';
 import { applyMigrations } from '../../src/db/migrations';
-import { OrganisationService } from '../../src/services/organisationService';
-import { EventDiscoveryService } from '../../src/services/eventDiscoveryService';
-import { AttendanceService } from '../../src/services/attendanceService';
+import { OrganisationService } from '../../src/features/organisations/organisationService';
+import { EventDiscoveryService } from '../../src/features/events/eventDiscoveryService';
+import { AttendanceService } from '../../src/features/attendance/attendanceService';
 
 import { readdir, mkdtemp, copyFile, rm } from 'node:fs/promises';
 import { join } from 'node:path';
@@ -301,7 +301,7 @@ it('reads authoritative attendance totals and paginated names with organisation 
 });
 
 it('sends a reviewed broadcast once, rejects changed recipients and preserves uncertain outcomes across restart', async () => {
-  const { BroadcastService } = await import('../../src/services/broadcastService');
+  const { BroadcastService } = await import('../../src/features/delivery/broadcastService');
   const broadcasts = new BroadcastService(pool);
 
   await pool.query('INSERT INTO attendees(event_id,user_id,name) VALUES($1,100,$2)', [
@@ -346,7 +346,7 @@ it('sends a reviewed broadcast once, rejects changed recipients and preserves un
 });
 
 it('rejects foreign, expired, revoked and rerouted broadcast reviews without sending', async () => {
-  const { BroadcastService } = await import('../../src/services/broadcastService');
+  const { BroadcastService } = await import('../../src/features/delivery/broadcastService');
   const broadcasts = new BroadcastService(pool);
   const api = { sendMessage: jest.fn() };
 
@@ -386,7 +386,7 @@ it('rejects foreign, expired, revoked and rerouted broadcast reviews without sen
 });
 
 it('persists private nickname reviews and atomically rejects foreign, stale and replayed confirmation', async () => {
-  const { PlayerProfileService } = await import('../../src/services/playerProfileService');
+  const { PlayerProfileService } = await import('../../src/features/profiles/playerProfileService');
   const profiles = new PlayerProfileService(pool);
 
   await profiles.save(100, 'Old');
@@ -425,7 +425,8 @@ it('persists private nickname reviews and atomically rejects foreign, stale and 
 });
 
 it('persists all preview message IDs across restart for completion cleanup', async () => {
-  const { AdminSessionService } = await import('../../src/services/adminSessionService');
+  const { AdminSessionService } =
+    await import('../../src/features/administration/adminSessionService');
   const menus = new AdminSessionService(pool);
   const initial = await menus.load(10, 10);
 

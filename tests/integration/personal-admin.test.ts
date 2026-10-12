@@ -1,13 +1,13 @@
 import type { DraftActor } from '../../src/types/scope';
 import { Pool } from 'pg';
 import { applyMigrations } from '../../src/db/migrations';
-import { OrganisationService } from '../../src/services/organisationService';
-import { AdminSessionService } from '../../src/services/adminSessionService';
-import { EventDraftService } from '../../src/services/eventDraftService';
-import { EventDiscoveryService } from '../../src/services/eventDiscoveryService';
-import { NotificationService } from '../../src/services/notificationService';
-import { PublicationService } from '../../src/services/publicationService';
-import { PinService } from '../../src/services/pinService';
+import { OrganisationService } from '../../src/features/organisations/organisationService';
+import { AdminSessionService } from '../../src/features/administration/adminSessionService';
+import { EventDraftService } from '../../src/features/events/eventDraftService';
+import { EventDiscoveryService } from '../../src/features/events/eventDiscoveryService';
+import { NotificationService } from '../../src/features/delivery/notificationService';
+import { PublicationService } from '../../src/features/delivery/publicationService';
+import { PinService } from '../../src/features/delivery/pinService';
 
 const port = Number(process.env.TEST_PG_PORT);
 

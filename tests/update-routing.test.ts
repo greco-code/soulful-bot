@@ -1,11 +1,11 @@
 import { Bot, BotError, type Transformer } from 'grammy';
-import { setupBotCommands } from '../src/commands/handlers';
+import { setupBotCommands } from '../src/bot';
 import { handleBotError } from '../src/utils/botErrors';
-import { organisations } from '../src/services/organisations';
-import { attendance } from '../src/services/attendance';
-import { publications } from '../src/services/publications';
-import { adminSessions } from '../src/services/adminSessions';
-import { eventDrafts } from '../src/services/eventDrafts';
+import { organisations } from '../src/features/organisations/organisations';
+import { attendance } from '../src/features/attendance/attendance';
+import { publications } from '../src/features/delivery/publications';
+import { adminSessions } from '../src/features/administration/adminSessions';
+import { eventDrafts } from '../src/features/events/eventDrafts';
 import { logger } from '../src/utils/logger';
 import { botInfo, message, user, destination, context } from './fixtures';
 

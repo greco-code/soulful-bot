@@ -1,19 +1,19 @@
 import { DraftActor } from '../../src/types/scope';
-import { PinService } from '../../src/services/pinService';
-import { DeliveryWorker } from '../../src/services/deliveryWorker';
+import { PinService } from '../../src/features/delivery/pinService';
+import { DeliveryWorker } from '../../src/features/delivery/deliveryWorker';
 
 jest.mock('../../src/utils/logger', () => ({
   logger: { error: jest.fn(), warn: jest.fn(), info: jest.fn() },
 }));
-import { NotificationService } from '../../src/services/notificationService';
-import { refreshRoster } from '../../src/services/rosterDelivery';
+import { NotificationService } from '../../src/features/delivery/notificationService';
+import { refreshRoster } from '../../src/features/delivery/rosterDelivery';
 import { Pool } from 'pg';
 import { GrammyError, type Api } from 'grammy';
 import { applyMigrations } from '../../src/db/migrations';
-import { OrganisationService } from '../../src/services/organisationService';
-import { EventDraftService } from '../../src/services/eventDraftService';
-import { PublicationService } from '../../src/services/publicationService';
-import { AttendanceService } from '../../src/services/attendanceService';
+import { OrganisationService } from '../../src/features/organisations/organisationService';
+import { EventDraftService } from '../../src/features/events/eventDraftService';
+import { PublicationService } from '../../src/features/delivery/publicationService';
+import { AttendanceService } from '../../src/features/attendance/attendanceService';
 
 const port = Number(process.env.TEST_PG_PORT);
 
@@ -1048,7 +1048,7 @@ it('reports parked roster failures and allows an authorised explicit retry', asy
 // Pinning is independent of message delivery and is safe to recover after restart.
 const pins = new PinService(pool);
 
-const pinApi: import('../../src/services/pinService').PinApi = {
+const pinApi: import('../../src/features/delivery/pinService').PinApi = {
   getMe: jest.fn(),
   getChat: jest.fn(),
   getChatMember: jest.fn(),

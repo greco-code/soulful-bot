@@ -1,6 +1,6 @@
-import { eventCommand } from '../src/commands/event';
-import { publications } from '../src/services/publications';
-import { MessageText } from '../src/const';
+import { eventCommand } from '../src/features/events/commands/event';
+import { publications } from '../src/features/delivery/publications';
+import { MessageText } from '../src/const/index';
 import { context, message } from './fixtures';
 
 it('persists a legacy event using the Telegram update key before requesting publication', async () => {

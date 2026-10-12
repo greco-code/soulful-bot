@@ -1,8 +1,8 @@
 import { GrammyError, InlineKeyboard } from 'grammy';
 import { menuMessage } from '../src/utils/menuMessage';
 import { callback, context, user } from './fixtures';
-import { adminSessions } from '../src/services/adminSessions';
-import { eventDiscovery } from '../src/services/eventDiscovery';
+import { adminSessions } from '../src/features/administration/adminSessions';
+import { eventDiscovery } from '../src/features/events/eventDiscovery';
 
 function apiError(description: string, code = 400) {
   return new GrammyError(

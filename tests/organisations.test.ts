@@ -1,8 +1,8 @@
 import { logger } from '../src/utils/logger';
-import { organisationCommand } from '../src/commands/organisations';
-import { organisations } from '../src/services/organisations';
+import { organisationCommand } from '../src/features/organisations/commands/organisations';
+import { organisations } from '../src/features/organisations/organisations';
 import { context, message, user, botInfo } from './fixtures';
-import { resolveOrganisation } from '../src/middleware/organisation';
+import { resolveOrganisation } from '../src/features/organisations/organisation';
 
 const botMember = {
   status: 'administrator' as const,

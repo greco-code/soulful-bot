@@ -1,6 +1,6 @@
-import { resolveEventDate, torontoDate } from '../src/services/eventDraftValues';
-import { applyFormInput, formHours } from '../src/commands/adminFormValues';
-import type { AdminForm } from '../src/services/adminSessionService';
+import { resolveEventDate, torontoDate } from '../src/features/events/eventDraftValues';
+import { applyFormInput, formHours } from '../src/features/administration/commands/adminFormValues';
+import type { AdminForm } from '../src/features/administration/adminSessionService';
 
 const hours = { startTime: '17:00', endTime: '22:00' };
 

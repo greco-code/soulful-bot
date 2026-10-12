@@ -1,0 +1,218 @@
+import { withTransaction } from '../../db/transaction';
+import type { DraftActor } from '../../types/scope';
+import { DraftInputError, positiveId } from '../../utils/input';
+import type { Pool, PoolClient } from 'pg';
+import { randomUUID } from 'node:crypto';
+
+import type { AttendanceAction } from './attendanceService';
+import { requireAdminSource } from '../organisations/adminAccess';
+
+export interface AttendanceActor extends DraftActor {
+  adminSource: boolean;
+}
+
+export interface AttendanceEvent {
+  id: number;
+  revision: number;
+  venue: string | null;
+  starts_at: Date | null;
+  ends_at: Date | null;
+  chat_id: string;
+  topic_id: number;
+  message_id: number;
+}
+
+export interface AttendanceReview {
+  id: string;
+  request: string;
+  message_id: string | null;
+  event_id: number | null;
+  event_revision: number | null;
+  action: AttendanceAction | null;
+  target_id: number | null;
+}
+
+export async function requireAttendanceSource(
+  client: PoolClient,
+  actor: AttendanceActor,
+): Promise<void> {
+  positiveId(String(actor.actorId));
+  positiveId(String(actor.organisationId));
+  await client.query('SELECT id FROM organisations WHERE id=$1 FOR SHARE', [actor.organisationId]);
+
+  if (actor.adminSource) {
+    await requireAdminSource(client, actor, false, true);
+  } else {
+    if (
+      actor.privateChat ||
+      actor.chatId >= 0 ||
+      !(
+        await client.query(
+          "SELECT id FROM destinations WHERE organisation_id=$1 AND chat_id=$2 AND topic_id=$3 AND 'registrations'=ANY(purposes) FOR SHARE",
+          [actor.organisationId, actor.chatId, actor.topicId],
+        )
+      ).rowCount
+    ) {
+      throw new DraftInputError('Запись доступна только в настроенном чате/теме регистрации.');
+    }
+  }
+}
+
+export class AttendanceReviewService {
+  constructor(private readonly pool: Pool) {}
+
+  private async authorised<T>(
+    actor: AttendanceActor,
+    work: (client: PoolClient) => Promise<T>,
+  ): Promise<T> {
+    return withTransaction(this.pool, async (client) => {
+      await requireAttendanceSource(client, actor);
+
+      const result = await work(client);
+
+      return result;
+    });
+  }
+
+  async events(
+    actor: AttendanceActor,
+    replyMessageId?: number,
+    eventId?: number,
+  ): Promise<AttendanceEvent[]> {
+    return this.authorised(
+      actor,
+      async (client) =>
+        (
+          await client.query<AttendanceEvent>(
+            `SELECT id,revision,snapshot->'snapshot'->'venue'->>'name' AS venue,starts_at,ends_at,chat_id,topic_id,message_id
+       FROM events WHERE organisation_id=$1 AND message_id IS NOT NULL AND NOT registration_deleted
+       AND ($4::BOOLEAN OR (chat_id=$2 AND topic_id=$3))
+       AND (ends_at IS NULL OR ends_at>CURRENT_TIMESTAMP OR id=$6 OR (chat_id=$2 AND topic_id=$3 AND message_id=$5))
+       ORDER BY (id=$6) DESC NULLS LAST,(chat_id=$2 AND topic_id=$3 AND message_id=$5) DESC NULLS LAST,starts_at NULLS LAST,id DESC LIMIT 10`,
+            [
+              actor.organisationId,
+              actor.chatId,
+              actor.topicId,
+              actor.adminSource,
+              replyMessageId ?? null,
+              eventId ?? null,
+            ],
+          )
+        ).rows,
+    );
+  }
+
+  async get(actor: AttendanceActor): Promise<AttendanceReview | undefined> {
+    return this.authorised(
+      actor,
+      async (client) =>
+        (
+          await client.query<AttendanceReview>(
+            'SELECT * FROM attendance_reviews WHERE actor_id=$1 AND chat_id=$2 AND topic_id=$3 AND organisation_id=$4 AND expires_at>CURRENT_TIMESTAMP',
+            [actor.actorId, actor.chatId, actor.topicId, actor.organisationId],
+          )
+        ).rows[0],
+    );
+  }
+
+  async prepare(
+    actor: AttendanceActor,
+    request: string,
+    eventId?: number,
+    action?: AttendanceAction,
+    expectedRevision?: number,
+  ): Promise<AttendanceReview> {
+    return this.authorised(actor, async (client) => {
+      if (!request.trim() || request.length > 3000) {
+        throw new DraftInputError('Запрос слишком длинный. Начните новый короткий запрос.');
+      }
+
+      let event: AttendanceEvent | undefined;
+      let targetId: number | null = null;
+
+      if (eventId && action) {
+        if (!actor.adminSource && action.kind.startsWith('manual_')) {
+          throw new DraftInputError('Нет доступа.');
+        }
+
+        event = (
+          await client.query<AttendanceEvent>(
+            `SELECT id,revision,chat_id,topic_id,message_id FROM events WHERE id=$1 AND organisation_id=$2
+           AND ($5::BOOLEAN OR (chat_id=$3 AND topic_id=$4)) AND message_id IS NOT NULL AND NOT registration_deleted FOR SHARE`,
+            [eventId, actor.organisationId, actor.chatId, actor.topicId, actor.adminSource],
+          )
+        ).rows[0];
+
+        if (!event) {
+          throw new DraftInputError('Регистрация события недоступна.');
+        }
+
+        if (expectedRevision !== undefined && event.revision !== expectedRevision) {
+          throw new DraftInputError('Событие изменилось. Уточните актуальное событие.');
+        }
+
+        if (['unregister', 'add_guest', 'remove_guest', 'manual_remove'].includes(action.kind)) {
+          const targets = (
+            await client.query<{ id: number }>(
+              `SELECT id FROM attendees WHERE event_id=$1 AND
+             (CASE WHEN $2='manual_remove' THEN name=$4 WHEN $2='remove_guest' THEN guest_of_user_id=$3 ELSE user_id=$3 END)
+             ORDER BY id DESC`,
+              [eventId, action.kind, actor.actorId, 'name' in action ? action.name : null],
+            )
+          ).rows;
+
+          if (!targets.length || (action.kind === 'manual_remove' && targets.length !== 1)) {
+            throw new DraftInputError(
+              'Участник/гость не найден или имя неоднозначно. Уточните имя и событие.',
+            );
+          }
+
+          targetId = targets[0].id;
+        }
+      }
+
+      const id = randomUUID();
+
+      const result = await client.query<AttendanceReview>(
+        `INSERT INTO attendance_reviews(id,organisation_id,actor_id,chat_id,topic_id,admin_source,request,event_id,event_revision,action,target_id)
+         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11)
+         ON CONFLICT(actor_id,chat_id,topic_id) DO UPDATE SET id=EXCLUDED.id,organisation_id=EXCLUDED.organisation_id,admin_source=EXCLUDED.admin_source,
+         request=EXCLUDED.request,event_id=EXCLUDED.event_id,event_revision=EXCLUDED.event_revision,action=EXCLUDED.action,target_id=EXCLUDED.target_id,
+         message_id=NULL,expires_at=CURRENT_TIMESTAMP+INTERVAL '15 minutes' RETURNING *`,
+        [
+          id,
+          actor.organisationId,
+          actor.actorId,
+          actor.chatId,
+          actor.topicId,
+          actor.adminSource,
+          request,
+          event?.id ?? null,
+          event?.revision ?? null,
+          action ?? null,
+          targetId,
+        ],
+      );
+
+      return result.rows[0];
+    });
+  }
+
+  async message(actor: AttendanceActor, id: string, messageId: number): Promise<void> {
+    await this.authorised(actor, async (client) => {
+      await client.query(
+        'UPDATE attendance_reviews SET message_id=$2 WHERE id=$1 AND actor_id=$3 AND chat_id=$4 AND topic_id=$5',
+        [id, messageId, actor.actorId, actor.chatId, actor.topicId],
+      );
+    });
+  }
+
+  async cancel(actor: AttendanceActor, id: string): Promise<void> {
+    await this.authorised(actor, async (client) => {
+      await client.query(
+        'DELETE FROM attendance_reviews WHERE id=$1 AND actor_id=$2 AND chat_id=$3 AND topic_id=$4',
+        [id, actor.actorId, actor.chatId, actor.topicId],
+      );
+    });
+  }
+}

@@ -1,8 +1,8 @@
-import { handleCallbackQuery } from '../src/commands/callback_query';
-import { attendance } from '../src/services/attendance';
-import { AttendanceStatus } from '../src/services/attendanceService';
+import { handleCallbackQuery } from '../src/features/attendance/commands/callback_query';
+import { attendance } from '../src/features/attendance/attendance';
+import { AttendanceStatus } from '../src/features/attendance/attendanceService';
 import { updateAttendeeList } from '../src/utils/updateList';
-import { MessageText } from '../src/const';
+import { MessageText } from '../src/const/index';
 import { callback } from './fixtures';
 
 jest.mock('../src/utils/updateList', () => ({ updateAttendeeList: jest.fn() }));

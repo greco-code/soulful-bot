@@ -1,17 +1,17 @@
-import { updateDescriptionCommand } from '../src/commands/admin/updateDescription';
-import { notifyAllCommand } from '../src/commands/admin/notifyAll';
-import { EventService } from '../src/services';
-import { getEventAttendeesWithUserId } from '../src/db/player';
+import { updateDescriptionCommand } from '../src/features/events/commands/updateDescription';
+import { notifyAllCommand } from '../src/features/delivery/commands/notifyAll';
+import { EventService } from '../src/features/events/eventService';
+import { getEventAttendeesWithUserId } from '../src/features/attendance/queries';
 import { updateAttendeeList } from '../src/utils/updateList';
-import { MessageText } from '../src/const';
-import { broadcastMessage } from '../src/services/broadcastService';
+import { MessageText } from '../src/const/index';
+import { broadcastMessage } from '../src/features/delivery/broadcastService';
 import { context, event, message, user } from './fixtures';
 import type { Transformer } from 'grammy';
 
-jest.mock('../src/services', () => ({
+jest.mock('../src/features/events/eventService', () => ({
   EventService: { getEventByMessageId: jest.fn(), updateEventDescription: jest.fn() },
 }));
-jest.mock('../src/db/player', () => ({ getEventAttendeesWithUserId: jest.fn() }));
+jest.mock('../src/features/attendance/queries', () => ({ getEventAttendeesWithUserId: jest.fn() }));
 jest.mock('../src/utils/updateList', () => ({ updateAttendeeList: jest.fn() }));
 
 function fixture(text: string) {

@@ -4,12 +4,12 @@ import {
   classifySendError,
   isMissingMessage,
   registrationKeyboard,
-} from '../src/services/publicationValues';
+} from '../src/features/delivery/publicationValues';
 import {
   parseSettings,
   resolveSettings,
   renderAnnouncement,
-} from '../src/services/eventDraftValues';
+} from '../src/features/events/eventDraftValues';
 
 it('builds signup links for root posts and topics without exposing invite links', () => {
   expect(registrationLink('-10012345', 0, 77)).toBe('https://t.me/c/12345/77');

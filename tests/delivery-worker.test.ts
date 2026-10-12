@@ -1,8 +1,11 @@
 import type { Pool } from 'pg';
 import type { Api } from 'grammy';
-import { DeliveryWorker } from '../src/services/deliveryWorker';
-import { PublicationService } from '../src/services/publicationService';
-import { notificationPolicy, parseNotifications } from '../src/services/notificationSettings';
+import { DeliveryWorker } from '../src/features/delivery/deliveryWorker';
+import { PublicationService } from '../src/features/delivery/publicationService';
+import {
+  notificationPolicy,
+  parseNotifications,
+} from '../src/features/delivery/notificationSettings';
 
 const query = jest.fn();
 const pool = { query } as unknown as Pool;

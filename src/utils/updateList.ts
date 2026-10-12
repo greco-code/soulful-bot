@@ -1,7 +1,7 @@
-import { BotContext } from '../types';
+import { BotContext } from '../types/index';
 import { getDbClient } from '../db/db';
 import { logger } from './logger';
-import { refreshRoster } from '../services/rosterDelivery';
+import { refreshRoster } from '../features/delivery/rosterDelivery';
 
 export const updateAttendeeList = async (
   ctx: BotContext,

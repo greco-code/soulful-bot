@@ -1,8 +1,11 @@
 import type { DraftActor } from './scope';
 import { Context } from 'grammy';
 
-import type { AdminSession, EventListPosition } from '../services/adminSessionService';
-import type { Destination } from '../services/organisationService';
+import type {
+  AdminSession,
+  EventListPosition,
+} from '../features/administration/adminSessionService';
+import type { Destination } from '../features/organisations/organisationService';
 
 // Extended context with validated data from middleware
 export interface BotContext extends Context {

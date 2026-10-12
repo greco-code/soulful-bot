@@ -23,9 +23,9 @@ it('accepts bounded typed queries and rejects identity/SQL or mixed mutation fie
   expect(() => parseEventIntent({ ...query, attendance: { kind: 'register' } })).toThrow();
 });
 
-import { showRoster, showHistory } from '../src/commands/eventDiscovery';
-import { eventDiscovery } from '../src/services/eventDiscovery';
-import { organisations } from '../src/services/organisations';
+import { showRoster, showHistory } from '../src/features/events/commands/eventDiscovery';
+import { eventDiscovery } from '../src/features/events/eventDiscovery';
+import { organisations } from '../src/features/organisations/organisations';
 import { context, message } from './fixtures';
 
 it.each(['roster', 'history'])(

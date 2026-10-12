@@ -1,7 +1,7 @@
 import type { PoolClient } from 'pg';
-import type { BotContext } from '../types';
+import type { BotContext } from '../types/index';
 import { getDbClient } from '../db/db';
-import { isMissingMessage, isUnchangedMessage } from '../services/publicationValues';
+import { isMissingMessage, isUnchangedMessage } from '../features/delivery/publicationValues';
 
 export async function handleRegistrationEditError(
   ctx: BotContext,

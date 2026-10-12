@@ -1,5 +1,5 @@
 import type { BotError } from 'grammy';
-import type { BotContext } from '../types';
+import type { BotContext } from '../types/index';
 import { logger } from './logger';
 
 export async function handleBotError({ ctx, error }: BotError<BotContext>): Promise<void> {

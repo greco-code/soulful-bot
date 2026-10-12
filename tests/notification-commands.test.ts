@@ -1,6 +1,6 @@
 import { DraftInputError } from '../src/utils/input';
-import { notificationCommand } from '../src/commands/notifications';
-import { NotificationService } from '../src/services/notificationService';
+import { notificationCommand } from '../src/features/delivery/commands/notifications';
+import { NotificationService } from '../src/features/delivery/notificationService';
 
 import { callback } from './fixtures';
 
