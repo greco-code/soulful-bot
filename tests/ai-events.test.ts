@@ -606,3 +606,52 @@ it('still rejects plain private confirmation without replying to the reviewed pr
   expect(confirm).not.toHaveBeenCalled();
   expect(interpretEvent).not.toHaveBeenCalled();
 });
+
+it('routes admin attendance to one reviewed operation without a second AI call', async () => {
+  const { attendanceReviews } = await import('../src/services/attendanceReviews');
+  const { ctx } = privateContext('Добавь участника Vesper на Hall');
+
+  const row = {
+    id: 1,
+    revision: 0,
+    starts_at: new Date('2099-10-18T22:00:00Z'),
+    ends_at: new Date('2099-10-19T03:00:00Z'),
+    venue: 'Hall',
+    description: 'Synthetic',
+    max_attendees: 25,
+    attendance: 0,
+    registration_deleted: false,
+  };
+
+  jest.mocked(eventDiscovery.list).mockResolvedValue([row]);
+  jest
+    .mocked(attendanceReviews.events)
+    .mockResolvedValue([{ ...row, chat_id: '-100123', topic_id: 5, message_id: 77 }]);
+  jest.mocked(attendanceReviews.prepare).mockResolvedValue({
+    id: 'review',
+    request: 'Original',
+    message_id: null,
+    event_id: 1,
+    event_revision: 0,
+    target_id: null,
+    action: { kind: 'manual_add', name: 'Vesper' },
+  });
+  jest.mocked(interpretEvent).mockResolvedValue({
+    ...intent,
+    action: 'attendance',
+    attendance: { kind: 'manual_add', name: 'Vesper' },
+    eventRef: 'E1',
+    venueRef: null,
+    date: null,
+  });
+  await aiEvents(config)(ctx, jest.fn());
+  expect(interpretEvent).toHaveBeenCalledTimes(1);
+  expect(attendanceReviews.prepare).toHaveBeenCalledWith(
+    expect.objectContaining({ adminSource: true, actorId: 123 }),
+    expect.any(String),
+    1,
+    { kind: 'manual_add', name: 'Vesper' },
+    0,
+  );
+  expect(eventDrafts.prepare).not.toHaveBeenCalled();
+});

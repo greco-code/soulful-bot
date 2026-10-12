@@ -8,6 +8,8 @@ import { configurationChange } from '../ai/configuration';
 import { eventRequestValues } from '../ai/eventRequest';
 import { handleAiDelivery } from './aiDelivery';
 import { handleAiSetup, type SetupPerson } from './aiSetup';
+import { handleAiAttendance } from './aiAttendance';
+import { attendanceReviews } from '../services/attendanceReviews';
 import type { AdminSession, AdminForm } from '../services/adminSessionService';
 import type { Preview } from '../services/eventDraftService';
 import { venueSummary } from '../services/eventPresentation';
@@ -377,6 +379,32 @@ export function aiEvents(config: AppConfig['ai']) {
           : null,
       };
       const intent = await interpretEvent(config, request, choices);
+
+      if (intent.action === 'attendance' || (intent.action === 'clarify' && intent.attendance)) {
+        if (!owner || !configuration) {
+          throw new DraftInputError('Сначала выберите организацию в личном чате.');
+        }
+
+        const index = intent.eventRef ? Number(intent.eventRef.slice(1)) - 1 : -1;
+        const selected = candidates[index];
+
+        const available = await attendanceReviews.events(
+          { ...owner, adminSource: true },
+          undefined,
+          selected?.id,
+        );
+        const remapped = selected ? available.findIndex((row) => row.id === selected.id) : -1;
+
+        await handleAiAttendance(
+          ctx,
+          { ...intent, eventRef: remapped >= 0 ? `E${remapped + 1}` : null },
+          request,
+          undefined,
+          available,
+        );
+
+        return;
+      }
 
       if (
         await handleAiSetup(

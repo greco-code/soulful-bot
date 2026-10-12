@@ -51,6 +51,20 @@ const notification = z.strictObject({
 });
 
 export const eventIntent = z.strictObject({
+  attendance: z
+    .strictObject({
+      kind: z.enum([
+        'register',
+        'unregister',
+        'add_guest',
+        'remove_guest',
+        'manual_add',
+        'manual_remove',
+      ]),
+      name: z.string().min(1).max(100).optional(),
+    })
+    .nullable()
+    .optional(),
   eventPatch: z
     .strictObject({
       location: z.string().min(1).max(100).optional(),
@@ -67,6 +81,7 @@ export const eventIntent = z.strictObject({
     .optional(),
   action: z.enum([
     'create_event',
+    'attendance',
     'edit_event',
     'save_venue',
     'update_defaults',
@@ -164,6 +179,7 @@ export const eventIntent = z.strictObject({
 export type EventIntent = z.infer<typeof eventIntent>;
 
 export interface EventChoices {
+  participantOnly?: boolean;
   now?: string;
   organisations?: { ref: string; name: string }[];
   people?: { ref: string; name: string; username: string | null; admin: boolean }[];
@@ -195,6 +211,7 @@ export function parseEventIntent(value: unknown): EventIntent {
   const intent = parsed.data;
 
   if (
+    (intent.attendance && !['attendance', 'clarify'].includes(intent.action)) ||
     (intent.eventPatch && !['create_event', 'edit_event', 'clarify'].includes(intent.action)) ||
     (intent.setup &&
       ![

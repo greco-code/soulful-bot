@@ -3,6 +3,8 @@ import { wakeDeliveries } from './deliveryWake';
 import { createHash } from 'node:crypto';
 import type { Pool, PoolClient } from 'pg';
 import { positiveId } from './organisationService';
+import { requireAttendanceSource, type AttendanceActor } from './attendanceReviewService';
+import { DraftInputError } from './eventDraftValues';
 
 export type AttendanceAction =
   | { kind: 'register' | 'add_guest' | 'manual_add' | 'manual_remove'; name: string }
@@ -17,6 +19,7 @@ export interface AttendanceRequest {
   requestKey: string;
   source: { chatId: number; topicId: number; messageId: number };
   action: AttendanceAction;
+  review?: { id: string; actor: AttendanceActor; messageId: number };
 }
 
 export type AttendanceStatus =
@@ -122,8 +125,8 @@ export class AttendanceService {
       throw new Error('Event unavailable');
     }
 
-    const event = await client.query<{ max_attendees: number }>(
-      `SELECT max_attendees FROM events WHERE id = $1
+    const event = await client.query<{ max_attendees: number; revision: number }>(
+      `SELECT max_attendees,revision FROM events WHERE id = $1
       AND organisation_id = $2 AND chat_id = $3 AND topic_id = $4 AND message_id = $5 AND NOT registration_deleted FOR UPDATE`,
       [request.eventId, request.organisationId, chatId, topicId, messageId],
     );
@@ -184,6 +187,21 @@ export class AttendanceService {
     const changed = await this.transaction(async (client) => {
       const event = await this.lockEvent(client, request, action.kind.startsWith('manual_'));
 
+      if (request.review) {
+        const origin = request.review.actor;
+
+        if (
+          origin.actorId !== request.actorId ||
+          origin.organisationId !== request.organisationId ||
+          (!origin.adminSource &&
+            (origin.chatId !== request.source.chatId || origin.topicId !== request.source.topicId))
+        ) {
+          throw new DraftInputError('Подтверждение недоступно.');
+        }
+
+        await requireAttendanceSource(client, origin);
+      }
+
       // Authorisation and source checks also run on replay.
       const previous = await client.query<{ fingerprint: string; result: AttendanceResult }>(
         'SELECT fingerprint, result FROM attendance_operations WHERE event_id = $1 AND request_key = $2',
@@ -198,11 +216,69 @@ export class AttendanceService {
         return { ...previous.rows[0].result, replayed: true };
       }
 
+      let expectedTarget: number | null = null;
+
+      if (request.review) {
+        const review = request.review;
+
+        const saved = (
+          await client.query<{
+            event_id: number;
+            event_revision: number;
+            action: AttendanceAction;
+            target_id: number | null;
+            admin_source: boolean;
+          }>(
+            `SELECT * FROM attendance_reviews WHERE id=$1 AND actor_id=$2 AND chat_id=$3 AND topic_id=$4 AND organisation_id=$5
+           AND message_id=$6 AND expires_at>CURRENT_TIMESTAMP FOR UPDATE`,
+            [
+              review.id,
+              request.actorId,
+              review.actor.chatId,
+              review.actor.topicId,
+              request.organisationId,
+              review.messageId,
+            ],
+          )
+        ).rows[0];
+
+        if (
+          !saved ||
+          saved.event_id !== request.eventId ||
+          saved.event_revision !== event.revision ||
+          saved.action.kind !== action.kind ||
+          ('name' in saved.action ? saved.action.name : undefined) !==
+            ('name' in action ? action.name : undefined) ||
+          saved.admin_source !== review.actor.adminSource
+        ) {
+          throw new DraftInputError('Предпросмотр устарел. Запросите действие ещё раз.');
+        }
+
+        expectedTarget = saved.target_id;
+        await client.query('DELETE FROM attendance_reviews WHERE id=$1', [review.id]);
+      }
+
       const { rows } = await client.query<Attendee>(
         'SELECT id, user_id, guest_of_user_id, name FROM attendees WHERE event_id = $1 ORDER BY id',
         [request.eventId],
       );
       const own = rows.find((row) => row.user_id === String(request.actorId));
+
+      if (expectedTarget !== null) {
+        const target =
+          action.kind === 'manual_remove'
+            ? rows.filter((row) => row.name === name)
+            : action.kind === 'remove_guest'
+              ? rows.filter((row) => row.guest_of_user_id === String(request.actorId)).slice(-1)
+              : own
+                ? [own]
+                : [];
+
+        if (target.length !== 1 || target[0].id !== expectedTarget) {
+          throw new DraftInputError('Состав изменился. Запросите действие ещё раз.');
+        }
+      }
+
       let status: AttendanceStatus = 'changed';
       let removed: Attendee[] = [];
       let added: Attendee[] = [];

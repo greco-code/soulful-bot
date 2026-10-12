@@ -180,10 +180,11 @@ it('applies the baseline once and verifies it without mutating schema on startup
     '011_menu_navigation.sql',
     '012_group_administration.sql',
     '013_player_profiles.sql',
+    '014_ai_attendance.sql',
   ]);
   expect(await applyMigrations(pool)).toEqual([]);
   await expect(assertMigrationsCurrent(pool)).resolves.toBeUndefined();
-  expect((await pool.query('SELECT count(*) FROM schema_migrations')).rows[0].count).toBe('13');
+  expect((await pool.query('SELECT count(*) FROM schema_migrations')).rows[0].count).toBe('14');
 });
 
 it('runs the development CLI without bot credentials and refuses production mode', async () => {
@@ -281,6 +282,7 @@ it('serialises concurrent migration runners', async () => {
     '011_menu_navigation.sql',
     '012_group_administration.sql',
     '013_player_profiles.sql',
+    '014_ai_attendance.sql',
   ]);
 });
 
@@ -366,7 +368,8 @@ it('detects a pending migration before bot startup', async () => {
       join(isolated, '012_group_administration.sql'),
     );
     await copyFile('migrations/013_player_profiles.sql', join(isolated, '013_player_profiles.sql'));
-    await writeFile(join(isolated, '014_next.sql'), 'CREATE TABLE next_step (id INTEGER);');
+    await copyFile('migrations/014_ai_attendance.sql', join(isolated, '014_ai_attendance.sql'));
+    await writeFile(join(isolated, '015_next.sql'), 'CREATE TABLE next_step (id INTEGER);');
     await expect(assertMigrationsCurrent(pool, isolated)).rejects.toThrow('pending');
     expect(
       (await pool.query("SELECT to_regclass('next_step') AS table_name")).rows[0].table_name,
@@ -502,6 +505,11 @@ it('restores a custom-format backup with data, constraints, sequences, and migra
     "INSERT INTO player_profiles(user_id,nickname,input_message_id,input_expires_at) VALUES (123,'Vesper',559,CURRENT_TIMESTAMP+INTERVAL '15 minutes')",
   );
 
+  await pool.query(
+    "INSERT INTO attendance_reviews(id,organisation_id,actor_id,chat_id,topic_id,admin_source,request,message_id) VALUES ('00000000-0000-4000-8000-000000000014',$1,123,123,0,true,'Synthetic attendance question',560)",
+    [org],
+  );
+
   const dump = execFileSync('docker', [
     'exec',
     container,
@@ -570,6 +578,7 @@ it('restores a custom-format backup with data, constraints, sequences, and migra
       'admin_sessions',
       'known_users',
       'player_profiles',
+      'attendance_reviews',
     ]) {
       const query =
         table === 'admin_sessions'
@@ -578,6 +587,21 @@ it('restores a custom-format backup with data, constraints, sequences, and migra
 
       expect((await restored.query(query)).rows).toEqual((await pool.query(query)).rows);
     }
+
+    const { AttendanceReviewService } = await import('../../src/services/attendanceReviewService');
+
+    expect(
+      (
+        await new AttendanceReviewService(restored).get({
+          organisationId: org,
+          actorId: 123,
+          chatId: 123,
+          topicId: 0,
+          privateChat: true,
+          adminSource: true,
+        })
+      )?.message_id,
+    ).toBe('560');
 
     expect(await new EventDiscoveryService(restored).mapping(actor, 555, true)).toMatchObject({
       draft_id: pending.id,
@@ -680,6 +704,7 @@ it('expires step-6 event previews because their confirmation did not authorise p
       '011_menu_navigation.sql',
       '012_group_administration.sql',
       '013_player_profiles.sql',
+      '014_ai_attendance.sql',
     ]);
     expect(
       (await pool.query('SELECT expires_at <= CURRENT_TIMESTAMP AS expired FROM admin_drafts'))

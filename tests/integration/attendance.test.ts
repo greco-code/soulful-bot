@@ -337,3 +337,151 @@ it('isolates persisted profile prompts by actor, expires old input and preserves
     pool.query('UPDATE player_profiles SET nickname=$1 WHERE user_id=100', ['a'.repeat(41)]),
   ).rejects.toMatchObject({ code: '23514' });
 });
+
+it('confirms scoped AI attendance once with nickname/capacity safeguards and rejects a foreign confirmation source', async () => {
+  const { AttendanceReviewService } = await import('../../src/services/attendanceReviewService');
+  const reviews = new AttendanceReviewService(pool);
+
+  const actor = {
+    organisationId: org,
+    actorId: 100,
+    chatId: -1001,
+    topicId: 5,
+    adminSource: false,
+  };
+
+  await pool.query("INSERT INTO player_profiles(user_id,nickname) VALUES (100,'Vesper')");
+  const action = { kind: 'register' as const, name: 'Telegram Name' };
+  const review = await reviews.prepare(actor, 'Запиши меня', base.eventId, action);
+
+  await reviews.message(actor, review.id, 90);
+
+  const request = {
+    ...base,
+    action,
+    requestKey: `ai-attendance:${review.id}`,
+    review: { id: review.id, actor, messageId: 90 },
+  };
+
+  await expect(
+    service.change({ ...request, review: { ...request.review, actor: { ...actor, topicId: 6 } } }),
+  ).rejects.toThrow();
+  expect((await service.change(request)).status).toBe('changed');
+  expect((await service.change(request)).replayed).toBe(true);
+  expect((await pool.query('SELECT name FROM attendees WHERE user_id=100')).rows[0].name).toBe(
+    'Vesper',
+  );
+  expect(await reviews.get(actor)).toBeUndefined();
+});
+
+it('rejects revoked administrators, stale event revisions, expired reviews and replaced removal targets', async () => {
+  const { AttendanceReviewService } = await import('../../src/services/attendanceReviewService');
+  const reviews = new AttendanceReviewService(pool);
+
+  const actor = {
+    organisationId: org,
+    actorId: 10,
+    chatId: 10,
+    topicId: 0,
+    privateChat: true,
+    adminSource: true,
+  };
+  const action = { kind: 'manual_add' as const, name: 'Manual' };
+  let review = await reviews.prepare(actor, 'Добавь Manual', base.eventId, action);
+
+  await reviews.message(actor, review.id, 90);
+
+  const request = () => ({
+    ...base,
+    actorId: 10,
+    action,
+    requestKey: `ai-attendance:${review.id}`,
+    review: { id: review.id, actor, messageId: 90 },
+  });
+
+  await pool.query('UPDATE events SET revision=revision+1 WHERE id=$1', [base.eventId]);
+  await expect(service.change(request())).rejects.toThrow('устарел');
+  review = await reviews.prepare(actor, 'Добавь Manual', base.eventId, action);
+  await reviews.message(actor, review.id, 90);
+  await pool.query(
+    "UPDATE attendance_reviews SET expires_at=CURRENT_TIMESTAMP-INTERVAL '1 minute'",
+  );
+  await expect(service.change(request())).rejects.toThrow('устарел');
+  review = await reviews.prepare(actor, 'Добавь Manual', base.eventId, action);
+  await reviews.message(actor, review.id, 90);
+  await pool.query('DELETE FROM organisation_admins WHERE organisation_id=$1 AND user_id=10', [
+    org,
+  ]);
+  await expect(service.change(request())).rejects.toThrow('Access denied');
+  expect(await count()).toBe(0);
+  await pool.query('INSERT INTO organisation_admins(organisation_id,user_id) VALUES ($1,10)', [
+    org,
+  ]);
+  await change(100, { kind: 'register', name: 'Vesper' });
+  const remove = { kind: 'manual_remove' as const, name: 'Vesper' };
+  const removal = await reviews.prepare(actor, 'Удали Vesper', base.eventId, remove);
+
+  await reviews.message(actor, removal.id, 91);
+  await change(100, { kind: 'unregister' });
+  await change(101, { kind: 'register', name: 'Vesper' });
+  await expect(
+    service.change({
+      ...base,
+      actorId: 10,
+      action: remove,
+      requestKey: `ai-attendance:${removal.id}`,
+      review: { id: removal.id, actor, messageId: 91 },
+    }),
+  ).rejects.toThrow('Состав изменился');
+  expect(await count()).toBe(1);
+});
+
+it('keeps participant AI choices within the registration destination and enforces capacity across concurrent reviews', async () => {
+  const { AttendanceReviewService } = await import('../../src/services/attendanceReviewService');
+  const reviews = new AttendanceReviewService(pool);
+
+  const actor = {
+    organisationId: org,
+    actorId: 100,
+    chatId: -1001,
+    topicId: 5,
+    adminSource: false,
+  };
+
+  await organisations.bind(10, org, -1003, 0, 'Other players', ['registrations'], false);
+
+  const foreign = (
+    await pool.query(
+      "INSERT INTO events(organisation_id,chat_id,topic_id,message_id,description,max_attendees) VALUES ($1,-1003,0,88,'Other event',2) RETURNING id",
+      [org],
+    )
+  ).rows[0].id;
+
+  expect((await reviews.events(actor)).map((row) => row.id)).not.toContain(foreign);
+  await expect(
+    reviews.prepare(actor, 'Запиши меня', foreign, { kind: 'register', name: 'Name' }),
+  ).rejects.toThrow('недоступна');
+  await service.setCapacity({ ...base, actorId: 10 }, 1);
+  const requests = [];
+
+  for (const userId of [100, 101]) {
+    const owner = { ...actor, actorId: userId };
+    const action = { kind: 'register' as const, name: `User ${userId}` };
+    const draft = await reviews.prepare(owner, 'Запиши меня', base.eventId, action);
+
+    await reviews.message(owner, draft.id, 90);
+    expect((await new AttendanceReviewService(pool).get(owner))?.id).toBe(draft.id);
+    requests.push({
+      ...base,
+      actorId: userId,
+      action,
+      requestKey: `ai-attendance:${draft.id}`,
+      review: { id: draft.id, actor: owner, messageId: 90 },
+    });
+  }
+
+  const results = await Promise.all(requests.map((request) => service.change(request)));
+
+  expect(results.map((row) => row.status).sort()).toEqual(['changed', 'full']);
+  expect(await count()).toBe(1);
+});

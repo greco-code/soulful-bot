@@ -1,5 +1,6 @@
 import { pinCommand } from './pins';
 import { aiEvents } from './aiEvents';
+import { aiAttendance } from './aiAttendance';
 import { profileText, profileCallback } from './playerProfile';
 import { aiConnect } from './aiConnect';
 import type { AppConfig } from '../config/config';
@@ -65,6 +66,7 @@ export const setupBotCommands = (bot: Bot<Context>, aiConfig?: AppConfig['ai']) 
   bot.use(resolveOrganisation);
   bot.on('message:text', profileText);
   bot.callbackQuery(/^profile:(edit|clear|show)$/, profileCallback);
+  bot.on('message:text', aiAttendance(aiConfig));
   bot.on('message:text', aiConnect(aiConfig));
   bot.on('message:text', aiEvents(aiConfig));
   setupPersonalAdministration(bot);

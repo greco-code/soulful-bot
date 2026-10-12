@@ -10,6 +10,15 @@ jest.mock('../src/utils/logger', () => ({
 }));
 
 export const database = { query: jest.fn(), release: jest.fn() };
+jest.mock('../src/services/attendanceReviews', () => ({
+  attendanceReviews: {
+    get: jest.fn(),
+    events: jest.fn(),
+    prepare: jest.fn(),
+    message: jest.fn(),
+    cancel: jest.fn(),
+  },
+}));
 jest.mock('../src/services/playerProfiles', () => ({
   playerProfiles: {
     get: jest.fn(),

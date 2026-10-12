@@ -37,15 +37,46 @@ Use one focused commit per completed, verified step. Do not automatically push o
 - Checkpoint 9.2 complete: AI venue creation/edits, shared fees/payment/limits/hours/templates and local settings queries use reviewed source-bound drafts. PostgreSQL 17/18 regressions and synthetic provider checks passed.
 - Checkpoint 9.3 complete: reviewed AI notification/pin controls, safe publication retries/status and scoped event browsing/search. PostgreSQL 17/18 regressions and synthetic provider checks passed.
 - Checkpoint 9.4 complete locally: reviewed organisation-admin/binding controls, private organisation selection/creation and trusted new-chat handoff. Live setup generation is unverified because Gemini returned HTTP 503.
-- Next: checkpoint 9.5 (participant signup/cancellation/guest actions and manual attendance). Interactive Telegram checks remain required before production. All earlier checkpoint records remain intact.
-- Model quota follow-up complete: default/development model switched to pinned 3.5 Flash Lite after the 3.8 Flash daily allowance was exhausted; details below. Checkpoint 9.5 remains next.
+- Next: step 10 (AI attendance/history questions and end-to-end acceptance). Interactive Telegram checks remain required before production. All earlier checkpoint records remain intact.
+- Model quota follow-up complete: default/development model switched to pinned 3.5 Flash Lite after the 3.8 Flash daily allowance was exhausted; details below. Step 10 remains next.
 - Checkpoint 9.4a complete: complete conversational event requests, one-off locations,
   event-only pricing and local relative scheduling; private pending-task context retained.
-  Checkpoint 9.5 remains next; earlier records and release gates remain intact.
+  Step 10 remains next; earlier records and release gates remain intact.
 - Production database location, backups, credentials, and chat mappings have not been verified. Development setup is recorded below.
 
 - Checkpoint 9.4b complete: private player profiles and personal game nicknames for future
-  registrations; additive migration 013. Checkpoint 9.5 remains next.
+  registrations; additive migration 013. Step 10 remains next.
+
+- Checkpoint 9.5 complete: reviewed AI self attendance and manual administration, persisted source/actor-bound questions and confirmations; migration 014. Step 10 is next.
+
+## Checkpoint 9.5 — AI attendance operations — complete
+
+Added typed self-signup/cancellation and guest add/remove for participants in configured
+registration chats/topics. Admins can also perform self operations or manually add/remove
+an explicit participant name through private/admin sources. Unknown or duplicate names
+require clarification; no Telegram identity is invented. One operation per request.
+Provider context contains only scoped published event labels/times and the user's request,
+not rosters, history, account IDs or financial details. Existing private profile restrictions
+remain intact. Routine group chatter is ignored; participants mention/reply to the bot.
+
+Migration 014 persists one 15-minute actor/chat/topic-bound attendance question/review.
+Confirmation must reply to that review; yes/no parsing is local and works without AI.
+The attendance transaction rechecks the original source/role, event revision, review ownership
+and exact selected removal target, then consumes the review atomically with the mutation.
+Existing capacity, nickname snapshots, guest ownership, history, minimum alerts, roster
+refresh and replay safeguards remain shared with buttons/commands. Menu-form input takes
+precedence over older attendance questions. Failed/ambiguous requests cannot mutate data.
+
+Verified: 354 unit tests across 30 suites; 134 integration tests on each PostgreSQL 17 and
+18; lint:fix, lint, types, build, unused-code and diff checks passed. Covered participant
+scope restrictions, admin routing with one provider call, foreign/stale/expired/replayed
+confirmation, revoked roles, changed removal targets, final-place concurrency, nickname
+signup, persisted prompts and populated backup/restore with a pending attendance question.
+Synthetic live Gemini checks passed for register, unregister, add/remove guest and manual
+addition. Those checks did not contact Telegram or change attendance. Applied migration
+014 only to Neon development and restarted the dedicated bot; database/polling startup
+verified. Interactive Telegram attendance acceptance remains manual. No production changes,
+push or deployment. Step 10 and release rehearsal/cutover remain pending.
 
 ## Checkpoint 9.4b — Personal game nicknames — complete
 
@@ -426,7 +457,7 @@ George authorised development AI to start while the remaining interactive checks
 the live gate remains required before production release. Work through the canonical scope
 one checkpoint at a time: 9.1 provider/event drafts/text confirmation; 9.2 venues/settings;
 9.3 notifications/pins/publication/discovery; 9.4 admins/destinations/organisations;
-9.5 participant/manual attendance. Checkpoints 9.1–9.4 are implemented; 9.5 remains pending. Step 10
+9.5 participant/manual attendance. Checkpoints 9.1–9.5 are implemented. Step 10
 retains history/questions and final AI acceptance; steps 11–12 are unchanged.
 
 #### 9.4 — AI organisation administration and chat/topic setup — complete locally

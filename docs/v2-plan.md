@@ -207,6 +207,15 @@ those checks remain required before production release. Implement this scope inc
   Add an additive migration and regressions for fallback, clear/change, replay, guests,
   snapshot preservation, permissions and schema backup/restore. No AI call is required.
 - **9.5:** Participant signup/cancellation/guest actions and manual attendance administration.
+  Use one reviewed operation at a time, with persisted actor/chat/topic-bound questions
+  and reply-bound yes/no confirmation. Participants receive only published event choices
+  from their registration destination; names/rosters/history are not provider context.
+  Admins can perform their own attendance operations and manual add/remove by an explicit
+  unique roster name through private/admin sources. Recheck source, permissions, event
+  revision, selected removal target, capacity and replay in the attendance transaction.
+  Old/deleted posts and ambiguous names must not cause unintended changes. Provider failure
+  leaves buttons/commands and existing text confirmations usable. Test scope isolation,
+  foreign/stale/expired/replayed confirmations, guests, nickname snapshots and recovery.
 - **10:** Supported attendance/history questions and end-to-end AI acceptance.
 
 Every checkpoint preserves the permissions, minimised context and button-optional scope below.

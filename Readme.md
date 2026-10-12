@@ -893,7 +893,24 @@ Non-admin private `/start` and `/menu` show only the player profile. Admins can 
 “Мой профиль” from their private menu; profile input does not discard an admin form.
 No AI key or organisation membership is required to set a nickname.
 
-### AI administration (checkpoints 9.1–9.4a)
+### AI attendance (checkpoint 9.5)
+
+In a configured registration chat/topic, reply to the bot's registration post or mention
+the bot: `Запиши меня`, `Отмени мою запись`, `Добавь моего гостя`, or
+`Удали моего последнего гостя`. Review the event/action and reply `да` or `нет`.
+One operation per request; cancelling signup also removes its guests. Signup uses the
+current personal nickname, with Telegram-name fallback. Private non-admin chat remains
+for profile settings.
+
+Admins can use their private/admin chat to request `Добавь участника Vesper на событие
+18 октября` or `Удали участника Vesper на событие 18 октября`. Manual names must be
+explicit and unambiguous; adding a manual name does not assign a Telegram account.
+Questions/reviews persist for 15 minutes; confirmation requires the same actor/chat/topic
+and current bot message. Changed permissions/events/removal targets invalidate the review.
+Capacity and duplicate protection remain enforced. Questions about attendance/history
+are step 10; commands/buttons remain available during AI failure.
+
+### AI administration (checkpoints 9.1–9.5)
 
 Save `GEMINI_API_KEY` in the ignored `.env.dev` and restart the development bot.
 `GEMINI_MODEL` defaults to pinned `gemini-3.5-flash-lite`. Explicit `gemini-3.8-flash`, `gemini-2.5-flash` and
