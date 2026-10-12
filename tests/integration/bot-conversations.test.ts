@@ -326,6 +326,12 @@ it('publishes only after a reply-bound confirmation and persists exactly the rev
     { state: 'sent' },
   ]);
   expect(generate).toHaveBeenCalledTimes(1);
+  const providerInput = JSON.parse(String(generate.mock.calls[0][0].contents));
+
+  expect(providerInput.choices.venues).toEqual([{ ref: 'V1', name: 'Test Hall', aliases: [] }]);
+  expect(JSON.stringify(providerInput.choices)).not.toContain('Synthetic payment');
+  expect(JSON.stringify(providerInput.choices)).not.toContain('1 Test Road');
+  expect(JSON.stringify(providerInput.choices)).not.toMatch(/"(actorId|organisationId|user_id)"/);
   await text('yes', admin, 10, 0, review);
   expect(await eventCount()).toBe(1);
   expect(publicationsSent()).toHaveLength(2);
@@ -540,4 +546,33 @@ it('preserves the original relative scheduling clock across delayed clarificatio
   } finally {
     jest.useRealTimers();
   }
+});
+
+it('keeps reviewed buttons and legacy commands usable after provider failure without partial AI writes', async () => {
+  generate.mockRejectedValueOnce({ status: 429, message: 'Synthetic quota rejection' });
+  await text('Create an event at Test Hall on 2099-10-04');
+  expect(await eventCount()).toBe(0);
+  expect(publicationsSent()).toHaveLength(0);
+  expect((await sessions.load(10, 10)).form).toBeNull();
+  expect(
+    calls.some(
+      (call) =>
+        call.method === 'sendMessage' &&
+        typeof call.payload.text === 'string' &&
+        call.payload.text ===
+          'Лимит бесплатного ИИ исчерпан. Попробуйте позже или используйте /menu.',
+    ),
+  ).toBe(true);
+  await text('/menu');
+  await menu('newvenue');
+  expect((await sessions.load(10, 10)).form?.kind).toBe('venue');
+  await text('/event "Backup event" 3', admin, -1001, 5);
+  expect(await eventCount()).toBe(1);
+  expect(publicationsSent()).toHaveLength(2);
+  expect(publicationsSent()[0].payload.text).toContain('Backup event');
+  expect(publicationsSent()[1].payload.text).toContain('✅ Опубликовано');
+  expect((await pool.query('SELECT kind,state FROM event_publications')).rows).toEqual([
+    { kind: 'registration', state: 'sent' },
+  ]);
+  expect(generate).toHaveBeenCalledTimes(1);
 });

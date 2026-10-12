@@ -22,7 +22,7 @@ sequence is separate from the completed product milestones and pending productio
 - [x] R6: Consolidate transaction lifecycle boilerplate.
 - [x] R7: Separate draft preparation and rendering.
 - [x] R8: Separate draft confirmation branches within existing transactions.
-- [ ] R9: Separate conversational orchestration and typed internal dispatch.
+- [x] R9: Separate conversational orchestration and typed internal dispatch.
 - [ ] R10: Separate navigation from feature menu operations.
 - [ ] R11: Characterise and consolidate equivalent legacy command operations.
 - [ ] R12: Feature organisation, unused dependency removal and onboarding.
@@ -116,6 +116,19 @@ tests on each PostgreSQL 17/18 passed, including the exact-copy snapshot, concur
 confirmation, revocation, rollback, capacity, publication ordering/recovery and complete
 conversations; lint:fix, lint, types, build, unused declarations, runtime-cycle and diff
 checks passed.
+
+R9 verified: aiEvents now owns permission/request transport flow; aiConversation owns
+reply confirmation, continuation clocks and review screens; aiContext assembles authorised
+local data and minimal provider choices; aiAdminActions dispatches interpreted operations.
+An exhaustive internal action-family union is added after wire validation, preserving
+every original intent field and all existing clarification routing. Gemini adapter,
+strict schema, prompts and model configuration are unchanged. Real conversation tests
+verify financial/address/identity data stays out of provider choices and quota failure
+leaves menu buttons and legacy publication working; the legacy result notice remains
+separate from its one persisted registration intent. 418 unit tests and 157 integration
+tests on each PostgreSQL 17/18 passed, including delayed clarification/reload, source
+isolation, stale/revoked replies and the exact-copy snapshot; lint:fix, lint, types,
+build, unused declarations, runtime-cycle and diff checks passed.
 
 ## Current state
 
