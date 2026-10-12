@@ -28,3 +28,14 @@ export interface PreparedDraft {
   targetEventId: number | null;
   eventRevision: number | null;
 }
+
+export interface DraftRow {
+  id: string;
+  payload: DraftPayload;
+  settings_revision: number;
+  confirmed_at: Date | null;
+  event_id: number | null;
+  expired: boolean;
+  target_event_id: number | null;
+  event_revision: number | null;
+}

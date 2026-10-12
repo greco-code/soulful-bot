@@ -21,7 +21,7 @@ sequence is separate from the completed product milestones and pending productio
 - [x] R5: Give shared contracts and validation explicit owners.
 - [x] R6: Consolidate transaction lifecycle boilerplate.
 - [x] R7: Separate draft preparation and rendering.
-- [ ] R8: Separate draft confirmation branches within existing transactions.
+- [x] R8: Separate draft confirmation branches within existing transactions.
 - [ ] R9: Separate conversational orchestration and typed internal dispatch.
 - [ ] R10: Separate navigation from feature menu operations.
 - [ ] R11: Characterise and consolidate equivalent legacy command operations.
@@ -105,6 +105,17 @@ are unchanged across the extraction; expected revision checks and query ordering
 unchanged preview snapshot, old snapshot versions, one-off venues, schedule/capacity
 validation, stale/foreign confirmations and full conversations. Lint:fix, lint, types,
 build, unused declarations, runtime-cycle and diff checks passed.
+
+R8 verified: settings/venue persistence, destination revalidation, event edit and event
+creation/publication intent writes are explicit operations in eventConfirmation. The
+service retains actor-bound draft locking, confirmed replay, expiry/settings revision
+checks, confirmation consumption and post-commit delivery wake. Operation helpers use
+the same authorised transaction client and do not connect/commit or send independently.
+All 17 SQL literals across the extraction are unchanged. 416 unit tests and 156 integration
+tests on each PostgreSQL 17/18 passed, including the exact-copy snapshot, concurrent
+confirmation, revocation, rollback, capacity, publication ordering/recovery and complete
+conversations; lint:fix, lint, types, build, unused declarations, runtime-cycle and diff
+checks passed.
 
 ## Current state
 

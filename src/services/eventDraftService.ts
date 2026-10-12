@@ -1,4 +1,5 @@
-import type { EventPayload, DraftPayload, Preview, PreparedDraft } from './eventDraftTypes';
+import { applyDraft } from './eventConfirmation';
+import type { EventPayload, DraftRow, Preview, PreparedDraft } from './eventDraftTypes';
 import { prepareEventDraft, prepareSettingsDraft, prepareVenueDraft } from './eventPreparation';
 import { withTransaction } from '../db/transaction';
 import { DraftInputError } from '../utils/input';
@@ -6,32 +7,10 @@ import type { DraftActor } from '../types/scope';
 import { settingsSummary, venueSummary } from './eventPresentation';
 import { requireAdminSource } from './adminAccess';
 import { wakeDeliveries } from './deliveryWake';
-import { queuePublications } from './publicationService';
 import { randomUUID } from 'node:crypto';
 import type { Pool, PoolClient } from 'pg';
 import type { Destination } from './organisationService';
-import {
-  unavailable,
-  Venue,
-  Settings,
-  parseSettings,
-  parseVenue,
-  venueHours,
-  validateSchedule,
-  renderEvent,
-  renderAnnouncement,
-} from './eventDraftValues';
-
-interface DraftRow {
-  id: string;
-  payload: DraftPayload;
-  settings_revision: number;
-  confirmed_at: Date | null;
-  event_id: number | null;
-  expired: boolean;
-  target_event_id: number | null;
-  event_revision: number | null;
-}
+import { unavailable, Venue, Settings, venueHours, renderEvent } from './eventDraftValues';
 
 export class EventDraftService {
   constructor(private readonly pool: Pool) {}
@@ -218,145 +197,7 @@ export class EventDraftService {
       }
 
       const payload = draft.payload;
-      let eventId: number | null = null;
-
-      if (payload.kind === 'defaults') {
-        await client.query(
-          'UPDATE organisations SET event_defaults = $1, settings_revision = settings_revision + 1 WHERE id = $2',
-          [parseSettings(payload.settings), actor.organisationId],
-        );
-      } else if (payload.kind === 'venue') {
-        const venue = parseVenue(payload.venue, true);
-
-        await client.query(
-          `INSERT INTO venues (organisation_id, name, aliases, address, parking, contact, defaults) VALUES ($1,$2,$3,$4,$5,$6,$7)
-          ON CONFLICT (organisation_id, name) DO UPDATE SET aliases=EXCLUDED.aliases, address=EXCLUDED.address, parking=EXCLUDED.parking, contact=EXCLUDED.contact, defaults=EXCLUDED.defaults`,
-          [
-            actor.organisationId,
-            venue.name,
-            venue.aliases,
-            venue.address,
-            venue.parking,
-            venue.contact,
-            venue.defaults,
-          ],
-        );
-        await client.query(
-          'UPDATE organisations SET settings_revision = settings_revision + 1 WHERE id = $1',
-          [actor.organisationId],
-        );
-      } else {
-        const { snapshot, registration, announcements } = payload.event;
-
-        if (payload.kind === 'event') {
-          validateSchedule(snapshot.startsAt, snapshot.endsAt, true);
-        }
-
-        for (const saved of [registration, ...announcements]) {
-          const current = (
-            await client.query<Destination>(
-              'SELECT * FROM destinations WHERE id = $1 AND organisation_id = $2',
-              [saved.id, actor.organisationId],
-            )
-          ).rows[0];
-
-          if (
-            !current ||
-            current.chat_id !== saved.chat_id ||
-            current.topic_id !== saved.topic_id ||
-            current.name !== saved.name ||
-            current.is_private !== saved.is_private ||
-            JSON.stringify(current.purposes) !== JSON.stringify(saved.purposes)
-          ) {
-            throw unavailable();
-          }
-        }
-
-        if (payload.kind === 'edit') {
-          const event = (
-            await client.query<{ revision: number; starts_at: Date | null }>(
-              'SELECT revision,starts_at FROM events WHERE id=$1 AND organisation_id=$2 FOR UPDATE',
-              [draft.target_event_id, actor.organisationId],
-            )
-          ).rows[0];
-
-          const count = (
-            await client.query<{ count: number }>(
-              'SELECT count(*)::INTEGER AS count FROM attendees WHERE event_id=$1',
-              [draft.target_event_id],
-            )
-          ).rows[0].count;
-
-          if (!event || event.revision !== draft.event_revision) {
-            throw unavailable();
-          }
-
-          validateSchedule(
-            snapshot.startsAt,
-            snapshot.endsAt,
-            !event.starts_at || event.starts_at.getTime() > Date.now(),
-          );
-
-          if (snapshot.settings.max < count) {
-            throw new DraftInputError(
-              'Максимум меньше текущего числа участников. Изменения не сохранены.',
-            );
-          }
-
-          await client.query(
-            `UPDATE events SET snapshot=$1,description=$2,max_attendees=$3,starts_at=$4,ends_at=$5,
-            revision=revision+1,roster_dirty=NOT registration_deleted,roster_retry_at=NULL,roster_attempts=0
-            WHERE id=$6 AND organisation_id=$7`,
-            [
-              payload.event,
-              payload.event.registrationText ?? renderEvent(snapshot),
-              snapshot.settings.max,
-              snapshot.startsAt,
-              snapshot.endsAt,
-              draft.target_event_id,
-              actor.organisationId,
-            ],
-          );
-          await client.query(
-            "UPDATE event_publications SET body=$1 WHERE event_id=$2 AND organisation_id=$3 AND kind='registration' AND state IN ('pending','failed')",
-            [
-              payload.event.registrationText ?? renderEvent(snapshot),
-              draft.target_event_id,
-              actor.organisationId,
-            ],
-          );
-          eventId = draft.target_event_id;
-        } else {
-          const created = await client.query<{ id: number }>(
-            `INSERT INTO events (organisation_id, chat_id, topic_id, description, max_attendees, snapshot, notification_settings, starts_at, ends_at, pin_settings)
-          VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10) RETURNING id`,
-            [
-              actor.organisationId,
-              registration.chat_id,
-              registration.topic_id,
-              payload.event.registrationText ?? renderEvent(snapshot),
-              snapshot.settings.max,
-              payload.event,
-              payload.event.notifications ?? {},
-              snapshot.startsAt,
-              snapshot.endsAt,
-              payload.event.pins ?? {},
-            ],
-          );
-
-          eventId = created.rows[0].id;
-          await queuePublications(
-            client,
-            actor.organisationId,
-            eventId,
-            registration,
-            payload.event.registrationText ?? renderEvent(snapshot),
-            announcements,
-            renderAnnouncement(snapshot),
-            snapshot.settings.announcementLink ?? true,
-          );
-        }
-      }
+      const eventId = await applyDraft(client, actor.organisationId, draft);
 
       await client.query(
         'UPDATE admin_drafts SET confirmed_at = CURRENT_TIMESTAMP, event_id = $2 WHERE id = $1',
