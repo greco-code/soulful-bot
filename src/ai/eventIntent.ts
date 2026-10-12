@@ -76,11 +76,8 @@ export const eventIntent = z.strictObject({
     .strictObject({
       location: z.string().min(1).max(100).optional(),
       address: z.string().min(1).max(200).optional(),
-      price: z.number().min(0).max(100000).optional(),
-      currency: z
-        .string()
-        .regex(/^[A-Z]{3}$/)
-        .optional(),
+      ...settingsPatch.omit({ startTime: true, endTime: true }).shape,
+      registrationText: z.string().max(2500).optional(),
       startInMinutes: z.number().int().min(1).max(10080).optional(),
       durationMinutes: z.number().int().min(1).max(10080).optional(),
     })
@@ -220,6 +217,19 @@ export function parseEventIntent(value: unknown): EventIntent {
   const intent = parsed.data;
 
   if (
+    [
+      intent.attendanceQuery,
+      intent.attendance,
+      intent.eventPatch,
+      intent.settingsPatch,
+      intent.venuePatch,
+      intent.setup,
+      intent.notificationPatch,
+      intent.pinPatch,
+      intent.discovery,
+    ].filter((value) => value !== null && value !== undefined).length > 1 ||
+    (intent.settingsPatch && !['update_defaults', 'clarify'].includes(intent.action)) ||
+    (intent.venuePatch && !['save_venue', 'clarify'].includes(intent.action)) ||
     (intent.attendanceQuery &&
       (!['attendance_query', 'clarify'].includes(intent.action) ||
         intent.attendance ||

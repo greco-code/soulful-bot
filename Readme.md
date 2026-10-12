@@ -910,7 +910,7 @@ and current bot message. Changed permissions/events/removal targets invalidate t
 Capacity and duplicate protection remain enforced. Attendance/history questions are supported for admins; commands/buttons remain available
 during AI failure.
 
-### AI administration (checkpoints 9.1–10)
+### AI administration (checkpoints 9.1–10.1)
 
 Save `GEMINI_API_KEY` in the ignored `.env.dev` and restart the development bot.
 `GEMINI_MODEL` defaults to pinned `gemini-3.5-flash-lite`. Explicit `gemini-3.8-flash`, `gemini-2.5-flash` and
@@ -1046,3 +1046,17 @@ with Next/Previous/Back buttons; natural-language page requests are also support
 These queries are read-only and need no confirmation. Results come directly from
 the database and never go to Gemini. Participant AI remains limited to self attendance.
 Person/time-filtered history and payment-status questions are unsupported.
+
+### Conversational context and event edits
+
+Follow-ups such as `Кто вышел оттуда?` reuse the current actor-owned event panel for
+up to its existing one-hour expiry, within the selected organisation/chat/topic. Explicit
+event dates/venues and replies take priority. Previous answers/rosters are never sent to AI.
+Opening an unrelated menu or switching organisations removes that event context.
+
+For a selected event, AI can propose payment, min/max, signup/announcement templates,
+announcement-link preference and full registration text as well as date/venue/hour/fee
+changes. Supply exact new payment/text values; the bot will not invent them. These edits
+affect only the event and require the existing preview plus confirmation. Empty custom
+registration text or signup template restores automatic rendering when explicitly requested.
+Attendee broadcasts and private nickname changes remain commands/buttons until 10.2/10.3.

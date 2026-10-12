@@ -37,7 +37,7 @@ Use one focused commit per completed, verified step. Do not automatically push o
 - Checkpoint 9.2 complete: AI venue creation/edits, shared fees/payment/limits/hours/templates and local settings queries use reviewed source-bound drafts. PostgreSQL 17/18 regressions and synthetic provider checks passed.
 - Checkpoint 9.3 complete: reviewed AI notification/pin controls, safe publication retries/status and scoped event browsing/search. PostgreSQL 17/18 regressions and synthetic provider checks passed.
 - Checkpoint 9.4 complete locally: reviewed organisation-admin/binding controls, private organisation selection/creation and trusted new-chat handoff. Live setup generation is unverified because Gemini returned HTTP 503.
-- Step 10 complete locally: authoritative AI attendance totals/roster/history queries. Interactive Telegram acceptance remains required before production; next implementation checkpoint is step 11 (migration/rollback rehearsal).
+- Step 10 complete locally: authoritative AI attendance totals/roster/history queries. Interactive Telegram acceptance remains required before production; next implementation checkpoint is 10.1 (AI parity/security), then 10.2–10.3; step 11 becomes fresh production setup.
 - Model quota follow-up complete: default/development model switched to pinned 3.5 Flash Lite after the 3.8 Flash daily allowance was exhausted; details below.
 - Checkpoint 9.4a complete: complete conversational event requests, one-off locations,
   event-only pricing and local relative scheduling; private pending-task context retained.
@@ -647,13 +647,86 @@ check removals after rejoining and pagination/Back, then verify a public destina
 cannot expose names. Earlier checkpoint interactive gates remain required. Next is
 step 11; production cutover stays separately authorised.
 
-### 11. Migration and rollback rehearsal — pending
+### 10.1. AI event parity and security — complete locally
 
-Verify live deployment/database location read-only, take an authorised backup, and rehearse migration on a copy with verified chat mappings. Validate old event buttons and reconcile v2 writes in a rollback drill. No live cutover.
+AI now prepares reviewed event-only min/max, payment, signup/announcement templates,
+announcement-link preference and exact registration text, alongside existing venue/date/
+hour/price/currency edits. Untouched settings are merged locally. Existing draft checks
+still enforce dates, capacity, permissions, revision, confirmation and replay. Financial
+and public-copy changes must be literal text supplied in the request. Mixed-action
+payloads and settings/venue patches for unrelated actions are rejected centrally.
+Bounded model output was increased to support the existing maximum text lengths.
+
+Command/menu parity audit:
+
+| Existing control | AI status |
+| --- | --- |
+| Event create/preview, edit description/capacity/settings, event ID/card | Supported with review for mutations |
+| Events/search, publication status/retry | Supported; reviewed retries |
+| Self signup/cancellation, guests, manual player add/remove | Supported; one reviewed operation per request |
+| Totals/current roster/history/cancellations | Supported; local results and private access for names |
+| Saved venue create/instructions/aliases/hours | Supported with review |
+| Shared payment/fees/limits/templates | Supported with review |
+| Notifications and pin preferences | Supported with review |
+| Organisations, org admins, chat/topic bindings | Supported with scoped reviewed mutations |
+| Attendee broadcast (`notifyAll`) | Command exists; AI parity is 10.2 |
+| Private profile/nickname | Commands/buttons exist; AI parity is 10.3 |
+| Help/menu navigation | Static fallback/help; UI navigation itself is not an AI mutation |
+
+Venue rename/delete and app-admin grants have no existing supported bot controls; they
+are not silently introduced. Multi-operation requests and payment-status queries remain
+unsupported; payment processing/verification is not an existing capability.
+
+Security review covered provider context/output, dispatch, admin/source access, financial
+text, local confirmation, transaction/revision/replay rules, attendance/profile isolation,
+visibility checks and logs. Fixed permissive mixed payloads and closed the new event text
+paths against model-invented values. Deterministic adversarial cases cover executable/
+SQL arguments, privilege fields, forged references, wrong-action settings, conflicting
+patches and oversized text. Existing tests cover revoked access, public visibility,
+foreign/stale/replayed confirmation, scope isolation, quota/error fallback and capacity.
+No executable tools, raw SQL, arbitrary network destinations or paid fallback are exposed.
+This is an application-boundary review, not proof of immunity to all prompt injection.
+
+Outstanding availability risk: authorised users can consume the shared free AI allowance.
+The removed one-second cooldown stays removed. Per-user/org budgets need a separate
+product decision; no arbitrary new limit was added. Command/menu fallback remains usable.
+
+Research: [OWASP prompt-injection guidance](https://cheatsheetseries.owasp.org/cheatsheets/LLM_Prompt_Injection_Prevention_Cheat_Sheet.html),
+[OWASP excessive agency](https://genai.owasp.org/llmrisk/llm062025-excessive-agency/),
+[Google safety guidance](https://ai.google.dev/gemini-api/docs/safety-guidance),
+[Promptfoo application red teaming](https://www.promptfoo.dev/docs/red-team/configuration/) and
+[garak scanner documentation](https://docs.garak.ai/garak). Keep the existing Jest tests
+as required deterministic execution-boundary checks. Promptfoo is the preferred optional
+follow-up for live application-level BOLA/injection campaigns; garak is more useful for
+model-level probing. Neither replaces permissions/validation or needs to be a production
+dependency. No new dependency or bulk provider attack campaign was installed/run.
+
+Verified: 384 unit tests across 32 suites; 135 integration tests on each PostgreSQL 17/18;
+lint:fix, lint, types, build, unused-code and diff checks passed. Synthetic live event-edit
+interpretation passed for min/max, exact payment and registration text; no database
+mutation or Telegram publication was performed. Test bot database/polling startup
+verified after restart on 2026-10-12 at 15:54 UTC. Interactive Telegram checks remain
+manual. No production writes, migration, deployment or push. Next checkpoint: 10.2.
+
+### 10.2. Reviewed AI attendee broadcasts — pending
+
+Implement the canonical plan's reviewed, source-bound `notifyAll` parity and safe delivery.
+
+### 10.3. Private AI profile/nickname controls — pending
+
+Implement the canonical plan's self-only, reviewed conversational profile controls.
+
+### 11. Fresh production setup — pending; legacy migration skipped
+
+George explicitly chose a fresh start on 2026-10-12. No production backup/import or
+migration rehearsal is requested. Verify fresh Neon production settings, initial roles,
+venue defaults, destinations/topics and backups before separately authorised cutover.
+Keep the old deployment/data intact. Existing old event posts will not be managed by
+an empty v2 database. No production action has occurred.
 
 ### 12. Production cutover and observation — pending; separate release authorisation
 
-Use the rehearsed maintenance procedure to migrate the latest data and switch the production consumer. Verify attendance, admin access, legacy messages, delivery errors, and Neon usage. Retain the old deployment and backup through release validation.
+Use the separately authorised fresh-start procedure to initialise production and switch the consumer. Verify attendance, admin access, destination/topic routing, delivery errors and Neon usage. Preserve the old deployment/data through release validation; no legacy import.
 
 ## Deferred
 

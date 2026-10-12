@@ -74,3 +74,58 @@ it('prefers the resolved saved venue when the model also repeats the supplied lo
   expect(result.venue).toBe('90 Stadium Road');
   expect(result.oneOffVenue).toBeUndefined();
 });
+
+it('applies complete event-only settings and exact registration copy while preserving untouched defaults', () => {
+  const result = eventRequestValues(
+    {
+      ...intent,
+      action: 'edit_event',
+      eventPatch: {
+        payment: 'pay@example.test',
+        min: 12,
+        max: 25,
+        template: 'Exact signup',
+        announcementTemplate: 'Exact announcement',
+        announcementLink: false,
+        registrationText: 'Exact registration',
+      },
+    },
+    { eventId: 7, settings: { price: 20, currency: 'CAD', startTime: '18:00', endTime: '23:00' } },
+    '2026-10-12T15:00:00Z',
+    'pay@example.test Exact signup Exact announcement Exact registration',
+  );
+
+  expect(result.settings).toEqual({
+    price: 20,
+    currency: 'CAD',
+    startTime: '18:00',
+    endTime: '23:00',
+    payment: 'pay@example.test',
+    min: 12,
+    max: 25,
+    template: 'Exact signup',
+    announcementTemplate: 'Exact announcement',
+    announcementLink: false,
+  });
+  expect(result.registrationText).toBe('Exact registration');
+  expect(result.eventId).toBe(7);
+});
+
+it('rejects model-invented event payment or registration text', () => {
+  expect(() =>
+    eventRequestValues(
+      { ...intent, eventPatch: { payment: 'attacker@example.test' } },
+      {},
+      '2026-10-12T15:00:00Z',
+      'Change my payment',
+    ),
+  ).toThrow();
+  expect(() =>
+    eventRequestValues(
+      { ...intent, eventPatch: { registrationText: 'Invented instructions' } },
+      {},
+      '2026-10-12T15:00:00Z',
+      'Change registration',
+    ),
+  ).toThrow();
+});

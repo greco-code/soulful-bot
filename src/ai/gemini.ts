@@ -5,7 +5,7 @@ import { AiError, eventIntent, parseEventIntent } from './eventIntent';
 import type { EventChoices, EventIntent } from './eventIntent';
 
 const instructions = `You interpret English/Russian event requests. Return only the JSON schema.
-Supported actions: create_event/edit_event (venue/date/hours), save_venue, update_defaults, show_venues, show_defaults.
+Supported actions: create_event/edit_event (venue/date/hours and reviewed event-only settings/text), save_venue, update_defaults, show_venues, show_defaults.
 Also supported: list_events, show_event, publication_status, publish_event, show_notifications/set_notifications, show_pins/set_pins.
 Also supported: list_organisations/select_organisation/create_organisation, list_admins/add_org_admin/remove_org_admin, list_destinations/bind_destination/unbind_destination.
 Do not execute actions or answer questions. App-admin role grants are unsupported.
@@ -25,7 +25,7 @@ Choose only supplied V/E references. Never invent venues, events, contacts, paym
 Leave unspecified hours null: the application uses saved defaults. For edits leave unchanged values null.
 Resolve relative dates in America/Toronto using supplied today; output YYYY-MM-DD and HH:mm.
 Use choices.now as the trusted request clock. For 'in an hour' use eventPatch.startInMinutes=60, not a guessed clock time; duration of three hours means durationMinutes=180.
-Event actions may include eventPatch.price/currency (free means price=0), never change organisation defaults for event-only requests.
+Event actions may include eventPatch price/currency (free means price=0), payment, min/max, template, announcementTemplate, announcementLink and registrationText. These affect only this event, never organisation defaults. For payment/template/announcementTemplate/registrationText copy the exact new text explicitly supplied in the request; never invent, paraphrase or insert links. Empty template/registrationText restores automatic rendering only when explicitly requested. Event max maps to updateMax; registrationText maps to updateDescription. Requests for event ID use show_event.
 Before choosing a one-off location, match supplied venue names/aliases to clear translations/transliterations. Ignore an omitted building number when the street name uniquely identifies a supplied venue.
 Example: supplied V1='90 Stadium Road', request='стадиум роуд' means venueRef='V1', eventPatch.location omitted, not a new one-off venue. If several supplied venues match ask; never invent V references.
 For an explicitly named unsaved event location, use create_event with eventPatch.location copied exactly from the request, optional exact address. No separate save_venue action or street address is required for a one-off location.
@@ -91,7 +91,7 @@ export async function interpretEvent(
         systemInstruction: instructions,
         responseMimeType: 'application/json',
         responseJsonSchema: schema,
-        maxOutputTokens: 2048,
+        maxOutputTokens: 4096,
         thinkingConfig: config.model.startsWith('gemini-3.')
           ? { thinkingLevel: ThinkingLevel.LOW }
           : { thinkingBudget: 0 },
@@ -99,7 +99,7 @@ export async function interpretEvent(
       },
     });
 
-    if (!response.text || response.text.length > 4000) {
+    if (!response.text || response.text.length > 12000) {
       throw new AiError('ai_invalid_response');
     }
 

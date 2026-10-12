@@ -883,3 +883,56 @@ it('uses an explicit event reply instead of the current panel context', async ()
     expect.objectContaining({ contextEventRef: null }),
   );
 });
+
+it('previews complete event-only edits without mutating settings or publishing before confirmation', async () => {
+  const { ctx } = privateContext(
+    'Для этого события максимум 25, оплата pay@example.test, текст Exact registration',
+  );
+
+  const event = {
+    id: 7,
+    revision: 2,
+    venue: 'Hall',
+    starts_at: new Date('2099-10-18T22:00Z'),
+    ends_at: new Date('2099-10-19T03:00Z'),
+    description: 'Saved',
+    attendance: 2,
+    max_attendees: 20,
+    registration_deleted: false,
+  };
+
+  jest.mocked(eventDiscovery.list).mockResolvedValue([event]);
+  jest.mocked(eventDrafts.editable).mockResolvedValue({
+    eventId: 7,
+    revision: 2,
+    date: '2099-10-18',
+    settings: { price: 20, currency: 'CAD' },
+  });
+  jest.mocked(interpretEvent).mockResolvedValue({
+    ...intent,
+    action: 'edit_event',
+    eventRef: 'E1',
+    venueRef: null,
+    date: null,
+    eventPatch: { max: 25, payment: 'pay@example.test', registrationText: 'Exact registration' },
+  });
+
+  await aiEvents(config)(ctx, jest.fn());
+
+  expect(eventDrafts.prepare).toHaveBeenCalledWith(
+    expect.anything(),
+    'edit',
+    expect.objectContaining({
+      eventId: 7,
+      registrationText: 'Exact registration',
+      settings: expect.objectContaining({
+        max: 25,
+        payment: 'pay@example.test',
+        price: 20,
+        currency: 'CAD',
+      }),
+    }),
+  );
+  expect(confirm).not.toHaveBeenCalled();
+  expect(JSON.stringify(jest.mocked(interpretEvent).mock.calls)).not.toContain('SENSITIVE PAYMENT');
+});

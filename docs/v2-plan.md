@@ -232,6 +232,21 @@ those checks remain required before production release. Implement this scope inc
   interpretation checks use synthetic inputs; outstanding manual Telegram acceptance stays
   explicit and required before production release.
 
+
+- **10.1:** AI parity and security hardening. Extend reviewed event creation/editing to
+  event-only payment, minimum/maximum, signup/announcement templates/link preference and
+  exact registration text, preserving other values. Audit all command/menu capabilities,
+  reject mixed-action or forbidden fields centrally, and add adversarial application tests
+  for privilege escalation, forged references, indirect injection and unintended changes.
+  Keep external text exact, permissions outside AI, scoped previews and local confirmation.
+- **10.2:** Reviewed attendee broadcasts (`notifyAll` parity). Exact admin-supplied text,
+  an explicit event and approved registration destination; current-role/private-source
+  checks, preview of destination/recipient scope, local confirmation and persistent replay/
+  uncertain-send protection. No arbitrary recipient/chat IDs or model-written broadcast.
+- **10.3:** Private conversational profile/nickname control for the current user only.
+  Preserve non-admin private-chat restrictions; explicit nickname, review/confirmation,
+  bounded expiry/replay protection, no changes to another person or existing roster snapshots.
+
 Every checkpoint preserves the permissions, minimised context and button-optional scope below.
 
 - Use the official Gemini SDK with a configurable free-tier model and no automatic paid fallback. Commands/buttons continue working during AI failures.
@@ -261,9 +276,19 @@ Every checkpoint preserves the permissions, minimised context and button-optiona
 - Test topics, multiple announcement destinations, partial failures, restart recovery, stale confirmations, and uncertain sends. Manually delete a signup post and verify that missing-message responses do not crash the bot or trigger reposting, database attendance/history are retained, and previous announcements remain unchanged. Verify a new event produces a new registration-open announcement, and retries do not duplicate signup posts or announcements.
 - Test English/Russian requests, ambiguous dates, unknown venues, missing defaults, snapshots, formatting, and AI quota exhaustion. Verify no deadline automation exists.
 
-## Migration and rollout
+## Fresh production setup and rollout
 
-- Rehearse migration with a database copy. Preserve legacy event IDs and callback formats; verify existing buttons, counts, guests, and admin mappings.
-- During a separately authorised maintenance window, stop the old bot, take a final backup, migrate the latest data, validate it, and start v2 with the production token. Never run both consumers with that token; preserve queued updates.
-- Retain the old deployment and backup. Rehearse rollback with reconciliation of changes accepted by v2; restoring an old snapshot alone is insufficient after new writes.
-- Monitor delivery failures, database/free-tier usage, AI errors, and legacy callback failures. Obtain approved venue defaults, destination mappings, credentials, and the maintenance window during setup; do not infer them from the example message.
+George chose a fresh start on 2026-10-12. Legacy migration/rollback rehearsal is skipped;
+no old database rows, events, histories or chat mappings will be imported. Preserve the
+old deployment/data until a separately authorised cutover. Completed migration regression
+records remain intact as development evidence.
+
+- Step 11 verifies a dedicated fresh production Neon database/branch, production settings,
+  app/org admins, approved venue defaults and destinations/topics, backups and startup checks.
+  Do not infer production chat mappings from development or from example messages.
+- Step 12 remains a separately authorised cutover. Stop the old consumer before using its
+  Telegram token with v2; never run both consumers. Existing old signup posts will not be
+  managed by the empty v2 database; communicate that and retire their buttons at cutover.
+- Keep the old deployment/database available. Returning to it after v2 accepts writes needs
+  reconciliation; it cannot safely manage fresh v2 events automatically.
+- Monitor delivery failures, usage, AI errors and authentication after release.

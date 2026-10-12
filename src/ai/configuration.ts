@@ -119,7 +119,7 @@ export function configurationChange(
   return { kind: 'venue', values, ...(question ? { question } : {}) };
 }
 
-function exactText(values: Record<string, unknown>, request: string): void {
+export function exactText(values: Record<string, unknown>, request: string): void {
   for (const key of [
     'name',
     'address',
@@ -128,6 +128,7 @@ function exactText(values: Record<string, unknown>, request: string): void {
     'payment',
     'template',
     'announcementTemplate',
+    'registrationText',
     'aliases',
   ]) {
     const value = values[key];

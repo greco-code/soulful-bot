@@ -1,4 +1,5 @@
 import type { EventIntent } from './eventIntent';
+import { exactText } from './configuration';
 import { DraftInputError, torontoDate, torontoInstant } from '../services/eventDraftValues';
 
 const clock = new Intl.DateTimeFormat('en-CA', {
@@ -23,18 +24,31 @@ export function eventRequestValues(
   request: string,
 ): Record<string, unknown> {
   const patch = intent.eventPatch ?? {};
+
+  const {
+    location: _location,
+    address: _address,
+    startInMinutes: _startInMinutes,
+    durationMinutes: _durationMinutes,
+    registrationText,
+    ...settingChanges
+  } = patch;
+
+  exactText(settingChanges, request);
+  exactText({ registrationText }, request);
+
   const settings = typeof base.settings === 'object' && base.settings !== null ? base.settings : {};
 
   const values: Record<string, unknown> = {
     ...base,
+    ...(registrationText === undefined ? {} : { registrationText }),
     ...(intent.date ? { date: intent.date, endDate: intent.endDate ?? intent.date } : {}),
     ...(intent.endDate ? { endDate: intent.endDate } : {}),
     settings: {
       ...settings,
       ...(intent.startTime ? { startTime: intent.startTime } : {}),
       ...(intent.endTime ? { endTime: intent.endTime } : {}),
-      ...(patch.price !== undefined ? { price: patch.price } : {}),
-      ...(patch.currency ? { currency: patch.currency } : {}),
+      ...settingChanges,
     },
   };
   const explicit = values.settings as Record<string, unknown>;
