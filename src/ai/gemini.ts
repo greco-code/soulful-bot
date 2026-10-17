@@ -69,11 +69,18 @@ Binding setup.name, purposes and isPrivate must be explicit; for an existing D t
 Copy new organisation/binding names exactly from the request. No guessing private/public visibility, administrator identity or destinations.
 Unknown/ambiguous names require clarification. list_admins/list_destinations return no changes; app-admin roles cannot be changed.`;
 
+let activeRequests = 0;
+
 export async function interpretEvent(
   config: NonNullable<AppConfig['ai']>,
   request: string,
   choices: EventChoices,
 ): Promise<EventIntent> {
+  // Leave update-processing capacity for commands and confirmations during provider stalls.
+  if (activeRequests >= 4) {
+    throw new AiError('ai_unavailable');
+  }
+
   const schema = z.toJSONSchema(eventIntent);
 
   // Optional in stored/local intents, mandatory in provider output so event details are not omitted.
@@ -91,6 +98,8 @@ export async function interpretEvent(
     vertexai: false,
     httpOptions: { apiVersion: 'v1beta', timeout: 45000, retryOptions: { attempts: 1 } },
   });
+
+  activeRequests++;
 
   try {
     const response = await client.models.generateContent({
@@ -132,5 +141,7 @@ export async function interpretEvent(
           ? 'ai_configuration'
           : 'ai_unavailable',
     );
+  } finally {
+    activeRequests--;
   }
 }

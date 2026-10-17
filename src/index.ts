@@ -7,18 +7,26 @@ import { Bot } from 'grammy';
 import { setupBotCommands } from './bot';
 import { organisations } from './features/organisations/organisations';
 import { initDb, closeDb } from './db/db';
+import { startPolling } from './polling';
 
 logger.info(`Environment: ${appConfig.environment}`);
 
 const bot = new Bot(appConfig.botToken);
 const deliveries = new DeliveryWorker(pool, bot.api);
+let runner: ReturnType<typeof startPolling> | undefined;
+let shuttingDown = false;
 
 // Graceful shutdown handling
 const gracefulShutdown = async (signal: string) => {
+  if (shuttingDown) {
+    return;
+  }
+
+  shuttingDown = true;
   logger.info(`Received ${signal}. Starting graceful shutdown...`);
 
   try {
-    await bot.stop();
+    await runner?.stop();
     logger.info('Bot stopped gracefully');
 
     setDeliveryWake(undefined);
@@ -56,14 +64,18 @@ initDb()
     await organisations.bootstrapAppAdmin(appConfig.adminId);
 
     setupBotCommands(bot, appConfig.ai);
+    await bot.init();
+    await bot.api.deleteWebhook();
+
+    if (shuttingDown) {
+      return;
+    }
+
     setDeliveryWake(deliveries.wake);
     deliveries.wake();
-
-    await bot.start({
-      onStart: () => {
-        logger.info('Telegram bot polling started');
-      },
-    });
+    runner = startPolling(bot);
+    logger.info('Telegram bot polling started');
+    await runner.task();
   })
   .catch((err) => {
     logger.error('Bot startup or polling failed', {

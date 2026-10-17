@@ -140,6 +140,25 @@ retaining legacy database tables/migrations. Add regressions for all four defect
 verify PostgreSQL 17/18, private/group controls, restart and organisation isolation. Keep
 all completed records and future AI/release steps intact.
 
+## Approved code-review fixes (2026-10-17)
+
+Apply these four findings separately, with a regression check and focused commit for
+each. Keep the existing single-process architecture, permissions, exact event copy,
+replay protection and release boundaries.
+
+1. Process independent users concurrently with a bounded polling runner; preserve
+   each actor's update order before session reads, admit one active and one waiting
+   update per actor (reject further requests with a retry notice), bound AI requests and
+   drain active handlers before closing the database. Commands and confirmations
+   must remain usable while another actor waits for AI.
+2. Avoid repeated Telegram member lookups under the attendance lock when refreshing
+   a roster. Preserve names, optional usernames, guest grouping, latest-state edit
+   ordering, missing-message handling and durable retry behaviour.
+3. Keep legacy description updates and structured edits consistent: changing an
+   unrelated event field must not restore an older custom registration text.
+4. Add restart supervision to the checked-in production container configuration and
+   verify it using isolated synthetic processes. Do not operate the live deployment.
+
 ## Architecture and implementation sequence
 
 ### 1. Protect production and establish tests

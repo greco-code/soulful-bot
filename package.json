@@ -21,6 +21,7 @@
   "description": "Soulful Mafclub Toronto bot",
   "dependencies": {
     "@google/genai": "2.28.0",
+    "@grammyjs/runner": "2.0.3",
     "abort-controller": "3.0.0",
     "grammy": "1.28.0",
     "pg": "8.12.0",

@@ -11,6 +11,7 @@ import { notificationCommand } from './features/delivery/commands/notifications'
 import { setupDraftCommands, draftCommands, draftHelp } from './features/events/commands/drafts';
 import { attendanceHistoryCommand, eventIdCommand } from './features/attendance/commands/history';
 import { Bot, Context } from 'grammy';
+import { orderUpdates } from './polling';
 import { eventCommand } from './features/events/commands/event';
 import { handleCallbackQuery } from './features/attendance/commands/callback_query';
 import { addAdminCommand } from './features/organisations/commands/addAdmin';
@@ -68,6 +69,8 @@ const helpCommand = async (ctx: BotContext) => {
 
 export const setupBotCommands = (bot: Bot<Context>, aiConfig?: AppConfig['ai']) => {
   bot.catch(handleBotError);
+  // Profiles span organisations; order each actor globally before loading any session.
+  bot.use(orderUpdates());
   bot.use(resolveOrganisation);
   bot.on('message:text', (ctx, next) => profileText(ctx, next, aiConfig));
   bot.callbackQuery(/^profile:(edit|clear|show|(?:yes|no):[a-f0-9-]{36})$/, profileCallback);

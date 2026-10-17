@@ -8,6 +8,25 @@ Implement one numbered step per run. At the start, state its scope and checks. C
 
 Use one focused commit per completed, verified step. Do not automatically push or deploy. External credentials can block live checks without blocking unrelated local work; clearly distinguish implemented from verified live.
 
+## Code-review fixes (2026-10-17)
+
+George authorised all four fixes, with a separate verified commit for each.
+
+- [x] F1: Bounded concurrent polling, actor ordering and AI admission limits.
+- [ ] F2: Remove repeated roster member lookups from the attendance lock.
+- [ ] F3: Preserve current custom descriptions during structured edits.
+- [ ] F4: Verify container restart supervision without changing live infrastructure.
+
+F1 acceptance: a stalled handler leaves another user's update runnable; updates from
+the same actor retain their order; a burst admits one active and one waiting update
+per actor and explicitly rejects excess requests; at most 16 handlers and four provider requests run
+at once; failures release capacity; shutdown drains handlers before database closure.
+Use the official pinned grammY runner rather than a custom polling scheduler. Provider
+saturation uses the existing commands/buttons fallback, with no message/button cooldown.
+
+F1 verified: 451 unit tests, type checks, build, lint, and 159 integration tests
+on each of PostgreSQL 17 and 18 passed. No live Telegram or AI calls were made.
+
 ## Maintainability refactor progress
 
 Requirements: the approved maintainability refactor in [v2-plan.md](v2-plan.md).

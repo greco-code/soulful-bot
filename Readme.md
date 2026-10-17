@@ -39,7 +39,7 @@ contact real chats or providers.
 
 | Location | Responsibility |
 | --- | --- |
-| `src/index.ts`, `src/dev.ts`, `src/bot.ts` | Startup, shutdown and ordered handler registration |
+| `src/index.ts`, `src/dev.ts`, `src/bot.ts`, `src/polling.ts` | Startup, draining shutdown, bounded polling and ordered handler registration |
 | `src/features/events` | Event/default/venue rules, preparation, previews, atomic confirmation, discovery and event commands |
 | `src/features/attendance` | Capacity transactions, account/guest/manual changes, history and attendance reviews |
 | `src/features/administration` | Persistent admin sessions, shared menu navigation/forms and conversational orchestration |
@@ -63,6 +63,12 @@ confirmation service. Confirmation claims/revisions and all event/delivery-inten
 stay in one authorised transaction. The delivery worker sends persisted work afterwards.
 Attendance locks its event before capacity and ownership decisions, then writes history
 and notification intents in the same transaction.
+
+The official grammY runner processes up to 16 updates concurrently. Updates from the
+same actor remain ordered before loading sessions, including across chats. Each actor
+can have one active and one waiting update; further requests receive a retry notice. At most
+four Gemini calls run at once; additional AI requests receive the existing fallback
+response. Shutdown stops polling and drains active handlers before closing PostgreSQL.
 
 ## Run the development bot
 

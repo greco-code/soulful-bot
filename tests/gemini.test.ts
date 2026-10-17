@@ -60,3 +60,34 @@ it('rejects malformed output and model-supplied credentials or actions', async (
   aiGenerate.mockResolvedValue({ text: '{"action":"shell","command":"delete database"}' });
   await expect(interpretEvent(config, 'Request', choices)).rejects.toThrow('ai_invalid_response');
 });
+
+it('bounds in-flight AI requests and releases capacity after failures', async () => {
+  let release!: () => void;
+
+  const pending = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+
+  aiGenerate.mockImplementation(async () => {
+    await pending;
+    throw new Error('Synthetic provider failure');
+  });
+
+  const requests = Array.from({ length: 4 }, () =>
+    interpretEvent(config, 'Request', choices).catch((error: unknown) => error),
+  );
+
+  try {
+    const overflow = interpretEvent(config, 'Request', choices).catch((error: unknown) => error);
+
+    await Promise.resolve();
+    expect(aiGenerate).toHaveBeenCalledTimes(4);
+    await expect(overflow).resolves.toMatchObject({ message: 'ai_unavailable' });
+  } finally {
+    release();
+    await Promise.all(requests);
+  }
+
+  await expect(interpretEvent(config, 'Request', choices)).rejects.toThrow('ai_unavailable');
+  expect(aiGenerate).toHaveBeenCalledTimes(5);
+});
