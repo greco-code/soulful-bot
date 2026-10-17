@@ -44,6 +44,8 @@ it('validates local development settings without importing infrastructure', () =
       max: 20,
       idleTimeoutMillis: 30000,
       connectionTimeoutMillis: 10000,
+      statement_timeout: 60000,
+      options: '-c lock_timeout=30000',
     },
   });
 });
@@ -66,6 +68,23 @@ it('supports separate legacy PG fields with TLS for remote hosts', () => {
   });
 
   expect(config.database.ssl).toEqual({ rejectUnauthorized: true });
+});
+
+it('validates bounded statement and lock waits', () => {
+  const database = readDatabaseConfig({
+    ...development,
+    DB_STATEMENT_TIMEOUT_MS: '1000',
+    DB_LOCK_TIMEOUT_MS: '100',
+  });
+
+  expect(database.statement_timeout).toBe(1000);
+  expect(database.options).toBe('-c lock_timeout=100');
+  expect(() => readDatabaseConfig({ ...development, DB_STATEMENT_TIMEOUT_MS: '100' })).toThrow(
+    'DB_LOCK_TIMEOUT_MS',
+  );
+  expect(() => readDatabaseConfig({ ...development, DB_LOCK_TIMEOUT_MS: '0' })).toThrow(
+    'DB_LOCK_TIMEOUT_MS',
+  );
 });
 
 it('allows production startup without development identity checks', () => {

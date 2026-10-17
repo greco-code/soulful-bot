@@ -180,5 +180,24 @@ export function readDatabaseConfig(env: NodeJS.ProcessEnv): PoolConfig {
     throw new Error('Database host does not match DEV_DATABASE_HOST');
   }
 
+  const statementTimeout = positiveInteger(
+    env.DB_STATEMENT_TIMEOUT_MS ?? '60000',
+    'DB_STATEMENT_TIMEOUT_MS',
+    300000,
+  );
+
+  const lockTimeout = positiveInteger(
+    env.DB_LOCK_TIMEOUT_MS ?? '30000',
+    'DB_LOCK_TIMEOUT_MS',
+    300000,
+  );
+
+  if (lockTimeout >= statementTimeout) {
+    throw new Error('DB_LOCK_TIMEOUT_MS must be shorter than DB_STATEMENT_TIMEOUT_MS');
+  }
+
+  database.statement_timeout = statementTimeout;
+  database.options = `-c lock_timeout=${lockTimeout}`;
+
   return database;
 }

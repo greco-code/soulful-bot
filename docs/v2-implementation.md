@@ -53,7 +53,7 @@ diff checks passed. No live deployment, bot, Telegram or database was used.
 
 - [x] C1: Recheck `/updateDescription` permissions and post scope in its write transaction.
 - [x] C2: Keep all saved participant mentions in legacy `/notifyAll` when Telegram lookups fail.
-- [ ] C3: Bound database statement and lock waits with configuration and recovery checks.
+- [x] C3: Bound database statement and lock waits with configuration and recovery checks.
 - [ ] C4: Bring v2 deployment configuration and release gates in line with fresh Neon setup.
 
 C1 verified: an end-to-end command paused after middleware approval cannot write or
@@ -66,6 +66,13 @@ and names, excluding guests, with no Telegram member lookups. Unicode mention
 offsets, empty rosters, send failures and repeated commands remain covered. 451
 unit tests, type checks, build, lint, and 161 integration tests on each of
 PostgreSQL 17 and 18 passed.
+
+C3 verified: application defaults bound statements to 60 seconds and lock waits
+to 30 seconds, with validated overrides; the lock limit stays above the 15-second
+roster edit timeout. Disposable PostgreSQL confirmed both settings, timeout errors,
+transaction rollback and connection reuse. 452 unit tests, type checks, build,
+lint, and 162 integration tests on each of PostgreSQL 17 and 18 passed. The
+actual production endpoint settings remain a release check.
 
 ## Maintainability refactor progress
 

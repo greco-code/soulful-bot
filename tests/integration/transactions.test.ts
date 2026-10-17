@@ -1,5 +1,6 @@
 import { Pool } from 'pg';
 import { withTransaction } from '../../src/db/transaction';
+import { readDatabaseConfig } from '../../src/config/config';
 
 const port = Number(process.env.TEST_PG_PORT);
 
@@ -72,4 +73,62 @@ it('propagates the original application error without committing partial writes'
   ).rejects.toBe(failure);
   expect(pool.idleCount).toBe(1);
   expect((await pool.query('SELECT * FROM transaction_probe')).rows).toEqual([]);
+});
+
+it('bounds statement and lock waits and leaves a connection usable after both timeouts', async () => {
+  const bounded = new Pool(
+    readDatabaseConfig({
+      NODE_ENV: 'development',
+      DEV_DATABASE_HOST: '127.0.0.1',
+      PGHOST: '127.0.0.1',
+      PGPORT: String(port),
+      PGUSER: 'soulful_test',
+      PGPASSWORD: 'disposable-test-only',
+      PGDATABASE: 'soulful_test',
+      DB_STATEMENT_TIMEOUT_MS: '500',
+      DB_LOCK_TIMEOUT_MS: '100',
+    }),
+  );
+  const blocker = await pool.connect();
+
+  try {
+    const statement = await bounded.query('SHOW statement_timeout');
+    const lock = await bounded.query('SHOW lock_timeout');
+
+    expect(statement.rows[0].statement_timeout).toBe('500ms');
+    expect(lock.rows[0].lock_timeout).toBe('100ms');
+
+    await expect(bounded.query('SELECT pg_sleep(1)')).rejects.toMatchObject({ code: '57014' });
+    expect((await bounded.query('SELECT 1 AS ok')).rows[0]).toEqual({ ok: 1 });
+
+    await blocker.query("INSERT INTO transaction_probe VALUES(1,'one')");
+    await blocker.query('BEGIN');
+    await blocker.query("UPDATE transaction_probe SET value='held' WHERE id=1");
+
+    const blocked = withTransaction(bounded, (client) =>
+      client.query("UPDATE transaction_probe SET value='changed' WHERE id=1"),
+    );
+
+    const result = blocked.then(
+      () => 'updated',
+      (error: { code?: string }) => error.code,
+    );
+
+    const outcome = await Promise.race([
+      result,
+      new Promise<string>((resolve) => setTimeout(() => resolve('still waiting'), 500)),
+    ]);
+
+    await blocker.query('ROLLBACK');
+
+    expect(outcome).toBe('55P03');
+    expect(await result).toBe('55P03');
+    expect((await bounded.query('SELECT value FROM transaction_probe WHERE id=1')).rows[0]).toEqual(
+      { value: 'one' },
+    );
+  } finally {
+    await blocker.query('ROLLBACK');
+    blocker.release();
+    await bounded.end();
+  }
 });
