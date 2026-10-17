@@ -15,7 +15,7 @@ George authorised all four fixes, with a separate verified commit for each.
 - [x] F1: Bounded concurrent polling, actor ordering and AI admission limits.
 - [x] F2: Remove repeated roster member lookups from the attendance lock.
 - [x] F3: Preserve current custom descriptions during structured edits.
-- [ ] F4: Verify container restart supervision without changing live infrastructure.
+- [x] F4: Verify container restart supervision without changing live infrastructure.
 
 F1 acceptance: a stalled handler leaves another user's update runnable; updates from
 the same actor retain their order; a burst admits one active and one waiting update
@@ -38,6 +38,16 @@ a legacy description update, including when the old snapshot contains a differen
 custom text. Existing generated-text drafts still re-render on edits. 451 unit
 tests, type checks, build, lint, and 160 integration tests on each of PostgreSQL
 17 and 18 passed.
+
+F4 acceptance: the checked-in app service restarts after process failure and
+allows active handlers time to drain on planned stops. Verify the resolved
+Compose configuration with synthetic environment values and an isolated
+container that fails, restarts, and stays stopped after an intentional stop.
+
+F4 verified: resolved Compose config has `restart: unless-stopped` and a two-minute
+stop grace period for the app. A no-network disposable container restarted once
+after process failure and remained stopped after an intentional stop. Lint and
+diff checks passed. No live deployment, bot, Telegram or database was used.
 
 ## Maintainability refactor progress
 
