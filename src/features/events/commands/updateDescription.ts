@@ -24,7 +24,7 @@ export const updateDescriptionCommand = async (ctx: BotContext) => {
 
   const scope = eventScope(ctx);
 
-  if (!scope) {
+  if (!scope || !ctx.from) {
     return;
   }
 
@@ -43,7 +43,8 @@ export const updateDescriptionCommand = async (ctx: BotContext) => {
   const success = await EventService.updateEventDescription(
     event.id,
     newDescription,
-    scope.organisationId,
+    { ...scope, actorId: ctx.from.id },
+    messageId,
   );
 
   if (success) {

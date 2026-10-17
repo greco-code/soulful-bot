@@ -4,7 +4,14 @@ import { database } from './setup';
 
 it('rejects oversized legacy description edits before any database mutation', async () => {
   database.query.mockClear();
-  await expect(updateEventDescription(7, 'x'.repeat(2501), 1)).rejects.toThrow('2500');
+  await expect(
+    updateEventDescription(
+      7,
+      'x'.repeat(2501),
+      { organisationId: 1, actorId: 123, chatId: -100123, topicId: 5 },
+      10,
+    ),
+  ).rejects.toThrow('2500');
   expect(database.query).not.toHaveBeenCalled();
 });
 

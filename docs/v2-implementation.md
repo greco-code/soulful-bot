@@ -49,6 +49,18 @@ stop grace period for the app. A no-network disposable container restarted once
 after process failure and remained stopped after an intentional stop. Lint and
 diff checks passed. No live deployment, bot, Telegram or database was used.
 
+## Review follow-ups (2026-10-17)
+
+- [x] C1: Recheck `/updateDescription` permissions and post scope in its write transaction.
+- [ ] C2: Keep all saved participant mentions in legacy `/notifyAll` when Telegram lookups fail.
+- [ ] C3: Bound database statement and lock waits with configuration and recovery checks.
+- [ ] C4: Bring v2 deployment configuration and release gates in line with fresh Neon setup.
+
+C1 verified: an end-to-end command paused after middleware approval cannot write or
+refresh the roster after admin revocation; an authorised write and source isolation
+still pass. 451 unit tests, type checks, build, lint, and 161 integration tests on
+each of PostgreSQL 17 and 18 passed. No live service was contacted.
+
 ## Maintainability refactor progress
 
 Requirements: the approved maintainability refactor in [v2-plan.md](v2-plan.md).

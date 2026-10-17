@@ -56,7 +56,12 @@ it.each([' <Hall> & friends ', '🦊 Игра\nDeux  espaces', 'x'.repeat(2500)]
     const { ctx, telegram } = fixture(`/updateDescription ${input}`);
 
     await updateDescriptionCommand(ctx);
-    expect(EventService.updateEventDescription).toHaveBeenCalledWith(7, input.trim(), 1);
+    expect(EventService.updateEventDescription).toHaveBeenCalledWith(
+      7,
+      input.trim(),
+      { organisationId: 1, chatId: -100123, topicId: 5, actorId: 123 },
+      10,
+    );
     expect(updateAttendeeList).toHaveBeenCalledWith(ctx, 7, -100123, 10);
     expect(telegram.mock.calls.map((call) => call[1])).toEqual(['deleteMessage']);
     expect(jest.mocked(updateAttendeeList).mock.invocationCallOrder[0]).toBeLessThan(

@@ -214,7 +214,12 @@ it('refreshes a changed description from the database through the ordered roster
   jest.mocked(EventService.updateEventDescription).mockResolvedValue(true);
   await command('/updateDescription <Hall> & friends');
 
-  expect(EventService.updateEventDescription).toHaveBeenCalledWith(7, '<Hall> & friends', 1);
+  expect(EventService.updateEventDescription).toHaveBeenCalledWith(
+    7,
+    '<Hall> & friends',
+    { organisationId: 1, actorId: 1015, chatId: -100123, topicId: 5 },
+    10,
+  );
   expect(updateAttendeeList).toHaveBeenCalledWith(expect.anything(), 7, -100123, 10);
 });
 

@@ -18,7 +18,12 @@ import {
   updateEventDescription,
 } from '../../src/features/events/legacyQueries';
 
-jest.mock('../../src/db/db', () => ({ getDbClient: () => pool.connect() }));
+jest.mock('../../src/db/db', () => ({
+  get pool() {
+    return pool;
+  },
+  getDbClient: () => pool.connect(),
+}));
 jest.mock('../../src/utils/logger', () => ({
   logger: { info: jest.fn(), warn: jest.fn(), error: jest.fn(), debug: jest.fn() },
 }));
@@ -155,9 +160,11 @@ it('scopes events by organisation, chat, topic, and source message even when mes
   expect((await getEventById(rows[0].id, { ...a, topicId: 6 }, 77))?.rows).toEqual([]);
   expect((await getEventById(rows[0].id, a, 78))?.rows).toEqual([]);
   expect((await getEventById(rows[0].id, a, 77))?.rows).toHaveLength(1);
-  await expect(updateEventDescription(rows[0].id, 'Wrong organisation', second)).rejects.toThrow();
+  await expect(
+    updateEventDescription(rows[0].id, 'Wrong organisation', { ...b, actorId: 20 }, 77),
+  ).rejects.toThrow();
   expect((await getEventById(rows[0].id, a, 77))?.rows[0].description).toBe('A event');
-  await updateEventDescription(rows[0].id, 'Updated A', first);
+  await updateEventDescription(rows[0].id, 'Updated A', { ...a, actorId: 10 }, 77);
   expect((await getEventById(rows[0].id, a, 77))?.rows[0].description).toBe('Updated A');
   const bound = (await service.destinations(10, first))[0];
 

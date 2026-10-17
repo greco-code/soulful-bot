@@ -1,4 +1,4 @@
-import type { EventScope } from '../../types/scope';
+import type { DraftActor, EventScope } from '../../types/scope';
 
 import { logger } from '../../utils/logger';
 import { getEventById, getEventByMessageId, updateEventDescription } from './legacyQueries';
@@ -48,10 +48,11 @@ export class EventService {
   static async updateEventDescription(
     eventId: string | number,
     description: string,
-    organisationId: number,
+    actor: DraftActor,
+    messageId: number,
   ): Promise<boolean> {
     try {
-      await updateEventDescription(eventId, description, organisationId);
+      await updateEventDescription(eventId, description, actor, messageId);
       logger.info(`Event description updated for event ID: ${eventId}`);
 
       return true;

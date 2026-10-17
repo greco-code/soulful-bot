@@ -429,6 +429,58 @@ it('keeps legacy description edits immediate and scoped, without altering snapsh
   }
 });
 
+it('rejects an in-flight legacy description edit after the admin is revoked', async () => {
+  const {
+    EventService,
+  }: typeof import('../../src/features/events/eventService') = require('../../src/features/events/eventService');
+  const review = await preview();
+
+  await text('yes', admin, 10, 0, review);
+
+  const event = (await pool.query('SELECT * FROM events')).rows[0];
+  const post = storedMessage(-1001, Number(event.message_id));
+
+  calls = [];
+  const originalLookup = EventService.getEventByMessageId.bind(EventService);
+  let resume!: () => void;
+  let reached!: () => void;
+
+  const paused = new Promise<void>((resolve) => {
+    resume = resolve;
+  });
+
+  const entered = new Promise<void>((resolve) => {
+    reached = resolve;
+  });
+
+  const lookup = jest
+    .spyOn(EventService, 'getEventByMessageId')
+    .mockImplementation(async (...args) => {
+      const found = await originalLookup(...args);
+
+      reached();
+      await paused;
+
+      return found;
+    });
+  const updating = text('/updateDescription Revoked edit', admin, -1001, 5, post);
+
+  try {
+    await entered;
+    await organisations.setAdmin(11, actor.organisationId, 10, false);
+    resume();
+    await updating;
+  } finally {
+    resume();
+    lookup.mockRestore();
+  }
+
+  expect(
+    (await pool.query('SELECT description,revision FROM events WHERE id=$1', [event.id])).rows[0],
+  ).toEqual({ description: event.description, revision: event.revision });
+  expect(calls.some((call) => call.method === 'editMessageText')).toBe(false);
+});
+
 it('notifies real registered accounts immediately, excluding guests and preserving legacy repeats', async () => {
   const review = await preview();
 
