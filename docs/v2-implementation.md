@@ -14,7 +14,7 @@ George authorised all four fixes, with a separate verified commit for each.
 
 - [x] F1: Bounded concurrent polling, actor ordering and AI admission limits.
 - [x] F2: Remove repeated roster member lookups from the attendance lock.
-- [ ] F3: Preserve current custom descriptions during structured edits.
+- [x] F3: Preserve current custom descriptions during structured edits.
 - [ ] F4: Verify container restart supervision without changing live infrastructure.
 
 F1 acceptance: a stalled handler leaves another user's update runnable; updates from
@@ -32,6 +32,12 @@ no per-attendee Telegram member calls occur under the event lock. Escaped names,
 guests, totals, edit ordering, missing-message handling and retries remain covered.
 451 unit tests, type checks, build, lint, and 159 integration tests on each of
 PostgreSQL 17 and 18 passed.
+
+F3 verified: a structured edit now uses the current saved registration text after
+a legacy description update, including when the old snapshot contains a different
+custom text. Existing generated-text drafts still re-render on edits. 451 unit
+tests, type checks, build, lint, and 160 integration tests on each of PostgreSQL
+17 and 18 passed.
 
 ## Maintainability refactor progress
 

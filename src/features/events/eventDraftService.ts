@@ -1,6 +1,11 @@
 import { applyDraft } from './eventConfirmation';
 import type { EventPayload, DraftRow, Preview, PreparedDraft } from './eventDraftTypes';
-import { prepareEventDraft, prepareSettingsDraft, prepareVenueDraft } from './eventPreparation';
+import {
+  currentRegistrationText,
+  prepareEventDraft,
+  prepareSettingsDraft,
+  prepareVenueDraft,
+} from './eventPreparation';
 import { withTransaction } from '../../db/transaction';
 import { DraftInputError } from '../../utils/input';
 import type { DraftActor } from '../../types/scope';
@@ -10,7 +15,7 @@ import { wakeDeliveries } from '../delivery/deliveryWake';
 import { randomUUID } from 'node:crypto';
 import type { Pool, PoolClient } from 'pg';
 import type { Destination } from '../organisations/organisationService';
-import { unavailable, Venue, Settings, venueHours, renderEvent } from './eventDraftValues';
+import { unavailable, Venue, Settings, venueHours } from './eventDraftValues';
 
 export class EventDraftService {
   constructor(private readonly pool: Pool) {}
@@ -99,9 +104,7 @@ export class EventDraftService {
               date: saved.snapshot.date,
               endDate: saved.snapshot.endDate,
               settings: { ...saved.snapshot.settings, max: event.max_attendees },
-              registrationText:
-                saved.registrationText ??
-                (event.description === renderEvent(saved.snapshot) ? undefined : event.description),
+              registrationText: currentRegistrationText(event.description, saved),
             }
           : { settings: { max: event.max_attendees }, registrationText: event.description }),
       };

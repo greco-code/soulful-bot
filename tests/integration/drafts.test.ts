@@ -640,6 +640,39 @@ it('retains old reviewed draft text and recognises legacy generated text when pr
   expect(updated).toContain('🕐');
 });
 
+it('keeps a legacy description change when a later structured edit changes another field', async () => {
+  await seed();
+
+  const created = await service.prepare(actor, 'event', {
+    ...eventInput,
+    registrationText: 'Original custom text',
+  });
+  const { eventId } = await service.confirm(actor, created.id);
+
+  await pool.query(
+    'UPDATE events SET description=$1,revision=revision+1 WHERE id=$2 AND organisation_id=$3',
+    ['Revised custom text', eventId, actor.organisationId],
+  );
+
+  const editable = await service.editable(actor, eventId!);
+
+  expect(editable.registrationText).toBe('Revised custom text');
+
+  const directEdit = await service.prepare(actor, 'edit', {
+    eventId,
+    revision: editable.revision,
+    settings: { price: 30 },
+  });
+
+  expect(directEdit.text).toContain('Revised custom text');
+
+  await service.confirm(actor, directEdit.id);
+
+  expect(
+    (await pool.query('SELECT description FROM events WHERE id=$1', [eventId])).rows[0].description,
+  ).toBe('Revised custom text');
+});
+
 it('keeps length checks after interpolating user templates into formatted messages', async () => {
   await seed();
   const name = 'N'.repeat(100);

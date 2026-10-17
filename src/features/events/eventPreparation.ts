@@ -41,6 +41,15 @@ interface EditableEvent {
   max_attendees: number;
 }
 
+export function currentRegistrationText(
+  description: string,
+  saved: EventPayload,
+): string | undefined {
+  const previous = saved.registrationText ?? renderEvent(saved.snapshot);
+
+  return description === previous ? saved.registrationText : description;
+}
+
 export function prepareSettingsDraft(input: unknown, defaults: Partial<Settings>): PreparedDraft {
   const settings = parseSettings(input);
 
@@ -338,10 +347,9 @@ export async function prepareEventDraft(
 
   const registrationText =
     data.registrationText === undefined
-      ? (existing?.registrationText ??
-        (savedEvent && existing && savedEvent.description !== renderEvent(existing.snapshot)
-          ? savedEvent.description
-          : undefined))
+      ? savedEvent && existing
+        ? currentRegistrationText(savedEvent.description, existing)
+        : undefined
       : text(data.registrationText, 'registrationText', 2500, true) || undefined;
 
   const payload = {
