@@ -3,12 +3,16 @@ import { readDatabaseConfig } from '../config/config';
 import { applyMigrations } from './migrations';
 
 async function main(): Promise<void> {
-  // Production migrations remain a separately authorised release operation.
-  if (process.env.NODE_ENV === 'production') {
-    throw new Error('This migration command is development-only');
+  const production = process.env.NODE_ENV === 'production';
+
+  if (
+    (production && (process.argv.length !== 3 || process.argv[2] !== '--production')) ||
+    (!production && process.argv.length > 2)
+  ) {
+    throw new Error('Production migrations require an explicit --production flag');
   }
 
-  const pool = new Pool(readDatabaseConfig({ ...process.env, NODE_ENV: 'development' }));
+  const pool = new Pool(readDatabaseConfig(process.env));
 
   try {
     const applied = await applyMigrations(pool);
@@ -25,6 +29,6 @@ async function main(): Promise<void> {
 
 main().catch(() => {
   // Driver errors may contain connection details or SQL data. Never print them.
-  console.error('Migration failed. Verify development database settings and migration history.');
+  console.error('Migration failed. Verify database settings and migration history.');
   process.exitCode = 1;
 });

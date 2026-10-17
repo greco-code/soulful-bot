@@ -54,7 +54,7 @@ diff checks passed. No live deployment, bot, Telegram or database was used.
 - [x] C1: Recheck `/updateDescription` permissions and post scope in its write transaction.
 - [x] C2: Keep all saved participant mentions in legacy `/notifyAll` when Telegram lookups fail.
 - [x] C3: Bound database statement and lock waits with configuration and recovery checks.
-- [ ] C4: Bring v2 deployment configuration and release gates in line with fresh Neon setup.
+- [x] C4: Bring v2 deployment configuration and release gates in line with fresh Neon setup.
 
 C1 verified: an end-to-end command paused after middleware approval cannot write or
 refresh the roster after admin revocation; an authorised write and source isolation
@@ -73,6 +73,16 @@ roster edit timeout. Disposable PostgreSQL confirmed both settings, timeout erro
 transaction rollback and connection reuse. 452 unit tests, type checks, build,
 lint, and 162 integration tests on each of PostgreSQL 17 and 18 passed. The
 actual production endpoint settings remain a release check.
+
+C4 verified locally: production Compose takes Neon and Gemini configuration without
+starting a local PostgreSQL service. The manual deployment workflow checks current
+migrations, connectivity and active timeouts before replacing the app, then checks
+polling startup. Production migration requires an explicit flag and never runs in the
+workflow. A disposable database confirmed refusal before migration and readiness
+afterwards. 452 unit tests, type checks, build, lint, and 162 integration tests on
+each of PostgreSQL 17 and 18 passed; synthetic Compose configuration and workflow
+syntax passed. Production Neon provisioning, environment approval, migration,
+Telegram acceptance and cutover remain unverified release tasks in steps 11–12.
 
 ## Maintainability refactor progress
 

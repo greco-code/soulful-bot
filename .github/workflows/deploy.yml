@@ -1,48 +1,67 @@
 name: Deploy to DigitalOcean
 
 on:
-  push:
-    branches:
-      - main
+  workflow_dispatch:
+
+concurrency:
+  group: production-deployment
+  cancel-in-progress: false
 
 jobs:
   deploy:
+    if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
+    environment: production
 
     steps:
-      - name: Checkout code
-        uses: actions/checkout@v3
-
       - name: Set up SSH
         uses: webfactory/ssh-agent@v0.5.3
         with:
           ssh-private-key: ${{ secrets.DO_SSH_KEY }}
 
-      - name: Add DigitalOcean droplet to known_hosts
-        run: ssh-keyscan -H ${{ secrets.DO_SERVER_IP }} >> ~/.ssh/known_hosts
-
-      - name: Deploy to DigitalOcean
+      - name: Configure trusted server key
         env:
-          BOT_TOKEN: ${{ secrets.BOT_TOKEN }}
-          ADMIN_ID: ${{ secrets.ADMIN_ID }}
-          PGUSER: ${{ secrets.PGUSER }}
-          PGPASSWORD: ${{ secrets.PGPASSWORD }}
-          PGDATABASE: ${{ secrets.PGDATABASE }}
-          PGHOST: ${{ secrets.PGHOST }}
-          PGPORT: ${{ secrets.PGPORT }}
+          DO_KNOWN_HOSTS: ${{ secrets.DO_KNOWN_HOSTS }}
         run: |
-          ssh root@${{ secrets.DO_SERVER_IP }} << 'EOF'
-            cd ~/soulful-bot
-            export BOT_TOKEN=${{ secrets.BOT_TOKEN }}
-            export ADMIN_ID=${{ secrets.ADMIN_ID }}
-            export PGUSER=${{ secrets.PGUSER }}
-            export PGPASSWORD=${{ secrets.PGPASSWORD }}
-            export PGDATABASE=${{ secrets.PGDATABASE }}
-            export PGHOST=${{ secrets.PGHOST }}
-            export PGPORT=${{ secrets.PGPORT }}
-            git pull origin main
-            docker-compose down
-            docker-compose build --no-cache
-            docker-compose up -d
-            exit
+          mkdir -p ~/.ssh
+          chmod 700 ~/.ssh
+          printf '%s\n' "$DO_KNOWN_HOSTS" > ~/.ssh/known_hosts
+          chmod 600 ~/.ssh/known_hosts
+          test -s ~/.ssh/known_hosts
+
+      - name: Check database and deploy
+        env:
+          DO_SERVER_IP: ${{ secrets.DO_SERVER_IP }}
+        run: |
+          ssh "root@$DO_SERVER_IP" "bash -se -- '$GITHUB_SHA'" <<'EOF'
+          set -euo pipefail
+          expected_sha=$1
+
+          cd ~/soulful-bot
+          git pull --ff-only origin main
+          test "$(git rev-parse HEAD)" = "$expected_sha"
+          test -r .env.prod
+
+          docker compose --env-file .env.prod config --quiet
+          docker compose --env-file .env.prod build app
+          docker compose --env-file .env.prod run --rm --no-deps app node build/db/check.js
+          docker compose --env-file .env.prod up -d --no-deps --force-recreate app
+
+          container=$(docker compose --env-file .env.prod ps -q app)
+          for attempt in $(seq 1 45); do
+            if [ "$(docker inspect -f '{{.State.Running}}' "$container")" != true ]; then
+              echo 'New bot container exited before readiness' >&2
+              exit 1
+            fi
+
+            if docker logs "$container" 2>&1 | grep -q 'Telegram bot polling started'; then
+              echo 'New bot container is running and polling started'
+              exit 0
+            fi
+
+            sleep 2
+          done
+
+          echo 'New bot did not reach polling readiness' >&2
+          exit 1
           EOF

@@ -1,43 +1,15 @@
-version: '3.8'
-
 services:
-  postgres:
-    image: postgres:13-alpine
-    container_name: soulful-postgres
-    environment:
-      POSTGRES_USER: ${PGUSER}
-      POSTGRES_PASSWORD: ${PGPASSWORD}
-      POSTGRES_DB: ${PGDATABASE}
-    volumes:
-      - my_pgdata:/var/lib/postgresql/data
-    ports:
-      - "5432:5432"
-    networks:
-      - soulful-network
-
   app:
     build: .
     container_name: soulful-bot
-    command: /usr/local/bin/wait-for-it.sh postgres:5432 -- node build/index.js
     restart: unless-stopped
     stop_grace_period: 2m
     environment:
-      BOT_TOKEN: ${BOT_TOKEN}
-      ADMIN_ID: ${ADMIN_ID}
-      PGUSER: ${PGUSER}
-      PGPASSWORD: ${PGPASSWORD}
-      PGDATABASE: ${PGDATABASE}
-      PGHOST: ${PGHOST}
-      PGPORT: ${PGPORT}
-      DATABASE_URL: postgres://${PGUSER}:${PGPASSWORD_ENCODED}@postgres:5432/${PGDATABASE}
-    depends_on:
-      - postgres
-    networks:
-      - soulful-network
-
-networks:
-  soulful-network:
-    driver: bridge
-
-volumes:
-  my_pgdata:
+      NODE_ENV: production
+      BOT_TOKEN: ${BOT_TOKEN:?BOT_TOKEN is required}
+      ADMIN_ID: ${ADMIN_ID:?ADMIN_ID is required}
+      DATABASE_URL: ${DATABASE_URL:?DATABASE_URL is required}
+      GEMINI_API_KEY: ${GEMINI_API_KEY:?GEMINI_API_KEY is required}
+      GEMINI_MODEL: ${GEMINI_MODEL:-gemini-3.5-flash-lite}
+      DB_STATEMENT_TIMEOUT_MS: ${DB_STATEMENT_TIMEOUT_MS:-60000}
+      DB_LOCK_TIMEOUT_MS: ${DB_LOCK_TIMEOUT_MS:-30000}

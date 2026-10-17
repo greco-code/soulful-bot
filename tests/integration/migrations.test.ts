@@ -203,7 +203,7 @@ it('applies the baseline once and verifies it without mutating schema on startup
   expect((await pool.query('SELECT count(*) FROM schema_migrations')).rows[0].count).toBe('16');
 });
 
-it('runs the development CLI without bot credentials and refuses production mode', async () => {
+it('requires explicit production migration approval and checks readiness before release', async () => {
   const env = {
     ...process.env,
     NODE_ENV: 'development',
@@ -229,10 +229,36 @@ it('runs the development CLI without bot credentials and refuses production mode
   expect(
     (await pool.query("SELECT to_regclass('events') AS table_name")).rows[0].table_name,
   ).toBeNull();
+  const productionEnv = { ...env, NODE_ENV: 'production' };
+
+  const pending = spawnSync(process.execPath, ['build/db/check.js'], {
+    env: productionEnv,
+    encoding: 'utf8',
+  });
+
+  expect(pending.status).toBe(1);
+  expect(pending.stdout).not.toContain('Database ready');
+
+  const approved = spawnSync(process.execPath, ['build/db/migrate.js', '--production'], {
+    env: productionEnv,
+    encoding: 'utf8',
+  });
+
+  expect(approved.status).toBe(0);
+  expect(approved.stdout).toContain('001_legacy_schema.sql');
+
+  const ready = spawnSync(process.execPath, ['build/db/check.js'], {
+    env: productionEnv,
+    encoding: 'utf8',
+  });
+
+  expect(ready.status).toBe(0);
+  expect(ready.stdout).toContain('Database ready');
+
   const first = spawnSync(process.execPath, ['build/db/migrate.js'], { env, encoding: 'utf8' });
 
   expect(first.status).toBe(0);
-  expect(first.stdout).toContain('001_legacy_schema.sql');
+  expect(first.stdout).toContain('current');
   const replay = spawnSync(process.execPath, ['build/db/migrate.js'], { env, encoding: 'utf8' });
 
   expect(replay.status).toBe(0);
