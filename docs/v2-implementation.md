@@ -52,7 +52,7 @@ diff checks passed. No live deployment, bot, Telegram or database was used.
 ## Review follow-ups (2026-10-17)
 
 - [x] C1: Recheck `/updateDescription` permissions and post scope in its write transaction.
-- [ ] C2: Keep all saved participant mentions in legacy `/notifyAll` when Telegram lookups fail.
+- [x] C2: Keep all saved participant mentions in legacy `/notifyAll` when Telegram lookups fail.
 - [ ] C3: Bound database statement and lock waits with configuration and recovery checks.
 - [ ] C4: Bring v2 deployment configuration and release gates in line with fresh Neon setup.
 
@@ -60,6 +60,12 @@ C1 verified: an end-to-end command paused after middleware approval cannot write
 refresh the roster after admin revocation; an authorised write and source isolation
 still pass. 451 unit tests, type checks, build, lint, and 161 integration tests on
 each of PostgreSQL 17 and 18 passed. No live service was contacted.
+
+C2 verified: legacy `/notifyAll` renders every registered account from saved IDs
+and names, excluding guests, with no Telegram member lookups. Unicode mention
+offsets, empty rosters, send failures and repeated commands remain covered. 451
+unit tests, type checks, build, lint, and 161 integration tests on each of
+PostgreSQL 17 and 18 passed.
 
 ## Maintainability refactor progress
 

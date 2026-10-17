@@ -1,4 +1,4 @@
-import { renderAttendeeMentions, type MentionRecipient } from '../attendeeMessage';
+import { broadcastMessage } from '../broadcastService';
 import { deleteCommand } from '../../../utils/deleteCommand';
 import { eventScope } from '../../organisations/organisation';
 import { logger } from '../../../utils/logger';
@@ -57,40 +57,13 @@ export const notifyAllCommand = async (ctx: BotContext) => {
   }
 
   try {
-    const recipients: MentionRecipient[] = [];
-
-    for (const attendee of attendeesResult.rows) {
-      const userId = attendee.user_id;
-
-      if (!userId) {
-        continue;
-      }
-
-      try {
-        const chatMember = await ctx.api.getChatMember(chatId, userId);
-        const user = chatMember.user;
-        const userName = user.first_name + (user.last_name ? ` ${user.last_name}` : '');
-
-        recipients.push({
-          name: userName,
-          user: {
-            id: user.id,
-            is_bot: user.is_bot || false,
-            first_name: user.first_name,
-            last_name: user.last_name,
-            username: user.username,
-            language_code: user.language_code,
-          },
-        });
-      } catch (err) {
-        logger.error(`Failed to get chat member for user ${userId}:`, err);
-      }
-    }
-
-    const notification = renderAttendeeMentions(messageText, recipients);
+    const notification = broadcastMessage(
+      messageText,
+      attendeesResult.rows.map((attendee) => ({ id: attendee.user_id, name: attendee.name })),
+    );
 
     // Send message with mentions
-    await ctx.api.sendMessage(chatId, notification.text.trim(), {
+    await ctx.api.sendMessage(chatId, notification.text, {
       message_thread_id: ctx.message?.message_thread_id,
       entities: notification.entities,
     });

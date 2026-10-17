@@ -5,7 +5,7 @@ import { getEventAttendeesWithUserId } from '../src/features/attendance/queries'
 import { updateAttendeeList } from '../src/utils/updateList';
 import { MessageText } from '../src/const/index';
 import { broadcastMessage } from '../src/features/delivery/broadcastService';
-import { context, event, message, user } from './fixtures';
+import { context, event, message } from './fixtures';
 import type { Transformer } from 'grammy';
 
 jest.mock('../src/features/events/eventService', () => ({
@@ -40,7 +40,7 @@ beforeEach(() => {
     .mocked(getEventAttendeesWithUserId)
     .mockReset()
     .mockResolvedValue({
-      rows: [{ user_id: 123, name: 'Stored name' }],
+      rows: [{ user_id: '123', name: 'Test Player' }],
       rowCount: 1,
       command: 'SELECT',
       oid: 0,
@@ -115,14 +115,24 @@ it('does not delete a description command when its roster refresh throws', async
   expect(telegram).not.toHaveBeenCalled();
 });
 
-it('renders legacy mentions from Telegram names, with exact Unicode offsets and metadata', async () => {
+it('renders legacy mentions from saved names with exact Unicode offsets', async () => {
   const { ctx, telegram } = fixture('🦊 <Hello>\nПривет');
-  const person = { ...user, first_name: 'Zoë 🦊', last_name: 'Иванова', username: 'zoe' };
 
-  jest.spyOn(ctx.api, 'getChatMember').mockResolvedValue({ status: 'member', user: person });
+  jest.mocked(getEventAttendeesWithUserId).mockResolvedValue({
+    rows: [{ user_id: '123', name: 'Zoë 🦊 Иванова' }],
+    rowCount: 1,
+    command: 'SELECT',
+    oid: 0,
+    fields: [],
+  });
+
+  const memberLookup = jest
+    .spyOn(ctx.api, 'getChatMember')
+    .mockRejectedValue(new Error('Unavailable'));
+
   await notifyAllCommand(ctx);
   expect(getEventAttendeesWithUserId).toHaveBeenCalledWith(7, 1);
-  expect(ctx.api.getChatMember).toHaveBeenCalledWith(-100123, 123);
+  expect(memberLookup).not.toHaveBeenCalled();
   const send = telegram.mock.calls.find((call) => call[1] === 'sendMessage');
 
   expect(send?.[2]).toEqual({
@@ -134,48 +144,54 @@ it('renders legacy mentions from Telegram names, with exact Unicode offsets and 
         type: 'text_mention',
         offset: '🦊 <Hello>\nПривет\n\n'.length,
         length: 'Zoë 🦊 Иванова'.length,
-        user: { ...person, language_code: undefined },
+        user: { id: 123, is_bot: false, first_name: 'Zoë 🦊 Иванова' },
       },
     ],
   });
   expect(telegram.mock.calls.map((call) => call[1])).toEqual(['sendMessage', 'deleteMessage']);
 });
 
-it('skips missing Telegram members and null accounts without substituting stored names', async () => {
+it('includes every saved participant when Telegram member lookups would fail', async () => {
   const { ctx, telegram } = fixture('Hello');
 
   const rows = [
-    { user_id: 123, name: 'Old' },
-    { user_id: 456, name: 'Never sent' },
-    { user_id: null },
+    { user_id: '123', name: 'First' },
+    { user_id: '456', name: 'Second' },
   ];
 
   jest
     .mocked(getEventAttendeesWithUserId)
-    .mockResolvedValue({ rows, rowCount: 3, command: 'SELECT', oid: 0, fields: [] });
-  jest
+    .mockResolvedValue({ rows, rowCount: 2, command: 'SELECT', oid: 0, fields: [] });
+
+  const memberLookup = jest
     .spyOn(ctx.api, 'getChatMember')
-    .mockRejectedValueOnce(new Error('Member missing'))
-    .mockResolvedValueOnce({
-      status: 'member',
-      user: { id: 456, is_bot: false, first_name: 'Current' },
-    });
+    .mockRejectedValue(new Error('Unavailable'));
+
   await notifyAllCommand(ctx);
-  expect(ctx.api.getChatMember).toHaveBeenCalledTimes(2);
+  expect(memberLookup).not.toHaveBeenCalled();
   expect(telegram.mock.calls[0][2]).toMatchObject({
-    text: 'Hello\n\nCurrent',
+    text: 'Hello\n\nFirst Second',
     entities: [
-      expect.objectContaining({ offset: 7, length: 7, user: expect.objectContaining({ id: 456 }) }),
+      expect.objectContaining({ offset: 7, length: 5, user: expect.objectContaining({ id: 123 }) }),
+      expect.objectContaining({
+        offset: 13,
+        length: 6,
+        user: expect.objectContaining({ id: 456 }),
+      }),
     ],
   });
 });
 
-it('sends the body alone when every Telegram member lookup fails', async () => {
+it('still mentions the saved participant when every Telegram member lookup would fail', async () => {
   const { ctx, telegram } = fixture('Hello');
 
   jest.spyOn(ctx.api, 'getChatMember').mockRejectedValue(new Error('Member missing'));
   await notifyAllCommand(ctx);
-  expect(telegram.mock.calls[0][2]).toMatchObject({ text: 'Hello', entities: [] });
+  expect(ctx.api.getChatMember).not.toHaveBeenCalled();
+  expect(telegram.mock.calls[0][2]).toMatchObject({
+    text: 'Hello\n\nTest Player',
+    entities: [expect.objectContaining({ user: expect.objectContaining({ id: 123 }) })],
+  });
 });
 
 it('replies and deletes when no Telegram accounts are registered', async () => {
@@ -202,7 +218,6 @@ it('lets attendee-query failures escape before notification delivery or cleanup'
 it('reports a send failure and deletes without retrying the notification', async () => {
   const { ctx, telegram } = fixture('Hello');
 
-  jest.spyOn(ctx.api, 'getChatMember').mockResolvedValue({ status: 'member', user });
   jest.spyOn(ctx.api, 'sendMessage').mockRejectedValueOnce(new Error('Send failed'));
   await notifyAllCommand(ctx);
   expect(ctx.api.sendMessage).toHaveBeenCalledTimes(2);
@@ -216,7 +231,6 @@ it('reports a send failure and deletes without retrying the notification', async
 it('preserves the legacy cleanup retry after a successful send but failed command deletion', async () => {
   const { ctx, telegram } = fixture('Hello');
 
-  jest.spyOn(ctx.api, 'getChatMember').mockResolvedValue({ status: 'member', user });
   jest.spyOn(ctx.api, 'deleteMessage').mockRejectedValueOnce(new Error('Deletion failed'));
   await notifyAllCommand(ctx);
   expect(ctx.api.deleteMessage).toHaveBeenCalledTimes(2);

@@ -513,11 +513,7 @@ it('notifies real registered accounts immediately, excluding guests and preservi
     });
   }
 
-  expect(
-    calls
-      .filter((call) => call.method === 'getChatMember')
-      .map((call) => Number(call.payload.user_id)),
-  ).toEqual([100, 100]);
+  expect(calls.filter((call) => call.method === 'getChatMember')).toHaveLength(0);
   expect(calls.filter((call) => call.method === 'deleteMessage')).toHaveLength(2);
   expect(Number((await pool.query('SELECT count(*) FROM attendee_broadcasts')).rows[0].count)).toBe(
     0,
