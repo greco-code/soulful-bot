@@ -2,7 +2,7 @@ import { GrammyError } from 'grammy';
 import { logger } from '../src/utils/logger';
 import { updateAttendeeList } from '../src/utils/updateList';
 import { database } from './setup';
-import { callback, message, user } from './fixtures';
+import { callback, message } from './fixtures';
 
 function eventQuery(event = { description: 'Game night', registration_deleted: false }) {
   database.query
@@ -24,18 +24,17 @@ beforeEach(() => {
 it('renders names, usernames, guests and total while preserving the description and buttons', async () => {
   database.query.mockResolvedValueOnce({
     rows: [
-      { name: 'Test Player', user_id: 123, guest_of_user_id: null },
-      { name: "Test Player's +1", user_id: null, guest_of_user_id: 123 },
-      { name: 'Manual Player', user_id: null, guest_of_user_id: null },
+      { name: 'Test Player', user_id: 123, guest_of_user_id: null, username: 'test_player' },
+      { name: "Test Player's +1", user_id: null, guest_of_user_id: 123, username: null },
+      { name: 'Manual Player', user_id: null, guest_of_user_id: null, username: null },
     ],
   });
   const { ctx, telegram, network } = callback('add:7');
 
-  // Override only this lookup, keeping all API calls inside the test.
-  jest
-    .spyOn(ctx.api, 'getChatMember')
-    .mockResolvedValue({ status: 'member', user: { ...user, username: 'test_player' } });
+  const memberLookup = jest.spyOn(ctx.api, 'getChatMember');
+
   await updateAttendeeList(ctx, 7, -100123, 10);
+  expect(memberLookup).not.toHaveBeenCalled();
   expect(telegram).toHaveBeenCalledWith(
     expect.anything(),
     'editMessageText',
@@ -75,14 +74,16 @@ it('replaces the old roster rather than appending another copy', async () => {
   );
 });
 
-it('keeps the saved player name when username lookup fails', async () => {
+it('keeps the saved player name when no username was observed', async () => {
   database.query.mockResolvedValueOnce({
-    rows: [{ name: 'Test Player', user_id: 123, guest_of_user_id: null }],
+    rows: [{ name: 'Test Player', user_id: 123, guest_of_user_id: null, username: null }],
   });
   const { ctx, telegram } = callback('add:7');
 
-  jest.spyOn(ctx.api, 'getChatMember').mockRejectedValue(new Error('Member unavailable'));
+  const memberLookup = jest.spyOn(ctx.api, 'getChatMember');
+
   await updateAttendeeList(ctx, 7, -100123, 10);
+  expect(memberLookup).not.toHaveBeenCalled();
   expect(telegram).toHaveBeenCalledWith(
     expect.anything(),
     'editMessageText',

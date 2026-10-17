@@ -12,7 +12,7 @@ import {
 
 export async function refreshRoster(
   db: PoolClient,
-  api: Pick<Api, 'editMessageText' | 'getChatMember'>,
+  api: Pick<Api, 'editMessageText'>,
   eventId: number,
   organisationId: number,
   chatId: number,
@@ -74,9 +74,16 @@ export async function refreshRoster(
 
     // Hold the event lock through the edit: attendance and other refreshes cannot overtake it.
     const attendees = (
-      await db.query<{ name: string; user_id: string | null; guest_of_user_id: string | null }>(
-        `SELECT name,user_id,guest_of_user_id FROM attendees WHERE event_id=$1
-      ORDER BY COALESCE(guest_of_user_id,user_id), CASE WHEN guest_of_user_id IS NULL THEN 0 ELSE 1 END, id`,
+      await db.query<{
+        name: string;
+        user_id: string | null;
+        guest_of_user_id: string | null;
+        username: string | null;
+      }>(
+        `SELECT a.name,a.user_id,a.guest_of_user_id,u.username
+        FROM attendees a LEFT JOIN known_users u ON u.user_id=a.user_id
+        WHERE a.event_id=$1
+        ORDER BY COALESCE(a.guest_of_user_id,a.user_id), CASE WHEN a.guest_of_user_id IS NULL THEN 0 ELSE 1 END, a.id`,
         [eventId],
       )
     ).rows;
@@ -86,31 +93,11 @@ export async function refreshRoster(
     const timeout = setTimeout(() => controller.abort(), 15000);
 
     try {
-      const names: { name: string; username: string; guest: boolean }[] = [];
-
-      for (const row of attendees) {
-        if (row.guest_of_user_id) {
-          names.push({ name: row.name, username: '', guest: true });
-          continue;
-        }
-
-        let username = '';
-
-        if (row.user_id) {
-          try {
-            const member = await api.getChatMember(chatId, Number(row.user_id), signal);
-
-            username = member.user.username ?? '';
-          } catch (error) {
-            if (signal.aborted || classifySendError(error).code === 'telegram_429') {
-              throw error;
-            }
-            // Saved names remain usable when Telegram no longer exposes a member.
-          }
-        }
-
-        names.push({ name: row.name, username, guest: false });
-      }
+      const names = attendees.map((row) => ({
+        name: row.name,
+        username: row.guest_of_user_id ? '' : (row.username ?? ''),
+        guest: Boolean(row.guest_of_user_id),
+      }));
 
       const body = renderRoster(event.description, names);
 

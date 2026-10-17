@@ -232,21 +232,21 @@ it('retains the new template, escaped participant names, guest nesting and bold 
   await change(20, 'register');
   await change(20, 'add_guest');
 
+  await pool.query('INSERT INTO known_users(user_id,display_name,username) VALUES ($1,$2,$3)', [
+    20,
+    'Player 20',
+    '<synthetic>',
+  ]);
+
   const editMessageText = jest
     .fn<ReturnType<Api['editMessageText']>, Parameters<Api['editMessageText']>>()
     .mockResolvedValue(true);
-  const getChatMember = jest.fn().mockResolvedValue({ user: { username: '<synthetic>' } });
+  const getChatMember = jest.fn().mockRejectedValue(new Error('Member unavailable'));
+  const rosterApi = { editMessageText, getChatMember };
   const db = await pool.connect();
 
   try {
-    await refreshRoster(
-      db,
-      { editMessageText, getChatMember },
-      eventId,
-      actor.organisationId,
-      -1001,
-      message,
-    );
+    await refreshRoster(db, rosterApi, eventId, actor.organisationId, -1001, message);
   } finally {
     db.release();
   }
@@ -256,6 +256,7 @@ it('retains the new template, escaped participant names, guest nesting and bold 
   expect(editMessageText.mock.calls[0][2]).toContain("└─ Player 20's +1");
   expect(editMessageText.mock.calls[0][2]).toContain('<b>Всего участников: 2</b>');
   expect(editMessageText.mock.calls[0][2]).not.toContain('Максимум:');
+  expect(getChatMember).not.toHaveBeenCalled();
 });
 
 it('refreshes a full long-name roster successfully without shortening stored names or event instructions', async () => {
@@ -282,7 +283,7 @@ it('refreshes a full long-name roster successfully without shortening stored nam
   try {
     await refreshRoster(
       db,
-      { editMessageText, getChatMember: jest.fn() },
+      { editMessageText },
       eventId,
       actor.organisationId,
       -1001,
@@ -832,12 +833,11 @@ it('serialises roster edits with attendance so the final edit contains the lates
       return true;
     })
     .mockResolvedValue(true);
-  const getChatMember = jest.fn().mockRejectedValue(new Error('Not available'));
   const first = await pool.connect();
 
   const updating = refreshRoster(
     first,
-    { editMessageText, getChatMember },
+    { editMessageText },
     eventId,
     actor.organisationId,
     -1001,
@@ -854,22 +854,8 @@ it('serialises roster edits with attendance so the final edit contains the lates
   const second = await pool.connect();
 
   try {
-    await refreshRoster(
-      second,
-      { editMessageText, getChatMember },
-      eventId,
-      actor.organisationId,
-      -1001,
-      message,
-    );
-    await refreshRoster(
-      second,
-      { editMessageText, getChatMember },
-      eventId,
-      actor.organisationId,
-      -1001,
-      message,
-    );
+    await refreshRoster(second, { editMessageText }, eventId, actor.organisationId, -1001, message);
+    await refreshRoster(second, { editMessageText }, eventId, actor.organisationId, -1001, message);
   } finally {
     second.release();
   }
@@ -903,26 +889,11 @@ it('retains failed roster edits for safe retry and treats a missing post as term
         {},
       ),
     );
-  const getChatMember = jest.fn().mockRejectedValue(new Error('Not available'));
   const client = await pool.connect();
 
   try {
-    await refreshRoster(
-      client,
-      { editMessageText, getChatMember },
-      eventId,
-      actor.organisationId,
-      -1001,
-      message,
-    );
-    await refreshRoster(
-      client,
-      { editMessageText, getChatMember },
-      eventId,
-      actor.organisationId,
-      -1001,
-      message,
-    );
+    await refreshRoster(client, { editMessageText }, eventId, actor.organisationId, -1001, message);
+    await refreshRoster(client, { editMessageText }, eventId, actor.organisationId, -1001, message);
     expect(editMessageText).toHaveBeenCalledTimes(1);
     expect(
       (await pool.query('SELECT roster_dirty FROM events WHERE id=$1', [eventId])).rows[0]
@@ -932,14 +903,7 @@ it('retains failed roster edits for safe retry and treats a missing post as term
       "UPDATE telegram_chat_limits SET retry_at=CURRENT_TIMESTAMP-INTERVAL '1 second'",
     );
     await pool.query("UPDATE events SET roster_retry_at=CURRENT_TIMESTAMP-INTERVAL '1 second'");
-    await refreshRoster(
-      client,
-      { editMessageText, getChatMember },
-      eventId,
-      actor.organisationId,
-      -1001,
-      message,
-    );
+    await refreshRoster(client, { editMessageText }, eventId, actor.organisationId, -1001, message);
   } finally {
     client.release();
   }

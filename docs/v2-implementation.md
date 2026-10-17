@@ -13,7 +13,7 @@ Use one focused commit per completed, verified step. Do not automatically push o
 George authorised all four fixes, with a separate verified commit for each.
 
 - [x] F1: Bounded concurrent polling, actor ordering and AI admission limits.
-- [ ] F2: Remove repeated roster member lookups from the attendance lock.
+- [x] F2: Remove repeated roster member lookups from the attendance lock.
 - [ ] F3: Preserve current custom descriptions during structured edits.
 - [ ] F4: Verify container restart supervision without changing live infrastructure.
 
@@ -26,6 +26,12 @@ saturation uses the existing commands/buttons fallback, with no message/button c
 
 F1 verified: 451 unit tests, type checks, build, lint, and 159 integration tests
 on each of PostgreSQL 17 and 18 passed. No live Telegram or AI calls were made.
+
+F2 verified: roster refresh reads observed usernames with attendees in one query;
+no per-attendee Telegram member calls occur under the event lock. Escaped names,
+guests, totals, edit ordering, missing-message handling and retries remain covered.
+451 unit tests, type checks, build, lint, and 159 integration tests on each of
+PostgreSQL 17 and 18 passed.
 
 ## Maintainability refactor progress
 
