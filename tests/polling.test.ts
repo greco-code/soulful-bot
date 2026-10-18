@@ -1,9 +1,10 @@
-import { Bot, type Transformer } from 'grammy';
+import { Bot, GrammyError, type Transformer } from 'grammy';
 import type { Update } from 'grammy/types';
 import { startPolling } from '../src/polling';
 import { setupBotCommands } from '../src/bot';
 import { botInfo, message } from './fixtures';
 import { organisations } from '../src/features/organisations/organisations';
+import { logger } from '../src/utils/logger';
 
 function gate() {
   let release!: () => void;
@@ -16,6 +17,101 @@ function gate() {
 }
 
 const flush = () => new Promise<void>((resolve) => setImmediate(resolve));
+
+it.each([1, 16, 40])(
+  'recovers after %i polling failures with bounded retry waits',
+  async (failures) => {
+    jest.useFakeTimers({ doNotFake: ['setImmediate'] });
+    const bot = pollingBot([]);
+    const times: number[] = [];
+    const failure = new Error('synthetic credential must not be printed');
+
+    const poll = jest.spyOn(bot.api, 'getUpdates').mockImplementation(async (_args, signal) => {
+      times.push(Date.now());
+
+      if (times.length <= failures) {
+        throw failure;
+      }
+
+      if (times.length > failures + 1 && signal && !signal.aborted) {
+        await new Promise<void>((resolve) =>
+          signal.addEventListener('abort', () => resolve(), { once: true }),
+        );
+      }
+
+      return [];
+    });
+    const rawErrors = jest.spyOn(console, 'error').mockImplementation(() => {});
+    const runner = startPolling(bot);
+
+    try {
+      await flush();
+
+      for (let attempt = 0; attempt < failures; attempt++) {
+        expect(times).toHaveLength(attempt + 1);
+        await jest.advanceTimersByTimeAsync(5000);
+      }
+
+      expect(times.length).toBeGreaterThan(failures);
+
+      for (let attempt = 1; attempt <= failures; attempt++) {
+        expect(times[attempt] - times[attempt - 1]).toBeLessThanOrEqual(5000);
+      }
+
+      expect(logger.warn).toHaveBeenCalledWith('Telegram polling request failed', {
+        error: failure,
+        operation: 'polling',
+        attempt: failures,
+      });
+      expect(logger.info).toHaveBeenCalledWith('Telegram polling recovered', {
+        operation: 'polling',
+        outcome: 'recovered',
+        attempt: failures,
+      });
+      expect(rawErrors).not.toHaveBeenCalled();
+    } finally {
+      poll.mockRestore();
+      const stopping = runner.stop();
+
+      await jest.runOnlyPendingTimersAsync();
+      await stopping;
+      await runner.task();
+      rawErrors.mockRestore();
+      jest.useRealTimers();
+    }
+  },
+);
+
+it.each([401, 409])('keeps Telegram %i errors fatal instead of retrying', async (code) => {
+  const bot = pollingBot([]);
+
+  const error = new GrammyError(
+    'Synthetic failure',
+    {
+      ok: false,
+      error_code: code,
+      description: 'Private provider message',
+    },
+    'getUpdates',
+    {},
+  );
+  const poll = jest.spyOn(bot.api, 'getUpdates').mockRejectedValue(error);
+  const runner = startPolling(bot);
+
+  await expect(runner.task()).rejects.toBe(error);
+  expect(poll).toHaveBeenCalledTimes(1);
+  await runner.stop();
+});
+
+it('does not report an intentionally aborted polling request as failure or recovery', async () => {
+  const bot = pollingBot([]);
+  const runner = startPolling(bot);
+
+  await flush();
+  await runner.stop();
+  expect(logger.warn).not.toHaveBeenCalled();
+  expect(logger.info).not.toHaveBeenCalled();
+});
 
 function pollingBot(updates: Update[]) {
   const bot = new Bot('999:synthetic', { botInfo });

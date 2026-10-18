@@ -8,6 +8,23 @@ Implement one numbered step per run. At the start, state its scope and checks. C
 
 Use one focused commit per completed, verified step. Do not automatically push or deploy. External credentials can block live checks without blocking unrelated local work; clearly distinguish implemented from verified live.
 
+## Operational reliability fixes (2026-10-18)
+
+- [x] O1: Bounded polling retry delay and sanitised failure/recovery logging.
+- [ ] O2: Successful polling and stable observation before deployment readiness.
+- [ ] O3: Bounded application file-log rotation and retention.
+
+Acceptance and limits are defined in v2-plan.md. Verify and commit each finding
+separately. Live acceptance and fresh-production steps 11–12 remain separate.
+
+O1 verified: the actual runner retries transport failures at a fixed five-second
+interval. Its fatal-error, server rate-limit and shutdown handling remain in place.
+Polling failures and recovery use the existing sanitised logger; the runner's raw
+console-error output stays disabled. Regression cases failed against the original
+implementation, then passed for 1/16/40 consecutive failures, fatal 401/409 and clean
+shutdown. All 458 unit tests, lint:fix, lint, types, build and diff checks passed.
+No live Telegram, provider, database or deployment was contacted.
+
 ## Code-review fixes (2026-10-17)
 
 George authorised all four fixes, with a separate verified commit for each.

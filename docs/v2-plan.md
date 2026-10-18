@@ -294,6 +294,23 @@ Every checkpoint preserves the permissions, minimised context and button-optiona
 - Provide no shell, raw SQL, credentials, filesystem, arbitrary network access, or unrestricted Telegram sending. Treat prompts, stored text, and model output as untrusted; escape Telegram formatting and filter returned fields.
 - Send minimal necessary context to the provider, avoiding full chats and unnecessary attendee identities. Where possible, let AI select a supported query and render sensitive results locally from database facts.
 
+## Operational reliability review fixes (2026-10-18)
+
+Implement and verify each finding in a separate commit; do not deploy or change live
+resources as part of these fixes.
+
+1. Retry failed polling requests every five seconds instead of exponential backoff.
+   Log failures and recovery through the sanitised logger, retaining fatal Telegram
+   errors and shutdown handling. Verify prolonged outages and recovery with the real
+   runner and synthetic Telegram responses.
+2. Deployment readiness requires a successful, non-aborted getUpdates response and
+   20 seconds of stable observation. Reject polling failures, container exits/restarts
+   and absent readiness within 120 seconds. Startup logging alone is insufficient.
+   Test the deployment gate without a real host, Telegram token or running bot.
+3. Bound each existing application file log to five rotating 5 MiB files (approximately
+   50 MiB across both streams, plus in-flight entries). Keep sanitisation and console
+   logging. Exercise actual Winston rollover and retention in a temporary directory.
+
 ## Approved maintainability refactor
 
 Execute the repository-review plan below in order, one numbered step at a time.

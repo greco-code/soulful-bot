@@ -1,6 +1,7 @@
 import type { Bot, Context, MiddlewareFn } from 'grammy';
 import { run, sequentialize } from '@grammyjs/runner';
 import { mentionsBot } from './utils/botMention';
+import { logger } from './utils/logger';
 
 export function orderUpdates(): MiddlewareFn<Context> {
   const pending = new Map<number, number>();
@@ -54,13 +55,42 @@ export function orderUpdates(): MiddlewareFn<Context> {
 
 export function startPolling(bot: Bot<Context>) {
   const active = new Set<Promise<void>>();
+  let failures = 0;
 
   const runner = run(
     {
       init: () => bot.init(),
       api: {
-        getUpdates: (args, signal) =>
-          bot.api.getUpdates({ ...args, limit: Math.min(args.limit, 16) }, signal),
+        getUpdates: async (args, signal) => {
+          try {
+            const updates = await bot.api.getUpdates(
+              { ...args, limit: Math.min(args.limit, 16) },
+              signal,
+            );
+
+            if (!signal.aborted && failures) {
+              logger.info('Telegram polling recovered', {
+                operation: 'polling',
+                outcome: 'recovered',
+                attempt: failures,
+              });
+              failures = 0;
+            }
+
+            return updates;
+          } catch (error) {
+            if (!signal.aborted) {
+              failures++;
+              logger.warn('Telegram polling request failed', {
+                error,
+                operation: 'polling',
+                attempt: failures,
+              });
+            }
+
+            throw error;
+          }
+        },
       },
       errorHandler: (error: Parameters<typeof bot.errorHandler>[0]) => bot.errorHandler(error),
       handleUpdate: (update: Parameters<typeof bot.handleUpdate>[0]) => {
@@ -75,7 +105,7 @@ export function startPolling(bot: Bot<Context>) {
         return task;
       },
     },
-    { sink: { concurrency: 16 }, runner: { silent: true } },
+    { sink: { concurrency: 16 }, runner: { retryInterval: 5000, silent: true } },
   );
 
   return {
