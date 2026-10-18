@@ -113,6 +113,33 @@ it('does not report an intentionally aborted polling request as failure or recov
   expect(logger.info).not.toHaveBeenCalled();
 });
 
+it('announces readiness only after the first successful, non-aborted polling response', async () => {
+  const bot = pollingBot([]);
+  const response = gate();
+
+  jest.spyOn(bot.api, 'getUpdates').mockImplementationOnce(async () => {
+    await response.promise;
+
+    return [];
+  });
+  const runner = startPolling(bot);
+
+  try {
+    await flush();
+    expect(logger.info).not.toHaveBeenCalled();
+    response.release();
+    await flush();
+    expect(logger.info).toHaveBeenCalledWith('Telegram polling response received', {
+      operation: 'polling',
+      outcome: 'ready',
+    });
+    expect(logger.info).toHaveBeenCalledTimes(1);
+  } finally {
+    response.release();
+    await runner.stop();
+  }
+});
+
 function pollingBot(updates: Update[]) {
   const bot = new Bot('999:synthetic', { botInfo });
   let remaining = updates;

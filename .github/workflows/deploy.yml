@@ -48,20 +48,5 @@ jobs:
           docker compose --env-file .env.prod up -d --no-deps --force-recreate app
 
           container=$(docker compose --env-file .env.prod ps -q app)
-          for attempt in $(seq 1 45); do
-            if [ "$(docker inspect -f '{{.State.Running}}' "$container")" != true ]; then
-              echo 'New bot container exited before readiness' >&2
-              exit 1
-            fi
-
-            if docker logs "$container" 2>&1 | grep -q 'Telegram bot polling started'; then
-              echo 'New bot container is running and polling started'
-              exit 0
-            fi
-
-            sleep 2
-          done
-
-          echo 'New bot did not reach polling readiness' >&2
-          exit 1
+          bash scripts/wait-for-polling.sh "$container"
           EOF

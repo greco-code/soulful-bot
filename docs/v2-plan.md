@@ -305,7 +305,7 @@ resources as part of these fixes.
    runner and synthetic Telegram responses.
 2. Deployment readiness requires a successful, non-aborted getUpdates response and
    20 seconds of stable observation. Reject polling failures, container exits/restarts
-   and absent readiness within 120 seconds. Startup logging alone is insufficient.
+   and absent readiness after 60 checks spaced two seconds apart. Startup logging alone is insufficient.
    Test the deployment gate without a real host, Telegram token or running bot.
 3. Bound each existing application file log to five rotating 5 MiB files (approximately
    50 MiB across both streams, plus in-flight entries). Keep sanitisation and console

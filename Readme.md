@@ -69,7 +69,13 @@ The official grammY runner processes up to 16 updates concurrently. Updates from
 same actor remain ordered before loading sessions, including across chats. Each actor
 can have one active and one waiting update; further requests receive a retry notice. At most
 four Gemini calls run at once; additional AI requests receive the existing fallback
-response. Shutdown stops polling and drains active handlers before closing PostgreSQL.
+response. Polling transport failures retry every five seconds, with sanitised failure
+and recovery logs; Telegram fatal errors and server rate limits retain their handling.
+Shutdown stops polling and drains active handlers before closing PostgreSQL.
+
+Manual deployment requires a successful polling response followed by 20 seconds without
+polling failures, container restarts/exits or shutdown. The gate makes at most 60 checks
+two seconds apart; the startup log alone does not establish readiness.
 
 ## Run the development bot
 

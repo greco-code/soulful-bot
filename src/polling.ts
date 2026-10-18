@@ -56,6 +56,7 @@ export function orderUpdates(): MiddlewareFn<Context> {
 export function startPolling(bot: Bot<Context>) {
   const active = new Set<Promise<void>>();
   let failures = 0;
+  let ready = false;
 
   const runner = run(
     {
@@ -67,6 +68,14 @@ export function startPolling(bot: Bot<Context>) {
               { ...args, limit: Math.min(args.limit, 16) },
               signal,
             );
+
+            if (!signal.aborted && !ready) {
+              logger.info('Telegram polling response received', {
+                operation: 'polling',
+                outcome: 'ready',
+              });
+              ready = true;
+            }
 
             if (!signal.aborted && failures) {
               logger.info('Telegram polling recovered', {

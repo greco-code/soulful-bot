@@ -11,7 +11,7 @@ Use one focused commit per completed, verified step. Do not automatically push o
 ## Operational reliability fixes (2026-10-18)
 
 - [x] O1: Bounded polling retry delay and sanitised failure/recovery logging.
-- [ ] O2: Successful polling and stable observation before deployment readiness.
+- [x] O2: Successful polling and stable observation before deployment readiness.
 - [ ] O3: Bounded application file-log rotation and retention.
 
 Acceptance and limits are defined in v2-plan.md. Verify and commit each finding
@@ -24,6 +24,16 @@ console-error output stays disabled. Regression cases failed against the origina
 implementation, then passed for 1/16/40 consecutive failures, fatal 401/409 and clean
 shutdown. All 458 unit tests, lint:fix, lint, types, build and diff checks passed.
 No live Telegram, provider, database or deployment was contacted.
+
+O2 verified: readiness is logged only after a successful, non-aborted getUpdates
+response. The actual workflow delegates to a shell gate requiring 20 seconds of
+stable observations and rejects exits, restarts, polling failures, fatal startup
+failure or planned shutdown; startup logging alone cannot pass. The gate stops after
+60 checks spaced two seconds apart. Eight workflow regression cases failed against
+the original gate and passed after the fix using fake Docker/time; polling tests
+also verify delayed response readiness and clean-abort suppression. All 467 unit
+tests, lint:fix, lint, types, build, workflow YAML, shell syntax and diff checks
+passed. No real SSH, deployment, Telegram, AI or production database was used.
 
 ## Code-review fixes (2026-10-17)
 
