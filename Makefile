@@ -2,25 +2,25 @@
 # Production Commands
 # ============================================================================
 
-# Start production containers (uses .env.prod)
+# Production activation is explicit; build/check never start Telegram polling.
 up:
-	docker compose --env-file .env.prod up -d
+	@echo 'Use: bash scripts/release.sh deploy soulful-bot:COMMIT --activate (see docs/deployment.md)'
+	@exit 1
 
-# Stop production containers
-down:
-	docker compose down
-
-# Rebuild production containers
 build:
-	docker compose build
+	bash scripts/release.sh build "$(IMAGE)"
 
-# Show production logs
+check:
+	bash scripts/release.sh check "$(IMAGE)"
+
+down:
+	bash scripts/release.sh stop "$(IMAGE)"
+
 logs:
-	docker compose logs -f
+	bash scripts/release.sh logs "$(IMAGE)"
 
-# Show production container status
 status:
-	@docker ps --filter "name=soulful-bot" --filter "name=soulful-postgres"
+	bash scripts/release.sh status "$(IMAGE)"
 
 # ============================================================================
 # Development Commands
@@ -53,7 +53,8 @@ dev-migrate:
 
 # Connect to production database shell
 db-shell:
-	docker exec -it soulful-postgres psql -U $(PGUSER) -d $(PGDATABASE)
+	@echo 'Production uses Neon; use its SQL editor or a reviewed psql connection.'
+	@exit 1
 
 # Connect to development database shell
 dev-db-shell:
@@ -70,24 +71,18 @@ dev-db-reset:
 # Cleanup Commands
 # ============================================================================
 
-# Stop and remove production containers, networks, and volumes
+# Production resources are preserved; cleanup is never a release operation.
 clean:
-	docker compose down -v
+	@echo 'Production cleanup is disabled. See docs/deployment.md.'
+	@exit 1
 
 # Stop and remove development containers, networks, and volumes
 dev-clean:
 	docker compose -f docker-compose.dev.yml down -v
 
-# Force stop and remove ALL containers (dev + prod)
 force-clean:
-	@echo "Force stopping all containers..."
-	-docker stop soulful-bot soulful-bot-dev soulful-postgres soulful-postgres-dev 2>/dev/null || true
-	@echo "Force removing all containers..."
-	-docker rm -f soulful-bot soulful-bot-dev soulful-postgres soulful-postgres-dev 2>/dev/null || true
-	@echo "Cleaning up compose environments..."
-	-docker compose down -v --remove-orphans 2>/dev/null || true
-	-docker compose -f docker-compose.dev.yml down -v --remove-orphans 2>/dev/null || true
-	@echo "Done. All containers stopped and removed."
+	@echo 'Cross-environment cleanup is disabled. Use scoped development commands.'
+	@exit 1
 
 # ============================================================================
 # Help
@@ -97,11 +92,11 @@ help:
 	@echo "Soulful Bot - Makefile Commands"
 	@echo ""
 	@echo "Production:"
-	@echo "  make up         - Start production containers (uses .env.prod)"
-	@echo "  make down       - Stop production containers"
-	@echo "  make build      - Rebuild production containers"
-	@echo "  make logs       - Show production logs"
-	@echo "  make status     - Show production container status"
+	@echo "  Use docs/deployment.md for explicit activation"
+	@echo "  make down IMAGE=soulful-bot:COMMIT - Stop v2 consumer"
+	@echo "  make build IMAGE=soulful-bot:COMMIT - Build release without starting"
+	@echo "  make logs IMAGE=soulful-bot:COMMIT - Show v2 logs"
+	@echo "  make status IMAGE=soulful-bot:COMMIT - Show v2 status"
 	@echo ""
 	@echo "Development:"
 	@echo "  make dev        - Start development containers (uses .env.dev)"
@@ -116,10 +111,10 @@ help:
 	@echo "  make dev-db-reset  - Reset development database"
 	@echo ""
 	@echo "Cleanup:"
-	@echo "  make clean      - Stop and remove production containers/volumes"
+	@echo "  make check IMAGE=soulful-bot:COMMIT - Check configuration and database"
 	@echo "  make dev-clean  - Stop and remove development containers/volumes"
-	@echo "  make force-clean - Force stop and remove ALL containers"
+	@echo "  Production cleanup commands are disabled"
 	@echo ""
 	@echo "  make help       - Show this help message"
 
-.PHONY: up down build logs status dev dev-down dev-logs dev-status dev-migrate db-shell dev-db-shell dev-db-reset clean dev-clean force-clean help
+.PHONY: up down build check logs status dev dev-down dev-logs dev-status dev-migrate db-shell dev-db-shell dev-db-reset clean dev-clean force-clean help

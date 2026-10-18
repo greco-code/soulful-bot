@@ -3,17 +3,12 @@ import { mkdtempSync, readFileSync, writeFileSync, chmodSync, rmSync } from 'nod
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 
-// Run the workflow's actual readiness segment against fake Docker and time only.
+// Run the release script's actual readiness gate against fake Docker and time only.
 // No SSH, deployment, .env file or real Docker command is executed.
 function readiness(scenario: string) {
   const directory = mkdtempSync(join(tmpdir(), 'soulful-readiness-'));
   const tickFile = join(directory, 'tick');
-  const workflow = readFileSync('.github/workflows/deploy.yml', 'utf8');
-  const start = workflow.indexOf('container=$(docker compose');
-  const end = workflow.indexOf('\n          EOF', start);
 
-  expect(start).toBeGreaterThan(0);
-  expect(end).toBeGreaterThan(start);
   writeFileSync(tickFile, '0');
   writeFileSync(
     join(directory, 'docker'),
@@ -52,7 +47,7 @@ fs.writeFileSync(file, String(Number(fs.readFileSync(file, 'utf8')) + 1));
   chmodSync(join(directory, 'sleep'), 0o755);
 
   try {
-    const result = spawnSync('bash', ['-c', workflow.slice(start, end)], {
+    const result = spawnSync('bash', ['scripts/wait-for-polling.sh', 'synthetic-container'], {
       encoding: 'utf8',
       timeout: 10000,
       env: {

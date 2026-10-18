@@ -1,30 +1,25 @@
-# Use an official Node.js runtime as a parent image
-FROM node:24-alpine
-
-# Install bash
-RUN apk add --no-cache bash
-
-# Set the working directory in the container
+FROM node:24-alpine AS development
 WORKDIR /app
-
-# Copy the package.json and yarn.lock files
 COPY package.json yarn.lock ./
-
-# Install dependencies
 RUN yarn install --frozen-lockfile
-
-# Copy the wait-for-it script and make it executable
-COPY wait-for-it.sh /usr/local/bin/wait-for-it.sh
-RUN chmod +x /usr/local/bin/wait-for-it.sh
-
-# Copy the rest of the application code
-COPY . .
-
-# Build the TypeScript code
+COPY tsconfig.json ./
+COPY src ./src
+COPY migrations ./migrations
 RUN yarn build
+CMD ["node", "build/index.js"]
 
-# Set environment variables
+FROM node:24-alpine AS production-dependencies
+WORKDIR /app
+COPY package.json yarn.lock ./
+RUN yarn install --frozen-lockfile --production && yarn cache clean
+
+FROM node:24-alpine AS production
+WORKDIR /app
 ENV NODE_ENV=production
-
-# Start the bot
+COPY --from=production-dependencies /app/node_modules ./node_modules
+COPY --from=development /app/build ./build
+COPY migrations ./migrations
+COPY package.json ./
+RUN mkdir logs && chown node:node logs
+USER node
 CMD ["node", "build/index.js"]

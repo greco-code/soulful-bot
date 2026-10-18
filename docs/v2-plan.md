@@ -403,3 +403,28 @@ records remain intact as development evidence.
 - Keep the old deployment/database available. Returning to it after v2 accepts writes needs
   reconciliation; it cannot safely manage fresh v2 events automatically.
 - Monitor delivery failures, usage, AI errors and authentication after release.
+
+## Deployment preparation (2026-10-18)
+
+George authorised planning, implementation and local deployment testing together.
+Keep DigitalOcean Docker Compose hosting and a dedicated fresh Neon database. Prepare
+release tooling on codex/v2; do not activate a real bot, send/delete Telegram messages,
+remove legacy resources, or import legacy data during this work.
+
+- Build a multi-stage Node 24 image with a non-root production runtime and a separate
+  development target. Include compiled code and migrations; exclude secrets and dev tools.
+- Use a separate soulful-v2 Compose project/container and explicitly tagged local images.
+  One release script owns build, offline configuration validation, read-only database
+  checks, explicit production migration, activation, stop, status and bounded log viewing.
+- Building/checking must never start the bot. Migration requires --production; activation
+  requires --activate after the operator has stopped the old consumer. Failed activation
+  stops the new consumer and reports failure, with no automatic rollback or schema downgrade.
+- Check database readiness before replacing a running v2 consumer. Retain previous image
+  tags; rollback is an explicit activation of a compatible previous v2 image. Reverting
+  to legacy after v2 writes requires reconciliation and remains a separate decision.
+- Provide a production environment template, manual release workflow and operator guide
+  covering host setup, fresh Neon, secrets, migrations, cutover, observation and recovery.
+- Verify release refusal/failure ordering with fake Docker; build and run the real image
+  against disposable PostgreSQL with no external network access. Existing full tests,
+  lint, types and build must pass. Live Telegram acceptance and production account/host
+  configuration remain separately reported prerequisites, not inferred from local tests.

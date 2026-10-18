@@ -8,6 +8,49 @@ Implement one numbered step per run. At the start, state its scope and checks. C
 
 Use one focused commit per completed, verified step. Do not automatically push or deploy. External credentials can block live checks without blocking unrelated local work; clearly distinguish implemented from verified live.
 
+## Deployment preparation (2026-10-18) — complete locally
+
+Scope: local preparation for step 11; actual production setup and step 12 remain gated.
+Plan (requirements in v2-plan.md):
+
+- [x] P1: Add release-script regression scenarios for preparation without startup,
+  missing acknowledgements, database failure before replacement, and activation failure.
+- [x] P2: Add production/development Docker targets, isolated Compose configuration,
+  production template and release script; connect the manual workflow to that script.
+- [x] P3: Verify real image contents/non-root runtime, migration refusal/replay/readiness
+  against disposable PostgreSQL, full tests, lint, types, build and diff.
+- [x] P4: Finish the operator guide with exact setup/cutover/recovery commands and
+  external prerequisites, review the change, record evidence and commit on codex/v2.
+
+Use the existing checklist as the execution record; no additional planning system.
+The app remains a single polling consumer. No provider migration or new dependencies.
+
+Verification: 480 unit tests, types, build, lint:fix, lint, shell syntax, YAML parsing,
+resolved production Compose checks and diff checks passed. All 162 integration tests
+and the preview snapshot passed on each of PostgreSQL 17 and 18. The real production
+image passed no-external-network smoke checks on both versions: non-root runtime,
+no source/secrets/compiler/watcher in the image, writable logs, missing-schema refusal,
+explicit migration flag, successful migration/replay and read-only readiness. The actual
+release build ran with synthetic configuration without starting the bot; the separate
+development image retained its compiler/watcher. No application runtime behaviour changed.
+
+The initial nine release tests failed before the script existed and passed afterwards.
+Independent review found config-dependent emergency stop/diagnostics; three further
+regressions failed before the fix and passed afterwards, including missing/invalid env.
+The reviewer rechecked the fix and reported no remaining actionable findings.
+
+GitHub readback confirmed a new `production` environment with `greco-code` as required
+reviewer and a main-only deployment branch policy. The existing `soulful-bot` environment
+and repository secrets were preserved. No workflow dispatch, push, Telegram/AI call,
+production database action, legacy resource deletion or live bot activation occurred.
+The old server-IP/SSH-key secret names exist, but their values and host access are not
+verified. `DO_KNOWN_HOSTS`, fresh production Neon/secrets, host setup, live acceptance
+and cutover remain external prerequisites; see [deployment.md](deployment.md).
+
+Step 11 is not marked complete: local preparation is verified, not live provisioning.
+Step 12 remains pending because activation can send messages. The requested plan is in
+v2-plan.md and this checklist; no plan-card tool is available in this session.
+
 ## Operational reliability fixes (2026-10-18)
 
 - [x] O1: Bounded polling retry delay and sanitised failure/recovery logging.

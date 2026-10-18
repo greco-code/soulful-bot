@@ -37,16 +37,14 @@ jobs:
           set -euo pipefail
           expected_sha=$1
 
-          cd ~/soulful-bot
-          git pull --ff-only origin main
-          test "$(git rev-parse HEAD)" = "$expected_sha"
-          test -r .env.prod
+          cd ~/soulful-bot-v2
+          test -z "$(git status --porcelain --untracked-files=no)"
+          git fetch origin main
+          test "$(git rev-parse origin/main)" = "$expected_sha"
+          git checkout --detach "$expected_sha"
+          image="soulful-bot:$expected_sha"
 
-          docker compose --env-file .env.prod config --quiet
-          docker compose --env-file .env.prod build app
-          docker compose --env-file .env.prod run --rm --no-deps app node build/db/check.js
-          docker compose --env-file .env.prod up -d --no-deps --force-recreate app
-
-          container=$(docker compose --env-file .env.prod ps -q app)
-          bash scripts/wait-for-polling.sh "$container"
+          bash scripts/release.sh build "$image"
+          bash scripts/release.sh check "$image"
+          bash scripts/release.sh deploy "$image" --activate
           EOF

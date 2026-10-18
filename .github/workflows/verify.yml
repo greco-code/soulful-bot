@@ -1,0 +1,28 @@
+name: Verify deployment
+
+on:
+  pull_request:
+  push:
+    branches: [codex/v2, main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: yarn
+      - run: yarn install --frozen-lockfile
+      - run: yarn lint && yarn test:types && yarn build && yarn test
+      - run: yarn test:integration
+      - run: TEST_PG_VERSION=18 yarn test:integration
+      - run: docker build --target production -t soulful-bot:ci .
+      - run: node scripts/test-deployment.cjs soulful-bot:ci
+      - run: TEST_PG_VERSION=18 node scripts/test-deployment.cjs soulful-bot:ci

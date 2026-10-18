@@ -260,28 +260,9 @@ release tasks in the plan. Never run old and new consumers with the same Telegra
 Live missing-message, permissions, menu/history and pin/restart acceptance gates remain
 explicit in the checklist; a green automated suite does not mark those gates complete.
 
-The checked-in production Compose file runs only the app, using a direct Neon
-`DATABASE_URL` and `GEMINI_API_KEY`. Before a separately authorised release, provision
-the dedicated Neon database and an ignored `.env.prod` on the DigitalOcean host with
-`BOT_TOKEN`, `ADMIN_ID`, `DATABASE_URL` and `GEMINI_API_KEY`. Confirm the URL belongs to
-the intended production branch, and that Docker Compose v2 is installed on the host.
-`GEMINI_MODEL`, `DB_STATEMENT_TIMEOUT_MS` and `DB_LOCK_TIMEOUT_MS` are optional.
-Configure the GitHub `production` environment with
-required reviewers and trusted `DO_KNOWN_HOSTS`, `DO_SERVER_IP` and `DO_SSH_KEY` secrets.
-
-After reviewing the target and backup, an authorised operator can run these commands
-on the host:
-
-```bash
-docker compose --env-file .env.prod build app
-docker compose --env-file .env.prod run --rm --no-deps app node build/db/migrate.js --production
-```
-
-The manual deployment workflow then checks the migration
-history, database connectivity and active timeouts before replacing the bot container.
-It never applies migrations. Confirm the old consumer is stopped before v2 starts with
-the production Telegram token; complete the live acceptance and rollback checks in the
-implementation checklist before cutover.
+For the deployment plan, exact commands, host/environment setup and recovery procedure,
+see [the deployment guide](docs/deployment.md). Build and check commands do not start
+Telegram polling. Activation is explicit and must follow the old-consumer stop gate.
 
 ## License
 

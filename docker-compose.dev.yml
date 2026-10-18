@@ -19,7 +19,9 @@ services:
       - soulful-network
 
   app:
-    build: .
+    build:
+      context: .
+      target: development
     container_name: soulful-bot-dev
     env_file:
       - .env.dev

@@ -1,7 +1,15 @@
 services:
   app:
-    build: .
-    container_name: soulful-bot
+    image: ${RELEASE_IMAGE:?Use scripts/release.sh with an explicit image tag}
+    build:
+      context: .
+      target: production
+    container_name: soulful-bot-v2
+    init: true
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
     restart: unless-stopped
     stop_grace_period: 2m
     logging:
