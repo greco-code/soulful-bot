@@ -11,8 +11,19 @@ const sink = createLogger({
   ),
   transports: [
     new transports.Console({ format: format.colorize({ all: true }) }),
-    new transports.File({ filename: 'logs/error.log', level: 'error' }),
-    new transports.File({ filename: 'logs/combined.log' }),
+    new transports.File({
+      filename: 'logs/error.log',
+      level: 'error',
+      maxsize: 5 * 1024 * 1024,
+      maxFiles: 5,
+      tailable: true,
+    }),
+    new transports.File({
+      filename: 'logs/combined.log',
+      maxsize: 5 * 1024 * 1024,
+      maxFiles: 5,
+      tailable: true,
+    }),
   ],
 });
 

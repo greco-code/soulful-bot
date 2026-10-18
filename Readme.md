@@ -77,6 +77,10 @@ Manual deployment requires a successful polling response followed by 20 seconds 
 polling failures, container restarts/exits or shutdown. The gate makes at most 60 checks
 two seconds apart; the startup log alone does not establish readiness.
 
+Each application file log retains five rotating 5 MiB files, about 50 MiB total
+plus in-flight entries. Production container console logs use the local driver with
+three 10 MiB files. These limits take effect when the updated configuration is deployed.
+
 ## Run the development bot
 
 ```bash

@@ -310,6 +310,8 @@ resources as part of these fixes.
 3. Bound each existing application file log to five rotating 5 MiB files (approximately
    50 MiB across both streams, plus in-flight entries). Keep sanitisation and console
    logging. Exercise actual Winston rollover and retention in a temporary directory.
+   Bound the production container's console log to three 10 MiB local-driver files;
+   verify the resolved configuration without modifying the running deployment.
 
 ## Approved maintainability refactor
 

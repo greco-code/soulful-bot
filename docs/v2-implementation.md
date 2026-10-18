@@ -12,7 +12,7 @@ Use one focused commit per completed, verified step. Do not automatically push o
 
 - [x] O1: Bounded polling retry delay and sanitised failure/recovery logging.
 - [x] O2: Successful polling and stable observation before deployment readiness.
-- [ ] O3: Bounded application file-log rotation and retention.
+- [x] O3: Bounded application file-log rotation and retention.
 
 Acceptance and limits are defined in v2-plan.md. Verify and commit each finding
 separately. Live acceptance and fresh-production steps 11–12 remain separate.
@@ -34,6 +34,20 @@ the original gate and passed after the fix using fake Docker/time; polling tests
 also verify delayed response readiness and clean-abort suppression. All 467 unit
 tests, lint:fix, lint, types, build, workflow YAML, shell syntax and diff checks
 passed. No real SSH, deployment, Telegram, AI or production database was used.
+
+O3 verified: each existing file transport retains five rotating 5 MiB files;
+console output and sanitisation remain intact. A real Winston regression test
+failed on the original unbounded configuration, then verified rollover, retained
+file counts, recent entries and deletion of older entries in temporary files.
+The resolved production Compose configuration uses the local logging driver with
+three 10 MiB console-log files. All 468 unit tests, lint:fix, lint, types, build,
+Compose configuration, shell syntax and diff checks passed. The final combined
+changes also passed all 162 integration tests and the preview snapshot on each
+of PostgreSQL 17 and 18 using disposable databases.
+
+A fresh independent reviewer found no actionable correctness or regression issues
+across O1–O3 and passed all 20 focused tests. No live deployment, Telegram or AI
+service was used. Live acceptance and production steps 11–12 remain outstanding.
 
 ## Code-review fixes (2026-10-17)
 
