@@ -10,3 +10,5 @@ build
 /backups/
 
 .release.lock/
+
+.release-*.lock/

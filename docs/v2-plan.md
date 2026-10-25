@@ -428,3 +428,44 @@ remove legacy resources, or import legacy data during this work.
   against disposable PostgreSQL with no external network access. Existing full tests,
   lint, types and build must pass. Live Telegram acceptance and production account/host
   configuration remain separately reported prerequisites, not inferred from local tests.
+
+## Approved staged release (2026-10-24)
+
+This replaces the earlier operator-heavy rollout procedure. Keep the existing
+DigitalOcean host and legacy consumer running through the October 25 event. Use a
+new Neon project with separate empty testing/production branches and separate
+staging/production containers. Explicit user stops govern progress:
+
+1. Prepare ignored owner-only .env.staging/.env.prod using existing test/real tokens
+   and Gemini settings; leave only DATABASE_URL empty. Prepare repeatable offline
+   club setup and environment-isolated release commands. Stop for George.
+2. George creates soulful-v2 on Neon PostgreSQL 17, names the initial branch production,
+   branches testing while empty, and fills direct URLs into the matching env files.
+   Wait for "The database URLs are ready."
+3. Migrate/seed both new databases, implement default-venue selection for new menu/AI
+   events (explicit venue wins; edits retain their venue), and deploy only staging.
+   Stop any previous process using the test token first. Recover test destinations,
+   propose verified production mappings and stop for George's confirmation/testing.
+4. George checks club settings, creates/publishes an event only to test chats and tries
+   signup/guest/cancellation. After "Testing is done", fix issues, preset confirmed
+   production destinations, verify real-bot permissions read-only, run checks and
+   confirm production has no events/deliveries. Stop at "Ready to switch".
+5. Only after "Switch to v2" and the October 25 event, stop legacy and staging and
+   start the exact tested image with production token/database/destinations. Verify
+   polling without test messages; George checks the real menu. Retain legacy data
+   and container. On startup failure stop v2; restart legacy automatically only if
+   verified that v2 processed no production changes, otherwise report first.
+
+Preset Soulful Mafclub: George 462255780 is app admin; organisation admins are
+462255780 (George), 241464217 (Oleh Korolov), 5017425358 (Anastasia Rodimushkina),
+and 8535279915 (Anastasiia Koroleva). No other legacy admins are imported.
+Price 20 CAD, e-transfer to soulfulmafiaclubtoronto@gmail.com, min 11/max 25,
+Toronto time, approved "Записываемся!" presentation with no Friday deadline.
+Default venue: 50 High Park Ave, 17:00–22:00, parking
+"Паркинг в билдинге (пишите @alinka12110 )".
+Other venue: 90 Stadium Road, 18:00–23:00, parking
+"Паркинг в билдинге (пишите @George_vesper )".
+Never copy legacy events/attendees or staging message references/deliveries into production.
+Setup is atomic and refuses a populated, unrecognised database. Rerunning a completed
+setup is a no-op: do not overwrite later admin/default/venue edits. Step 1 may prepare
+the default-venue column and seed value; menu/AI behaviour belongs to step 3.

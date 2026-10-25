@@ -47,7 +47,7 @@ async function main() {
       const assert = require('node:assert/strict');
       const fs = require('node:fs');
       assert.notEqual(process.getuid(), 0);
-      for (const path of ['.env.dev', '.env.prod', 'src', 'tests', '.git',
+      for (const path of ['.env.dev', '.env.staging', '.env.prod', 'src', 'tests', '.git',
         'node_modules/typescript', 'node_modules/ts-node-dev']) assert.equal(fs.existsSync(path), false, path);
       assert.ok(fs.existsSync('build/index.js'));
       assert.ok(fs.readdirSync('migrations').some(name => name.endsWith('.sql')));
@@ -60,6 +60,9 @@ async function main() {
     assert.match(applied, /Applied migrations:/);
     assert.match(run(['build/db/migrate.js', '--production']), /Database migrations are current/);
     assert.match(run(['build/db/check.js']), /Database ready: migrations current/);
+    run(['build/db/setup.js'], 1);
+    assert.match(run(['build/db/setup.js', '--production']), /Club setup ready: organisation/);
+    assert.match(run(['build/db/setup.js', '--production']), /Club setup ready: organisation/);
     console.log(`Production image smoke passed on PostgreSQL ${version}: non-root, isolated contents, writable logs, migration guard/replay and database readiness. No Telegram or AI network access.`);
   } finally {
     if (created) docker(['rm', '--force', container]);

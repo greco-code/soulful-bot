@@ -4,7 +4,7 @@ services:
     build:
       context: .
       target: production
-    container_name: soulful-bot-v2
+    container_name: ${RELEASE_CONTAINER_NAME:-soulful-bot-v2}
     init: true
     security_opt:
       - no-new-privileges:true

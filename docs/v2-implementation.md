@@ -8,6 +8,48 @@ Implement one numbered step per run. At the start, state its scope and checks. C
 
 Use one focused commit per completed, verified step. Do not automatically push or deploy. External credentials can block live checks without blocking unrelated local work; clearly distinguish implemented from verified live.
 
+## Staged release (2026-10-24)
+
+- [x] S1: Prepare private environment files, isolated release targets and repeatable
+  club setup; test locally and stop for database URLs.
+- [ ] S2: George creates empty Neon production/testing branches and fills URLs.
+- [ ] S3: Migrate/seed both, implement menu/AI default venue, deploy staging and
+  stop for destination confirmation and testing.
+- [ ] S4: Finish live acceptance and production presets, verify and stop ready to switch.
+- [ ] S5: After the October 25 event and explicit instruction, switch consumers.
+
+Current scope is S1 only. No live migration, restart, deploy or Telegram action.
+Acceptance: staging cannot operate on the production container; setup is atomic,
+concurrent/repeated runs do not duplicate data, reruns preserve later edits, and
+unrecognised populated databases are refused. Env files are ignored, mode 600,
+with only DATABASE_URL unset. Default-venue runtime behaviour is S3.
+
+S1 verified: .env.staging/.env.prod were created locally with mode 600, ignored by
+Git, and distinct test/real bot identities. The real token was retrieved through the
+existing SSH connection without printing it. Both configurations validate with a
+synthetic URL; only DATABASE_URL remains blank. No live database was connected or
+migrated, and no bot was restarted, deployed, stopped or messaged.
+
+Release targets now isolate project/container/env-file/lock selection. Offline setup
+uses a single transaction and explicit flag, refuses unrecognised populated databases,
+serialises concurrent calls and preserves later edits on rerun. Migration 017 adds an
+organisation-scoped default-venue reference; selection in menu/AI creation remains S3.
+The operator guide is now the short approved five-stage sequence with explicit stops.
+
+483 unit tests passed. 167 integration tests and one snapshot passed on each PostgreSQL
+17 and 18, including initial presets, concurrency/replay, edit preservation, populated
+DB refusal, atomic rollback and cross-organisation default-venue rejection. The new
+release tests and setup tests failed before implementation and passed afterwards.
+One existing future-migration fixture needed renumbering from 017 to 018; both full
+integration suites passed after correction. Production image smoke passed on both
+versions with no external network, including setup flag refusal and successful replay.
+Lint:fix, lint, types, build, shell/YAML/Compose identity and diff/link checks passed.
+Independent read-only review found no actionable issues. No new dependencies.
+
+**STOP at S2:** George creates the empty Neon production/testing branches, fills the
+matching DATABASE_URL entries and says "The database URLs are ready." No live setup
+or staging activation before that reply. No push or production switch in S1.
+
 ## Deployment preparation (2026-10-18) — complete locally
 
 Scope: local preparation for step 11; actual production setup and step 12 remain gated.

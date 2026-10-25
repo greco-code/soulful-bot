@@ -3,7 +3,13 @@ import { chmodSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'nod
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 
-function release(command: string, flag = '', failure = '', missingEnvironment = false) {
+function release(
+  command: string,
+  flag = '',
+  failure = '',
+  missingEnvironment = false,
+  target = 'production',
+) {
   const directory = mkdtempSync(join(tmpdir(), 'soulful-release-'));
   const calls = join(directory, 'calls');
 
@@ -43,6 +49,7 @@ if (args.startsWith('logs')) console.log('Telegram polling response received');
           RELEASE_LOCK_DIR: join(directory, 'release.lock'),
           CALLS: calls,
           FAILURE: failure,
+          RELEASE_TARGET: target,
         },
       },
     );
@@ -119,3 +126,31 @@ it.each(['stop', 'status', 'logs'])(
     }
   },
 );
+
+it('isolates staging build and recovery commands from production', () => {
+  const build = release('build', '', '', false, 'staging');
+  const stop = release('stop', '', '', true, 'staging');
+
+  expect(build.status).toBe(0);
+  expect(build.calls).toContain('--project-name soulful-v2-staging');
+  expect(stop.status).toBe(0);
+  expect(stop.calls).toContain('soulful-bot-v2-staging');
+  expect(stop.calls).not.toMatch(/soulful-bot-v2(?:\s|$)/);
+});
+
+it('rejects an unknown release target before Docker is called', () => {
+  const result = release('build', '', '', false, 'typo');
+
+  expect(result.status).toBe(1);
+  expect(result.calls).toBe('');
+});
+
+it('requires explicit confirmation for offline club setup', () => {
+  expect(release('setup').calls).toBe('');
+  expect(release('setup').status).toBe(1);
+  const result = release('setup', '--production');
+
+  expect(result.status).toBe(0);
+  expect(result.calls).toContain('build/db/setup.js --production');
+  expect(result.calls).not.toMatch(/up -d|build\/index/);
+});
