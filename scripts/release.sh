@@ -50,8 +50,9 @@ esac
 [[ -r "$env_file" ]] || { echo 'Production environment file is missing' >&2; exit 1; }
 "${compose[@]}" config --quiet
 
+# One-off commands must not consume the remaining commands in an SSH heredoc.
 validate() {
-  "${compose[@]}" run --rm --no-deps --pull never app node -e '
+  "${compose[@]}" run --rm --interactive=false --no-deps --pull never app node -e '
     try { require("./build/config/config").readConfig(process.env); }
     catch { console.error("Production configuration is invalid"); process.exit(1); }
   '
@@ -65,20 +66,20 @@ case "$command" in
     ;;
   check)
     validate
-    "${compose[@]}" run --rm --no-deps --pull never app node build/db/check.js
+    "${compose[@]}" run --rm --interactive=false --no-deps --pull never app node build/db/check.js
     ;;
   migrate)
     validate
-    "${compose[@]}" run --rm --no-deps --pull never app node build/db/migrate.js --production
-    "${compose[@]}" run --rm --no-deps --pull never app node build/db/check.js
+    "${compose[@]}" run --rm --interactive=false --no-deps --pull never app node build/db/migrate.js --production
+    "${compose[@]}" run --rm --interactive=false --no-deps --pull never app node build/db/check.js
     ;;
   setup)
     validate
-    "${compose[@]}" run --rm --no-deps --pull never app node build/db/setup.js --production
+    "${compose[@]}" run --rm --interactive=false --no-deps --pull never app node build/db/setup.js --production
     ;;
   deploy)
     validate
-    "${compose[@]}" run --rm --no-deps --pull never app node build/db/check.js
+    "${compose[@]}" run --rm --interactive=false --no-deps --pull never app node build/db/check.js
 
     # --activate is the operator's acknowledgement that the old token consumer is stopped.
     # Stop on failure; automatic rollback could duplicate delivery or use an incompatible schema.

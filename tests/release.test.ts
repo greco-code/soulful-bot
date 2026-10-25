@@ -9,6 +9,7 @@ function release(
   failure = '',
   missingEnvironment = false,
   target = 'production',
+  sshInput = false,
 ) {
   const directory = mkdtempSync(join(tmpdir(), 'soulful-release-'));
   const calls = join(directory, 'calls');
@@ -26,6 +27,7 @@ const fs = require('fs');
 const args = process.argv.slice(2).join(' ');
 fs.appendFileSync(process.env.CALLS, args + '\\n');
 if (process.env.FAILURE && args.includes(process.env.FAILURE)) process.exit(1);
+if (args.includes(' run ') && !args.includes('--interactive=false')) fs.readFileSync(0);
 if (args.includes('ps -q app')) console.log('new-container');
 if (args.startsWith('inspect')) console.log('true false 0 2026-10-18T12:00:00Z');
 if (args.startsWith('logs')) console.log('Telegram polling response received');
@@ -38,8 +40,13 @@ if (args.startsWith('logs')) console.log('Telegram polling response received');
   try {
     const result = spawnSync(
       'bash',
-      [resolve('scripts/release.sh'), command, 'soulful-bot:test-release', flag].filter(Boolean),
+      sshInput
+        ? ['-s', '--', resolve('scripts/release.sh'), 'soulful-bot:test-release']
+        : [resolve('scripts/release.sh'), command, 'soulful-bot:test-release', flag].filter(
+            Boolean,
+          ),
       {
+        input: sshInput ? 'bash "$1" check "$2"\nprintf "FOLLOWUP_EXECUTED\\n"\n' : undefined,
         cwd: directory,
         encoding: 'utf8',
         timeout: 10000,
@@ -153,4 +160,11 @@ it('requires explicit confirmation for offline club setup', () => {
   expect(result.status).toBe(0);
   expect(result.calls).toContain('build/db/setup.js --production');
   expect(result.calls).not.toMatch(/up -d|build\/index/);
+});
+
+it('leaves SSH input available for the commands following a release check', () => {
+  const result = release('check', '', '', false, 'production', true);
+
+  expect(result.status).toBe(0);
+  expect(result.stdout).toContain('FOLLOWUP_EXECUTED');
 });
