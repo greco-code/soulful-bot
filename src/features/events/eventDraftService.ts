@@ -22,16 +22,23 @@ export class EventDraftService {
 
   private async authorised<T>(
     actor: DraftActor,
-    work: (client: PoolClient, revision: number, defaults: Partial<Settings>) => Promise<T>,
+    work: (
+      client: PoolClient,
+      revision: number,
+      defaults: Partial<Settings>,
+      defaultVenueId: number | null,
+    ) => Promise<T>,
   ): Promise<T> {
     return withTransaction(this.pool, async (client) => {
       // Same organisation lock used by role/binding changes. Confirmation cannot race revocation.
       const org = await client.query<{
         settings_revision: number;
         event_defaults: Partial<Settings>;
-      }>('SELECT settings_revision, event_defaults FROM organisations WHERE id = $1 FOR UPDATE', [
-        actor.organisationId,
-      ]);
+        default_venue_id: number | null;
+      }>(
+        'SELECT settings_revision, event_defaults, default_venue_id FROM organisations WHERE id = $1 FOR UPDATE',
+        [actor.organisationId],
+      );
 
       if (!org.rowCount) {
         throw new DraftInputError('Организация недоступна.');
@@ -39,7 +46,12 @@ export class EventDraftService {
 
       await requireAdminSource(client, actor);
 
-      const result = await work(client, org.rows[0].settings_revision, org.rows[0].event_defaults);
+      const result = await work(
+        client,
+        org.rows[0].settings_revision,
+        org.rows[0].event_defaults,
+        org.rows[0].default_venue_id,
+      );
 
       return result;
     });
@@ -47,11 +59,12 @@ export class EventDraftService {
 
   async configuration(actor: DraftActor): Promise<{
     revision: number;
+    defaultVenueId?: number;
     defaults: Partial<Settings>;
     venues: (Venue & { id: number })[];
     destinations: Destination[];
   }> {
-    return this.authorised(actor, async (client, revision, defaults) => {
+    return this.authorised(actor, async (client, revision, defaults, defaultVenueId) => {
       const venues = (
         await client.query<Venue & { id: number }>(
           'SELECT id,name,aliases,address,parking,contact,defaults FROM venues WHERE organisation_id=$1 ORDER BY name',
@@ -68,6 +81,7 @@ export class EventDraftService {
 
       return {
         revision,
+        ...(defaultVenueId === null ? {} : { defaultVenueId }),
         defaults,
         venues: venues.map((venue) => ({ ...venue, defaults: venueHours(venue.defaults) })),
         destinations,

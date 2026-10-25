@@ -740,3 +740,75 @@ it('confirms a one-off free location without saving a venue or changing shared d
     }),
   ).rejects.toThrow('одно место');
 });
+
+it('uses the organisation default venue and its hours only when creation omits a venue', async () => {
+  await seed();
+  await save('venue', {
+    ...venue,
+    name: 'High Park',
+    address: '50 High Park Ave',
+    aliases: [],
+    defaults: { startTime: '17:00', endTime: '22:00' },
+  });
+  const saved = (await pool.query("SELECT id FROM venues WHERE name='High Park'")).rows[0];
+
+  await pool.query('UPDATE organisations SET default_venue_id=$1 WHERE id=$2', [
+    saved.id,
+    actor.organisationId,
+  ]);
+  expect((await service.configuration(actor)).defaultVenueId).toBe(saved.id);
+  const implicit = await service.prepare(actor, 'event', { date: '2099-10-04' });
+
+  expect(implicit.text).toContain('50 High Park Ave');
+  expect(implicit.text).toContain('5.00 pm - 10.00 pm');
+  const explicit = await service.prepare(actor, 'event', eventInput);
+
+  expect(explicit.text).toContain('1 Test Road');
+  await expect(
+    service.prepare(actor, 'event', { venue: 'Unknown place', date: '2099-10-04' }),
+  ).rejects.toThrow();
+});
+
+it('retains an existing event venue when an edit omits it despite a different organisation default', async () => {
+  await seed();
+
+  const created = await service.confirm(
+    actor,
+    (await service.prepare(actor, 'event', eventInput)).id,
+  );
+
+  await save('venue', { ...venue, name: 'High Park', address: '50 High Park Ave', aliases: [] });
+  await pool.query(
+    "UPDATE organisations SET default_venue_id=(SELECT id FROM venues WHERE name='High Park') WHERE id=$1",
+    [actor.organisationId],
+  );
+
+  const edited = await service.prepare(actor, 'edit', {
+    eventId: created.eventId,
+    revision: (await service.editable(actor, created.eventId!)).revision,
+    date: '2099-10-05',
+  });
+
+  expect(edited.text).toContain('1 Test Road');
+  expect(edited.text).not.toContain('50 High Park Ave');
+});
+
+it('does not assign a default venue when editing a legacy event without a snapshot', async () => {
+  await seed();
+
+  const created = await service.confirm(
+    actor,
+    (await service.prepare(actor, 'event', eventInput)).id,
+  );
+
+  await pool.query('UPDATE events SET snapshot=NULL WHERE id=$1', [created.eventId]);
+  await pool.query(
+    'UPDATE organisations SET default_venue_id=(SELECT id FROM venues WHERE organisation_id=$1 LIMIT 1) WHERE id=$1',
+    [actor.organisationId],
+  );
+  const editable = await service.editable(actor, created.eventId!);
+
+  await expect(
+    service.prepare(actor, 'edit', { ...editable, date: '2099-10-05' }),
+  ).rejects.toThrow();
+});

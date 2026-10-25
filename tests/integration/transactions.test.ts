@@ -132,3 +132,25 @@ it('bounds statement and lock waits and leaves a connection usable after both ti
     await bounded.end();
   }
 });
+
+it('enforces statement timeout through options when a proxy ignores the top-level startup field', async () => {
+  const config = readDatabaseConfig({
+    NODE_ENV: 'production',
+    PGHOST: '127.0.0.1',
+    PGPORT: String(port),
+    PGUSER: 'soulful_test',
+    PGPASSWORD: 'disposable-test-only',
+    PGDATABASE: 'soulful_test',
+    DB_STATEMENT_TIMEOUT_MS: '100',
+    DB_LOCK_TIMEOUT_MS: '50',
+  });
+  const { statement_timeout: _ignoredByProxy, ...forwarded } = config;
+  const bounded = new Pool(forwarded);
+
+  try {
+    expect((await bounded.query('SHOW statement_timeout')).rows[0].statement_timeout).toBe('100ms');
+    await expect(bounded.query('SELECT pg_sleep(0.3)')).rejects.toMatchObject({ code: '57014' });
+  } finally {
+    await bounded.end();
+  }
+});

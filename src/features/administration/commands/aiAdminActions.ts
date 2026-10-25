@@ -175,7 +175,11 @@ export async function dispatchAiAction(
     throw new AiError('ai_invalid_response');
   }
 
-  const venue = intent.venueRef ? venues[Number(intent.venueRef.slice(1)) - 1] : undefined;
+  const venue = intent.venueRef
+    ? venues[Number(intent.venueRef.slice(1)) - 1]
+    : intent.action === 'create_event' && !intent.eventPatch?.location
+      ? configuration.venues.find((row) => row.id === configuration.defaultVenueId)
+      : undefined;
 
   const selected = intent.eventRef ? candidates[Number(intent.eventRef.slice(1)) - 1] : undefined;
   const kind = intent.action === 'edit_event' ? 'edit' : 'event';

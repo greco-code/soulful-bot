@@ -176,6 +176,20 @@ export async function startForm(
     return;
   }
 
+  if (
+    kind === 'event' &&
+    values.venue === undefined &&
+    values.venueId === undefined &&
+    values.oneOffVenue === undefined
+  ) {
+    const config = await eventDrafts.configuration(actor(session));
+    const venue = config.venues.find((row) => row.id === config.defaultVenueId);
+
+    if (venue) {
+      values = { ...values, venueId: venue.id, venue: venue.name };
+    }
+  }
+
   const returnTo =
     kind === 'edit'
       ? 'event'

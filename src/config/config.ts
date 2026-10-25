@@ -197,7 +197,8 @@ export function readDatabaseConfig(env: NodeJS.ProcessEnv): PoolConfig {
   }
 
   database.statement_timeout = statementTimeout;
-  database.options = `-c lock_timeout=${lockTimeout}`;
+  // Neon forwards options reliably even when it ignores the top-level startup field.
+  database.options = `-c statement_timeout=${statementTimeout} -c lock_timeout=${lockTimeout}`;
 
   return database;
 }

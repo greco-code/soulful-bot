@@ -82,11 +82,32 @@ async function resolveVenue(
   organisationId: number,
   data: Record<string, unknown>,
   existing: EventPayload | null,
+  kind: 'event' | 'edit',
 ): Promise<Venue> {
+  // Defaults apply only to new events with no explicit saved or one-off venue.
+  if (
+    kind === 'event' &&
+    data.venue === undefined &&
+    data.venueId === undefined &&
+    data.oneOffVenue === undefined
+  ) {
+    const org = await client.query<{ default_venue_id: number | null }>(
+      'SELECT default_venue_id FROM organisations WHERE id=$1',
+      [organisationId],
+    );
+    const defaultVenueId = org.rows[0]?.default_venue_id;
+
+    if (defaultVenueId) {
+      data = { ...data, venueId: defaultVenueId };
+    }
+  }
+
   const selector =
-    data.venue === undefined && existing
-      ? existing.snapshot.venue.name.toLocaleLowerCase('en-CA')
-      : text(data.venue, 'venue', 100).toLocaleLowerCase('en-CA');
+    data.venue === undefined && data.venueId !== undefined
+      ? ''
+      : data.venue === undefined && existing
+        ? existing.snapshot.venue.name.toLocaleLowerCase('en-CA')
+        : text(data.venue, 'venue', 100).toLocaleLowerCase('en-CA');
 
   const venues = (
     await client.query<Venue & { id: number }>(
@@ -338,7 +359,7 @@ export async function prepareEventDraft(
     'registrationText',
   ]);
 
-  const venue = await resolveVenue(client, actor.organisationId, data, existing);
+  const venue = await resolveVenue(client, actor.organisationId, data, existing, kind);
   const snapshot = prepareSnapshot({ defaults, venue, data, existing, savedEvent });
   const { settings } = snapshot;
 

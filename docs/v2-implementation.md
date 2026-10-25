@@ -12,13 +12,14 @@ Use one focused commit per completed, verified step. Do not automatically push o
 
 - [x] S1: Prepare private environment files, isolated release targets and repeatable
   club setup; test locally and stop for database URLs.
-- [ ] S2: George creates empty Neon production/testing branches and fills URLs.
+- [x] S2: George creates empty Neon production/testing branches and fills URLs.
 - [ ] S3: Migrate/seed both, implement menu/AI default venue, deploy staging and
   stop for destination confirmation and testing.
 - [ ] S4: Finish live acceptance and production presets, verify and stop ready to switch.
 - [ ] S5: After the October 25 event and explicit instruction, switch consumers.
 
-Current scope is S1 only. No live migration, restart, deploy or Telegram action.
+Current scope is S3, authorised by George after filling both URLs. Production activation
+remains S5. S1 acceptance/evidence below is historical.
 Acceptance: staging cannot operate on the production container; setup is atomic,
 concurrent/repeated runs do not duplicate data, reruns preserve later edits, and
 unrecognised populated databases are refused. Env files are ignored, mode 600,
@@ -46,9 +47,34 @@ versions with no external network, including setup flag refusal and successful r
 Lint:fix, lint, types, build, shell/YAML/Compose identity and diff/link checks passed.
 Independent read-only review found no actionable issues. No new dependencies.
 
-**STOP at S2:** George creates the empty Neon production/testing branches, fills the
-matching DATABASE_URL entries and says "The database URLs are ready." No live setup
-or staging activation before that reply. No push or production switch in S1.
+S2 verified on 2026-10-25: both URLs are direct, distinct Neon endpoints, both
+databases were empty and both report PostgreSQL 18.6 (supported and covered by tests).
+George authorised continuing. No push or production switch in S1.
+
+S3 in progress: implement new-event default-venue behaviour, verify, seed both databases
+and deploy only staging. Read-only checks recovered the existing development chat/topic
+bindings and verified the test bot permissions. Neon ignored the top-level statement
+timeout; a read-only probe confirmed both limits are honoured through connection options.
+
+S3 local verification: 483 unit tests, 174 integration tests and one snapshot on
+both PostgreSQL 17/18, lint:fix/lint/types/build/diff checks, and amd64 production-image
+smoke checks on both versions passed. New regression tests first failed for service,
+menu and AI defaults and for proxy-forwarded timeouts, then passed. Review identified
+snapshot-null legacy edits incorrectly taking the default; its regression failed,
+then passed after restricting fallback to creation. Reviewer rechecked with no issues.
+
+Both live Neon branches were explicitly migrated and seeded after empty-database
+verification; readiness confirms 60000ms statement/30000ms lock timeouts. Both have
+one club, four approved admins and two venues with High Park selected. Staging has
+three recovered test destinations, verified through read-only Telegram permission
+checks. Production has zero events, publications and destination bindings. No local
+or remote previous test-token consumer was found; unrelated helper processes were
+left alone. The legacy bot remains running with restart count zero.
+
+Staging activation/readback is the remaining part of S3. The image is built locally
+for linux/amd64 because the DigitalOcean host has only 1 GiB RAM; no host build,
+main push or production activation is required.
+
 
 ## Deployment preparation (2026-10-18) — complete locally
 

@@ -64,6 +64,7 @@ export async function loadAiContext(
 
   const venues = configuration?.venues.slice(0, 40) ?? [];
   const candidates = events.slice(0, 31);
+  const defaultVenueIndex = venues.findIndex((venue) => venue.id === configuration?.defaultVenueId);
 
   const needsPeople = /(админ|admin|administrator|созда.*организац|create.*organi)/i.test(request);
 
@@ -128,6 +129,7 @@ export async function loadAiContext(
     })),
     today: torontoDate(new Date(referenceTime)),
     now: referenceTime,
+    ...(defaultVenueIndex >= 0 ? { defaultVenueRef: `V${defaultVenueIndex + 1}` } : {}),
     venues: venues.map((venue, i) => ({
       ref: `V${i + 1}`,
       name: venue.name,

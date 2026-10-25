@@ -720,3 +720,55 @@ it('keeps reviewed buttons and legacy commands usable after provider failure wit
   ]);
   expect(generate).toHaveBeenCalledTimes(1);
 });
+
+async function setDefaultHall(): Promise<number> {
+  const venue = (
+    await pool.query('SELECT id FROM venues WHERE organisation_id=$1', [actor.organisationId])
+  ).rows[0];
+
+  await pool.query('UPDATE organisations SET default_venue_id=$1 WHERE id=$2', [
+    venue.id,
+    actor.organisationId,
+  ]);
+
+  return venue.id;
+}
+
+it('prefills the default venue in a new menu event and uses its inherited hours', async () => {
+  const venueId = await setDefaultHall();
+
+  await text('/menu');
+  await menu('new');
+  const session = await sessions.load(10, 10);
+
+  expect(session.form?.values).toMatchObject({ venueId, venue: 'Test Hall' });
+  expect(storedMessage(10, session.panel_message_id!).text).toContain('17:00');
+  expect(await eventCount()).toBe(0);
+});
+
+it('creates a reviewed AI draft using the default venue when the request omits a location', async () => {
+  await setDefaultHall();
+  generate.mockResolvedValueOnce({ text: JSON.stringify({ ...intent, venueRef: null }) });
+  await text('Create an event on 2099-10-04');
+  const session = await sessions.load(10, 10);
+
+  expect(session.form?.draftId).toBeTruthy();
+  expect(session.form?.values).toMatchObject({ venue: 'Test Hall' });
+  const choices = JSON.parse(String(generate.mock.calls[0][0].contents)).choices;
+
+  expect(choices.defaultVenueRef).toBe('V1');
+  expect(await eventCount()).toBe(0);
+  expect(publicationsSent()).toHaveLength(0);
+});
+
+it('does not replace an explicit AI one-off location with the default venue', async () => {
+  await setDefaultHall();
+  generate.mockResolvedValueOnce({
+    text: JSON.stringify({ ...intent, venueRef: null, eventPatch: { location: 'Other Hall' } }),
+  });
+  await text('Create an event at Other Hall on 2099-10-04');
+  const session = await sessions.load(10, 10);
+
+  expect(session.form?.draftId).toBeTruthy();
+  expect(session.form?.values).toMatchObject({ venue: 'Other Hall' });
+});

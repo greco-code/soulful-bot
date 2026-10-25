@@ -45,7 +45,7 @@ it('validates local development settings without importing infrastructure', () =
       idleTimeoutMillis: 30000,
       connectionTimeoutMillis: 10000,
       statement_timeout: 60000,
-      options: '-c lock_timeout=30000',
+      options: '-c statement_timeout=60000 -c lock_timeout=30000',
     },
   });
 });
@@ -78,7 +78,7 @@ it('validates bounded statement and lock waits', () => {
   });
 
   expect(database.statement_timeout).toBe(1000);
-  expect(database.options).toBe('-c lock_timeout=100');
+  expect(database.options).toBe('-c statement_timeout=1000 -c lock_timeout=100');
   expect(() => readDatabaseConfig({ ...development, DB_STATEMENT_TIMEOUT_MS: '100' })).toThrow(
     'DB_LOCK_TIMEOUT_MS',
   );
