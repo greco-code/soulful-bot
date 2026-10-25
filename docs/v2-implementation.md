@@ -13,12 +13,12 @@ Use one focused commit per completed, verified step. Do not automatically push o
 - [x] S1: Prepare private environment files, isolated release targets and repeatable
   club setup; test locally and stop for database URLs.
 - [x] S2: George creates empty Neon production/testing branches and fills URLs.
-- [ ] S3: Migrate/seed both, implement menu/AI default venue, deploy staging and
+- [x] S3: Migrate/seed both, implement menu/AI default venue, deploy staging and
   stop for destination confirmation and testing.
 - [ ] S4: Finish live acceptance and production presets, verify and stop ready to switch.
 - [ ] S5: After the October 25 event and explicit instruction, switch consumers.
 
-Current scope is S3, authorised by George after filling both URLs. Production activation
+S3 is complete; stopped for George to confirm destinations and test in S4. Production activation
 remains S5. S1 acceptance/evidence below is historical.
 Acceptance: staging cannot operate on the production container; setup is atomic,
 concurrent/repeated runs do not duplicate data, reruns preserve later edits, and
@@ -71,9 +71,28 @@ checks. Production has zero events, publications and destination bindings. No lo
 or remote previous test-token consumer was found; unrelated helper processes were
 left alone. The legacy bot remains running with restart count zero.
 
-Staging activation/readback is the remaining part of S3. The image is built locally
-for linux/amd64 because the DigitalOcean host has only 1 GiB RAM; no host build,
-main push or production activation is required.
+S3 completed on 2026-10-25. Deployed revision
+`670d1bd1eb4d2c9c0ca2b66080f48940e8569047` to `soulful-bot-v2-staging` on the
+existing DigitalOcean server. Exact tested amd64 image:
+`sha256:4d64072f1c6909c3626c22bb4414ab9996c141d3667c54c71b85499869679bad`.
+Built locally to avoid memory pressure on the 1 GiB server. Successful Telegram
+polling plus 20 seconds of stability passed; staging and legacy both report zero
+restarts. Production bot is not running. Live readback confirms the four admins,
+both venues, High Park default, three staging destinations and zero staging events
+or publications. Staging uses about 58 MiB; legacy remains running untouched.
+
+The first remote check exposed Compose consuming subsequent SSH commands; no
+activation occurred in that attempt. Disabled interactive stdin for one-off release
+commands. Regression failed before the fix and passed afterwards; all 484 unit
+tests, lint:fix/lint/types, shell syntax and diff checks passed. Independent review
+found no remaining issues. Application image bytes are unchanged by this script fix.
+
+Stop: George opens https://t.me/soulfulTestBot and confirms recovered test destinations:
+`bot topics` Players (topic 3), Announcements (topic 2), and `bot admin` for admin and
+notifications. Real registration/announcement/admin group/topic mappings could not
+be recovered and must be supplied before production binding. Live user acceptance
+is pending. No Telegram messages were manually sent or deleted; no main push or
+production activation occurred.
 
 
 ## Deployment preparation (2026-10-18) — complete locally
