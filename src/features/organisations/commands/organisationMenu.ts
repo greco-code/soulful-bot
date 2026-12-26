@@ -8,8 +8,67 @@ import { text } from '../../../utils/input';
 import { organisations } from '../organisations';
 import { checkTelegramBinding } from '../telegramBinding';
 import { menuMessage } from '../../../utils/menuMessage';
-import { choices, showAdmins } from '../../administration/menu/screens';
+import {
+  choices,
+  showAdminAddPicker,
+  showAdminRemovePicker,
+  showAdmins,
+} from '../../administration/menu/screens';
 import { startForm } from '../../administration/menu/forms';
+import { formatPrivacyBadge, formatPurposes, toggleBindPurpose } from './bindWizard';
+
+export async function showChats(ctx: BotContext, session: AdminSession): Promise<void> {
+  const user = actor(session);
+  const destinations = await organisations.destinations(user.actorId, user.organisationId);
+  const keyboard = new InlineKeyboard();
+  const lines: string[] = [];
+
+  for (const dest of destinations) {
+    const label = dest.chat_title ? `${dest.chat_title} — ${dest.name}` : dest.name;
+    const topicPart = dest.topic_id ? ' · тема' : '';
+
+    lines.push(
+      `• ${label}${topicPart}\n  ${formatPrivacyBadge(dest.is_private)} · ${formatPurposes(dest.purposes)}`,
+    );
+    keyboard.text(label.slice(0, 60), button(session, `chatview:${dest.id}`)).row();
+  }
+
+  keyboard
+    .text('➕ Подключить чат или тему', button(session, 'connect'))
+    .row()
+    .text('← Назад', button(session, 'settings'));
+
+  await panel(
+    ctx,
+    `💬 Чаты и темы\n\n${lines.length ? lines.join('\n\n') : 'Пока нет подключённых чатов или тем.'}`,
+    keyboard,
+  );
+}
+
+export async function showChatDetail(
+  ctx: BotContext,
+  session: AdminSession,
+  destinationId: number,
+): Promise<void> {
+  const user = actor(session);
+  const destinations = await organisations.destinations(user.actorId, user.organisationId);
+  const dest = destinations.find((row) => row.id === destinationId);
+
+  if (!dest) {
+    throw new DraftInputError('Чат или тема не найдены.');
+  }
+
+  const label = dest.chat_title ? `${dest.chat_title} — ${dest.name}` : dest.name;
+
+  await panel(
+    ctx,
+    `💬 ${label}${dest.topic_id ? ' · тема' : ''}\n\nПриватность: ${formatPrivacyBadge(dest.is_private)}\nРоли: ${formatPurposes(dest.purposes)}`,
+    new InlineKeyboard()
+      .text('🗑 Отвязать', button(session, `chatdel:${dest.id}`))
+      .row()
+      .text('← Назад', button(session, 'chats')),
+  );
+}
 
 export async function organisationMenuAction(
   ctx: BotContext,
@@ -30,6 +89,18 @@ export async function organisationMenuAction(
 
     case 'admins': {
       await showAdmins(ctx, session);
+
+      return;
+    }
+
+    case 'admadd': {
+      await showAdminAddPicker(ctx, session, Number(value) || 0);
+
+      return;
+    }
+
+    case 'admrem': {
+      await showAdminRemovePicker(ctx, session, Number(value) || 0);
 
       return;
     }
@@ -67,7 +138,7 @@ export async function organisationMenuAction(
         ctx,
         `Удалить администратора ${name}?`,
         new InlineKeyboard()
-          .text('Удалить', button(session, `remove:${value}`))
+          .text('🗑 Удалить', button(session, `remove:${value}`))
           .text('← Назад', button(session, 'admins')),
       );
 
@@ -98,11 +169,61 @@ export async function organisationMenuAction(
       return;
     }
 
+    case 'chats': {
+      await showChats(ctx, session);
+
+      return;
+    }
+
+    case 'chatview': {
+      await showChatDetail(ctx, session, Number(value));
+
+      return;
+    }
+
+    case 'chatdel': {
+      const user = actor(session);
+      const destinations = await organisations.destinations(user.actorId, user.organisationId);
+      const dest = destinations.find((row) => row.id === Number(value));
+
+      if (!dest) {
+        throw new DraftInputError('Чат или тема не найдены.');
+      }
+
+      const label = dest.chat_title ? `${dest.chat_title} — ${dest.name}` : dest.name;
+
+      await panel(
+        ctx,
+        `Отвязать «${label}» от клуба?`,
+        new InlineKeyboard()
+          .text('🗑 Отвязать', button(session, `chatdelok:${dest.id}`))
+          .text('← Назад', button(session, `chatview:${dest.id}`)),
+      );
+
+      return;
+    }
+
+    case 'chatdelok': {
+      const user = actor(session);
+
+      await organisations.unbind(user.actorId, user.organisationId, Number(value));
+      ctx.resultNotice = '✅ Чат отвязан';
+      await showChats(ctx, session);
+
+      return;
+    }
+
+    case 'bt': {
+      await toggleBindPurpose(ctx, session, value);
+
+      return;
+    }
+
     case 'connect': {
       await panel(
         ctx,
-        `Перейдите в нужную группу и тему. Добавьте бота администратором и выполните:\n\n/destination_bind ${session.organisation_id} private|public registrations,announcements,admin,notifications Название\nВыберите нужные роли через запятую. Для notifications требуется приватная группа. Команда проверит ваши права и права бота.`,
-        new InlineKeyboard().text('← Назад', button(session, 'settings')),
+        '➕ Как подключить чат или тему\n\n1. Добавьте бота администратором в нужную группу (с правом удаления сообщений; для тем также нужно право «Управление темами»).\n2. Отправьте команду /bind прямо в этой группе или теме — бот пришлёт вам в личный чат карточку с выбором ролей и названия.',
+        new InlineKeyboard().text('← Назад', button(session, 'chats')),
       );
 
       return;
@@ -230,7 +351,7 @@ export async function previewOrganisationForm(
     ctx,
     label,
     new InlineKeyboard()
-      .text('Сохранить', button(session, 'confirm'))
+      .text('✅ Сохранить', button(session, 'confirm'))
       .text('← Назад', button(session, 'back')),
   );
 

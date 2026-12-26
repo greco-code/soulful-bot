@@ -202,13 +202,15 @@ export async function formNotifications(
   }
 
   const config = await notifications.configure(actor(session), null);
+  const orgConfig = await eventDrafts.configuration(actor(session));
+  const destinations = orgConfig?.destinations ?? [];
   const overrides = parseNotifications(form.values.notifications ?? {});
   const keyboard = new InlineKeyboard();
 
   if (kind) {
     const policy = notificationPolicy(config.defaults, overrides, kind);
 
-    const available = (await eventDrafts.configuration(actor(session))).destinations.filter(
+    const available = destinations.filter(
       (row) =>
         row.purposes.includes(kind === 'announcement' ? 'announcements' : 'notifications') &&
         (kind === 'announcement' || row.is_private),
@@ -217,32 +219,64 @@ export async function formNotifications(
     for (const row of available) {
       keyboard
         .text(
-          `${!policy.destinationIds || policy.destinationIds.includes(row.id) ? '✓ ' : ''}${row.name}`,
+          `${!policy.destinationIds || policy.destinationIds.includes(row.id) ? '✓ ' : ''}${row.chat_title ? `${row.chat_title} — ` : ''}${row.name}`,
           button(session, `fnd:${kind}:${row.id}`),
         )
         .row();
     }
 
     keyboard.text('← Назад', button(session, 'field:notifications'));
-  } else {
-    for (const type of notificationKinds) {
-      const policy = notificationPolicy(config.defaults, overrides, type);
 
-      keyboard
-        .text(
-          `${notificationLabels[type]}: ${policy.enabled ? 'вкл' : 'выкл'}`,
-          button(session, `fnt:${type}`),
-        )
-        .text('Куда', button(session, `fnwhere:${type}`))
-        .row();
-    }
+    await panel(ctx, `📍 Куда отправлять: ${notificationLabels[kind]}`, keyboard);
 
-    keyboard.text('← Назад', button(session, 'back'));
+    return;
   }
+
+  const targetSummary = (targetKind: NotificationKind, ids?: number[]) => {
+    const eligible = destinations.filter(
+      (row) =>
+        row.purposes.includes(targetKind === 'announcement' ? 'announcements' : 'notifications') &&
+        (targetKind === 'announcement' || row.is_private),
+    );
+    const active = ids ? eligible.filter((row) => ids.includes(row.id)) : eligible;
+
+    return active.length
+      ? active
+          .map((row) => (row.chat_title ? `${row.chat_title} — ${row.name}` : row.name))
+          .join(', ')
+      : 'не подключены';
+  };
+
+  for (const type of notificationKinds) {
+    const policy = notificationPolicy(config.defaults, overrides, type);
+
+    const badge =
+      type === 'announcement'
+        ? '📣 Анонс'
+        : type === 'minimum_reached'
+          ? '🟢 Минимум набран'
+          : '🔴 Меньше минимума';
+
+    keyboard
+      .text(`${policy.enabled ? '✅' : '🔕'} ${badge}`, button(session, `fnt:${type}`))
+      .text('📍 Куда', button(session, `fnwhere:${type}`))
+      .row();
+  }
+
+  keyboard.text('← Назад', button(session, 'back'));
+
+  const annPolicy = notificationPolicy(config.defaults, overrides, 'announcement');
+  const minPolicy = notificationPolicy(config.defaults, overrides, 'minimum_reached');
+  const belowPolicy = notificationPolicy(config.defaults, overrides, 'below_minimum');
 
   await panel(
     ctx,
-    'Уведомления нового события. Изменения применятся после подтверждения публикации.',
+    [
+      '🔔 Анонсы и алерты новой игры',
+      `📣 Публичные анонсы:\n• ${notificationLabels.announcement}: ${annPolicy.enabled ? 'вкл' : 'выкл'} → ${targetSummary('announcement', annPolicy.destinationIds)}`,
+      `🔔 Приватные алерты админам:\n• ${notificationLabels.minimum_reached}: ${minPolicy.enabled ? 'вкл' : 'выкл'} → ${targetSummary('minimum_reached', minPolicy.destinationIds)}\n• ${notificationLabels.below_minimum}: ${belowPolicy.enabled ? 'вкл' : 'выкл'} → ${targetSummary('below_minimum', belowPolicy.destinationIds)}`,
+      'Изменения применятся после подтверждения публикации.',
+    ].join('\n\n'),
     keyboard,
   );
 }

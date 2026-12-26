@@ -9,7 +9,7 @@ import { eventDrafts } from '../eventDrafts';
 import { publications } from '../../delivery/publications';
 import { publicationReport } from '../../delivery/publicationValues';
 import { showEvents, showEvent } from './eventDiscovery';
-import { showVenues } from '../../administration/menu/screens';
+import { showVenueCard, showVenues } from '../../administration/menu/screens';
 import { showForm, startForm } from '../../administration/menu/forms';
 
 export async function eventMenuAction(
@@ -46,6 +46,55 @@ export async function eventMenuAction(
 
     case 'venues': {
       await showVenues(ctx, session);
+
+      return;
+    }
+
+    case 'venueview': {
+      await showVenueCard(ctx, session, Number(value));
+
+      return;
+    }
+
+    case 'venuedef': {
+      await eventDrafts.setDefaultVenue(actor(session), Number(value));
+      ctx.resultNotice = '✅ Площадка по умолчанию обновлена';
+      await showVenueCard(ctx, session, Number(value));
+
+      return;
+    }
+
+    case 'defvenuepick': {
+      const config = await eventDrafts.configuration(actor(session));
+      const keyboard = new InlineKeyboard();
+
+      for (const venue of config.venues) {
+        const isDefault = venue.id === config.defaultVenueId;
+
+        keyboard
+          .text(
+            `${isDefault ? '⭐ ' : ''}${venue.name}`,
+            button(session, `defvenueset:${venue.id}`),
+          )
+          .row();
+      }
+
+      keyboard
+        .text('Без площадки по умолчанию', button(session, 'defvenueset:0'))
+        .row()
+        .text('← Назад', button(session, 'back'));
+
+      await panel(ctx, '📍 Выберите площадку по умолчанию для новых игр:', keyboard);
+
+      return;
+    }
+
+    case 'defvenueset': {
+      const venueId = Number(value) || null;
+
+      await eventDrafts.setDefaultVenue(actor(session), venueId);
+      ctx.resultNotice = '✅ Площадка по умолчанию обновлена';
+      await showForm(ctx, session);
 
       return;
     }

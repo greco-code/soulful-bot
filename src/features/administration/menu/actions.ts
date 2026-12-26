@@ -19,6 +19,7 @@ import {
   confirmOrganisationForm,
   confirmSetupReview,
 } from '../../organisations/commands/organisationMenu';
+import { confirmBindWizard } from '../../organisations/commands/bindWizard';
 import { deliveryMenuAction, confirmDeliveryReview } from '../../delivery/commands/deliveryMenu';
 
 export async function confirm(ctx: BotContext, session: AdminSession): Promise<void> {
@@ -52,7 +53,9 @@ export async function confirm(ctx: BotContext, session: AdminSession): Promise<v
     }
   }
 
-  if (form.kind === 'org_create' || form.kind === 'admin_add') {
+  if (form.kind === 'bind_wizard') {
+    session = await confirmBindWizard(ctx, session, form);
+  } else if (form.kind === 'org_create' || form.kind === 'admin_add') {
     if (!form.reviewed) {
       throw new DraftInputError('Сначала проверьте изменения.');
     }
@@ -306,17 +309,17 @@ export async function dispatch(
     case 'settings': {
       await panel(
         ctx,
-        'Настройки организации:',
+        '⚙️ Настройки клуба:',
         new InlineKeyboard()
-          .text('Параметры событий', button(session, 'defaults'))
+          .text('⚙️ Параметры клуба', button(session, 'defaults'))
           .row()
-          .text('Закрепление', button(session, 'pins:0'))
+          .text('💬 Чаты и темы', button(session, 'chats'))
           .row()
-          .text('Уведомления', button(session, 'notifications:0'))
+          .text('🔔 Анонсы и алерты', button(session, 'notifications:0'))
           .row()
-          .text('Администраторы', button(session, 'admins'))
+          .text('📌 Закрепления', button(session, 'pins:0'))
           .row()
-          .text('Подключить чат/тему', button(session, 'connect'))
+          .text('👮 Администраторы', button(session, 'admins'))
           .row()
           .text('← Назад', button(session, 'home')),
       );
@@ -362,7 +365,11 @@ export async function dispatch(
     case 'new':
     case 'newvenue':
     case 'venues':
+    case 'venueview':
+    case 'venuedef':
     case 'venueform':
+    case 'defvenuepick':
+    case 'defvenueset':
     case 'pinevent':
     case 'defaults':
     case 'venuepick':
@@ -372,10 +379,17 @@ export async function dispatch(
       return;
     case 'neworg':
     case 'admins':
+    case 'admadd':
+    case 'admrem':
     case 'externaladmin':
     case 'askadd':
     case 'askremove':
     case 'remove':
+    case 'chats':
+    case 'chatview':
+    case 'chatdel':
+    case 'chatdelok':
+    case 'bt':
     case 'connect':
       await organisationMenuAction(ctx, session, action, value);
 

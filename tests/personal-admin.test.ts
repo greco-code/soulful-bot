@@ -339,9 +339,9 @@ it('places organisation administration under Settings with contextual navigation
   await personalCallback(ctx);
   const output = JSON.stringify(telegram.mock.calls);
 
-  expect(output).toContain('Администраторы');
-  expect(output).toContain('Подключить чат/тему');
-  expect(output).toContain('Параметры событий');
+  expect(output).toContain('👮 Администраторы');
+  expect(output).toContain('💬 Чаты и темы');
+  expect(output).toContain('⚙️ Параметры клуба');
   expect(output).toContain('← Назад');
 });
 

@@ -50,6 +50,7 @@ import {
   organisationCommands,
   organisationHelp,
 } from './features/organisations/commands/organisations';
+import { bindCommand } from './features/organisations/commands/bindWizard';
 import { logger } from './utils/index';
 
 export const privateChatCommands = [
@@ -175,6 +176,7 @@ export const setupBotCommands = (bot: Bot<Context>, aiConfig?: AppConfig['ai']) 
   // Basic commands
 
   bot.command(Commands.Help, helpCommand);
+  bot.command('bind', bindCommand);
   bot.command(Commands.Event, requireAdmin, requireRegistrationDestination, eventCommand);
 
   bot.command('attendance_history', attendanceHistoryCommand);
@@ -242,6 +244,7 @@ export const setupBotCommands = (bot: Bot<Context>, aiConfig?: AppConfig['ai']) 
         'menu',
         'profile',
         'nickname',
+        'bind',
       ];
 
       // Only show unknown command if it's not in our registered commands (case-sensitive check)

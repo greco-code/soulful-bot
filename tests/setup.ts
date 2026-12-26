@@ -86,6 +86,7 @@ jest.mock('../src/features/events/eventDrafts', () => ({
     confirm: jest.fn(),
     settings: jest.fn(),
     configuration: jest.fn(),
+    setDefaultVenue: jest.fn(),
     editable: jest.fn(),
   },
 }));

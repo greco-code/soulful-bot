@@ -89,6 +89,26 @@ export class EventDraftService {
     });
   }
 
+  async setDefaultVenue(actor: DraftActor, venueId: number | null): Promise<void> {
+    await this.authorised(actor, async (client) => {
+      if (venueId !== null) {
+        const found = await client.query(
+          'SELECT id FROM venues WHERE id = $1 AND organisation_id = $2',
+          [venueId, actor.organisationId],
+        );
+
+        if (!found.rowCount) {
+          throw new DraftInputError('Площадка недоступна.');
+        }
+      }
+
+      await client.query(
+        'UPDATE organisations SET default_venue_id = $1, settings_revision = settings_revision + 1 WHERE id = $2',
+        [venueId, actor.organisationId],
+      );
+    });
+  }
+
   async editable(actor: DraftActor, eventId: number): Promise<Record<string, unknown>> {
     return this.authorised(actor, async (client) => {
       const event = (

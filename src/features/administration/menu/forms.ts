@@ -31,6 +31,7 @@ import {
 
 import { actor, button, panel, useSession } from './context';
 import { home } from './screens';
+import { showBindWizard } from '../../organisations/commands/bindWizard';
 
 function formReturnTo(kind: AdminFormKind): NonNullable<AdminForm['returnTo']> {
   switch (kind) {
@@ -354,6 +355,12 @@ export async function showForm(ctx: BotContext, session: AdminSession, notice = 
       await adminSessions.rememberPrompt(session, ctx.adminSession.panel_message_id);
       session.input_message_id = ctx.adminSession.panel_message_id;
     }
+
+    return;
+  }
+
+  if (form.kind === 'bind_wizard') {
+    await showBindWizard(ctx, session, notice);
 
     return;
   }
