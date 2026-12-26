@@ -54,6 +54,19 @@ export function classifySendError(error: unknown): {
   return { state: 'uncertain', code: 'unknown_send_outcome', retryAfter: 0 };
 }
 
+export function canRetryPublication(
+  status: import('./publicationService').PublicationStatus,
+): boolean {
+  if (status.deleted) {
+    return false;
+  }
+
+  return (
+    status.roster === 'failed' ||
+    status.destinations.some((d) => d.state === 'failed' || d.pin_state === 'failed')
+  );
+}
+
 export function publicationReport(
   status: import('./publicationService').PublicationStatus,
   details = false,
@@ -64,7 +77,7 @@ export function publicationReport(
     pending: 'ожидает отправки',
     sending: 'отправка начата; результат пока не подтверждён, повтор заблокирован',
     sent: 'отправлено',
-    failed: 'не отправлено; можно повторить /publish_event',
+    failed: 'не отправлено; можно повторить отправку',
     uncertain: 'результат неизвестен; проверьте чат, повтор заблокирован',
   };
 
@@ -92,7 +105,7 @@ export function publicationReport(
     published ? '✅ Опубликовано' : '⚠️ Публикация не завершена',
     status.deleted ? 'Пост регистрации удалён. Повторная публикация отключена.' : '',
     !status.deleted && status.roster === 'failed'
-      ? `Список участников не обновлён. После устранения ошибки: /publish_event ${status.eventId}`
+      ? 'Список участников не обновлён. Нажмите «Повторить отправку» после устранения ошибки.'
       : !status.deleted && status.roster === 'pending'
         ? 'Список участников ожидает обновления.'
         : '',
@@ -105,7 +118,7 @@ export function publicationReport(
       )
       .map(
         (d) =>
-          `Закрепление — ${d.destination_name}: ${d.pin_state === 'pinned' ? 'закреплено' : d.pin_state === 'pending' ? 'ожидает' : d.pin_state === 'cancelled' ? 'отменено настройками' : `не выполнено; после исправления /publish_event ${status.eventId}`}${d.pin_error_code ? ` [${d.pin_error_code}]` : ''}`,
+          `Закрепление — ${d.destination_name}: ${d.pin_state === 'pinned' ? 'закреплено' : d.pin_state === 'pending' ? 'ожидает' : d.pin_state === 'cancelled' ? 'отменено настройками' : 'не выполнено; можно повторить'}${d.pin_error_code ? ` [${d.pin_error_code}]` : ''}`,
       ),
     ...(details ? status.destinations : status.destinations.filter((d) => d.state !== 'sent')).map(
       (destination) =>

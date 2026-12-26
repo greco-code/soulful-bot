@@ -98,6 +98,8 @@ jest.mock('../src/features/events/eventDiscovery', () => ({
   eventDiscovery: {
     attendanceSummary: jest.fn(),
     roster: jest.fn(),
+    removableAttendees: jest.fn(),
+    attendeeById: jest.fn(),
     list: jest.fn(),
     event: jest.fn(),
     history: jest.fn(),

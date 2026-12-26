@@ -1,6 +1,11 @@
 import type { DraftActor } from '../../../types/scope';
 import { DraftInputError } from '../../../utils/input';
-import { isStaleMenuError, menuMessage, recoverStalePanel } from '../../../utils/menuMessage';
+import {
+  RECOVERY_HOME_CALLBACK,
+  isStaleMenuError,
+  menuMessage,
+  recoverStalePanel,
+} from '../../../utils/menuMessage';
 import { InlineKeyboard } from 'grammy';
 import type { Bot, Context } from 'grammy';
 import type { BotContext } from '../../../types/index';
@@ -8,9 +13,15 @@ import { eventScope } from '../../organisations/organisation';
 import { organisations } from '../../organisations/organisations';
 import { eventDiscovery } from '../eventDiscovery';
 import { eventLabel, historyText } from '../eventDiscoveryValues';
+import { attendance } from '../../attendance/attendance';
+import { updateAttendeeList } from '../../../utils/updateList';
 
 import { publications } from '../../delivery/publications';
-import { registrationLink, publicationReport } from '../../delivery/publicationValues';
+import {
+  canRetryPublication,
+  registrationLink,
+  publicationReport,
+} from '../../delivery/publicationValues';
 import { logger } from '../../../utils/logger';
 import { adminSessions } from '../../administration/adminSessions';
 
@@ -97,7 +108,14 @@ export async function showEvents(
     keyboard.text('Далее →', `ev:list:${past ? 1 : 0}:${page + 1}`);
   }
 
-  keyboard.row().text(past ? 'Предстоящие' : 'Прошедшие', `ev:reset:${past ? 0 : 1}`);
+  keyboard
+    .row()
+    .text(past ? 'Предстоящие' : 'Прошедшие', `ev:reset:${past ? 0 : 1}`)
+    .text('🔍 Поиск', 'ev:search');
+
+  if (search) {
+    keyboard.row().text('✖ Сбросить поиск', `ev:reset:${past ? 1 : 0}`);
+  }
 
   if (ctx.adminSession) {
     keyboard.row().text('← Назад', `ui:${ctx.adminSession.token}:home`);
@@ -105,7 +123,7 @@ export async function showEvents(
 
   await send(
     ctx,
-    `${search ? `Поиск: ${search}` : past ? 'Прошедшие события' : 'Предстоящие события'}\nСтраница ${page + 1}\n\n${rows.length ? 'Выберите событие:' : 'Событий нет.'}`,
+    `${search ? `🔍 Поиск: ${search}` : past ? '🗓 Прошедшие игры' : '🗓 Предстоящие игры'}\nСтраница ${page + 1}\n\n${rows.length ? 'Выберите игру:' : 'Игр нет.'}`,
     keyboard,
     null,
     search,
@@ -115,35 +133,194 @@ export async function showEvents(
 export async function showEvent(ctx: BotContext, id: number, result?: string): Promise<void> {
   const row = await eventDiscovery.event(actor(ctx), id);
 
+  const menuTarget = ctx.adminSession
+    ? `ui:${ctx.adminSession.token}:home`
+    : RECOVERY_HOME_CALLBACK;
+
   const keyboard = new InlineKeyboard()
-    .text('Публикации', `ev:status:${id}`)
-    .text('Состав', `ev:roster:${id}:0`)
+    .text('👥 Состав', `ev:roster:${id}:0`)
+    .text('➕ Игрок', `ev:addp:${id}`)
+    .text('➖ Игрок', `ev:rmp:${id}:0`)
     .row()
-    .text('История', `ev:history:${id}:0:0`)
-    .text('Кто вышел', `ev:history:${id}:1:0`);
+    .text('📣 Написать участникам', `ev:bcast:${id}`)
+    .text('📡 Публикации', `ev:status:${id}`)
+    .row()
+    .text('📜 История', `ev:history:${id}:0:0`)
+    .text('🚪 Кто вышел', `ev:history:${id}:1:0`);
 
   if (ctx.adminSession || ctx.chat?.type === 'private') {
     keyboard
       .row()
-      .text('Изменить', `ev:edit:${id}`)
-      .text('Уведомления', `ev:notifications:${id}`)
-      .row()
-      .text('Закрепления', `ev:pins:${id}`);
+      .text('✏️ Изменить', `ev:edit:${id}`)
+      .text('🔔 Анонсы и алерты', `ev:notifications:${id}`)
+      .text('📌 Закрепления', `ev:pins:${id}`);
   }
 
-  keyboard.row().text('← Назад', 'ev:return');
+  keyboard.row().text('← К списку игр', 'ev:return').text('🏠 Меню', menuTarget);
 
   const link =
     row.chat_id && row.message_id && !row.registration_deleted
       ? registrationLink(row.chat_id, row.topic_id ?? 0, Number(row.message_id))
       : null;
 
+  const hasBreakdown =
+    row.registered !== undefined && row.guests !== undefined && row.manual !== undefined;
+  const players = hasBreakdown ? (row.registered ?? 0) + (row.manual ?? 0) : undefined;
+
+  const minPart =
+    row.minimum !== undefined && row.minimum !== null
+      ? ` · минимум ${row.minimum} ${row.attendance >= row.minimum ? '✅' : '⏳'}`
+      : '';
+
+  const attendanceLine = hasBreakdown
+    ? `👥 ${row.attendance}/${row.max_attendees} (игроков: ${players}, гостей: ${row.guests}${minPart})`
+    : `👥 ${row.attendance}/${row.max_attendees}`;
+
+  const statusLine = row.registration_deleted
+    ? '⚠️ Пост регистрации удалён'
+    : link
+      ? `🔗 Пост регистрации\n${link}`
+      : '';
+
+  const body = [
+    result ?? ctx.resultNotice ?? '🎲 Игра',
+    eventLabel(row, true),
+    [attendanceLine, statusLine, `ID события: ${row.id}`].filter(Boolean).join('\n'),
+  ].join('\n\n');
+
+  await send(ctx, body, keyboard, id);
+}
+
+export async function showPublicationStatus(
+  ctx: BotContext,
+  id: number,
+  status?: import('../../delivery/publicationService').PublicationStatus,
+  notice?: string,
+): Promise<void> {
+  const user = actor(ctx);
+  const current = status ?? (await publications.status(user, id));
+  const keyboard = new InlineKeyboard();
+
+  if (canRetryPublication(current)) {
+    keyboard.text('🔄 Повторить отправку', `ev:retry:${id}`).row();
+  }
+
+  keyboard.text('← Назад', `ev:card:${id}`);
+
+  const report = publicationReport(current, true);
+
+  await send(ctx, notice ? `${notice}\n\n${report}` : report, keyboard, id);
+}
+
+export async function showRemovePlayerPicker(ctx: BotContext, id: number, page = 0): Promise<void> {
+  const user = actor(ctx);
+  const event = await eventDiscovery.event(user, id);
+
+  if (event.registration_deleted || !event.chat_id || !event.message_id) {
+    throw new DraftInputError('Пост регистрации недоступен или удалён.');
+  }
+
+  const rows = await eventDiscovery.removableAttendees(user, id, page);
+  const keyboard = new InlineKeyboard();
+
+  for (const entry of rows.slice(0, 8)) {
+    const label = `${entry.name}${entry.guests > 0 ? ` (+${entry.guests})` : ''}`;
+
+    keyboard.text(label, `ev:rmc:${id}:${entry.id}`).row();
+  }
+
+  if (page > 0) {
+    keyboard.text('← Предыдущая', `ev:rmp:${id}:${page - 1}`);
+  }
+
+  if (rows.length > 8) {
+    keyboard.text('Далее →', `ev:rmp:${id}:${page + 1}`);
+  }
+
+  keyboard.row().text('← К игре', `ev:card:${id}`);
+
   await send(
     ctx,
-    `${result ?? ctx.resultNotice ?? '🎲 Событие'}\n\n${eventLabel(row, true)}\n\n👥 Участников: ${row.attendance}/${row.max_attendees}\n${row.registration_deleted ? 'Пост регистрации удалён.\n' : ''}ID события: ${row.id}${link ? `\n\n🔗 Пост регистрации\n${link}` : ''}`,
+    `➖ Удалить игрока\nСтраница ${page + 1}\n\n${eventLabel(event, true)}\n\n${rows.length ? 'Выберите участника для удаления:' : 'Список участников пуст.'}`,
     keyboard,
     id,
   );
+}
+
+export async function showRemovePlayerConfirm(
+  ctx: BotContext,
+  id: number,
+  attendeeId: number,
+): Promise<void> {
+  const user = actor(ctx);
+  const entry = await eventDiscovery.attendeeById(user, id, attendeeId);
+
+  if (!entry) {
+    throw new DraftInputError('Участник уже удалён или не найден.');
+  }
+
+  const guestNote = entry.guests > 0 ? ` и его гостей (+${entry.guests})` : '';
+
+  await send(
+    ctx,
+    `Удалить «${entry.name}»${guestNote} из списка участников?`,
+    new InlineKeyboard()
+      .text('🗑 Удалить', `ev:rmok:${id}:${attendeeId}`)
+      .text('← Назад', `ev:rmp:${id}:0`),
+    id,
+  );
+}
+
+export async function executeRemovePlayer(
+  ctx: BotContext,
+  id: number,
+  attendeeId: number,
+): Promise<void> {
+  const user = actor(ctx);
+
+  const [event, entry] = await Promise.all([
+    eventDiscovery.event(user, id),
+    eventDiscovery.attendeeById(user, id, attendeeId),
+  ]);
+
+  if (!entry) {
+    throw new DraftInputError('Участник уже удалён или не найден.');
+  }
+
+  if (event.registration_deleted || !event.chat_id || !event.message_id) {
+    throw new DraftInputError('Пост регистрации недоступен или удалён.');
+  }
+
+  const actorName = ctx.from
+    ? `${ctx.from.first_name} ${ctx.from.last_name || ''}`.trim()
+    : undefined;
+
+  const result = await attendance.change({
+    organisationId: user.organisationId,
+    eventId: id,
+    actorId: user.actorId,
+    actorName,
+    actorUsername: ctx.from?.username,
+    requestKey: `menu-remove:${ctx.me.id}:${ctx.update.update_id}`,
+    source: {
+      chatId: Number(event.chat_id),
+      topicId: event.topic_id ?? 0,
+      messageId: Number(event.message_id),
+    },
+    action: { kind: 'manual_remove', name: entry.name, attendeeId: entry.id },
+  });
+
+  if (result.status === 'changed') {
+    await updateAttendeeList(
+      ctx,
+      id,
+      Number(event.chat_id),
+      Number(event.message_id),
+      user.organisationId,
+    );
+  }
+
+  await showEvent(ctx, id, '✅ Участник удалён');
 }
 
 export async function showHistory(
@@ -177,7 +354,7 @@ export async function showHistory(
     .text('← Назад', `ev:card:${id}`);
   await send(
     ctx,
-    `${cancellations ? 'Кто вышел' : 'История записей'}\nСтраница ${page + 1}\n\n${eventLabel(event, true)}\n\n${historyText(rows.slice(0, 10))}\n\nДанные доступны с момента включения истории.`,
+    `${cancellations ? '🚪 Кто вышел' : '📜 История записей'}\nСтраница ${page + 1}\n\n${eventLabel(event, true)}\n\n${historyText(rows.slice(0, 10))}\n\nДанные доступны с момента включения истории.`,
     keyboard,
     id,
   );
@@ -228,7 +405,10 @@ export async function showAttendanceSummary(ctx: BotContext, id: number): Promis
   await send(
     ctx,
     `${eventLabel(row, true)}\n\n👥 Всего: ${row.attendance}/${row.max_attendees}\nИгроков: ${row.registered + row.manual}\nГостей (+1): ${row.guests}\nДобавлено вручную: ${row.manual}\nСвободных мест: ${Math.max(0, row.max_attendees - row.attendance)}\n\n${minimum}`,
-    new InlineKeyboard().text('Состав', `ev:roster:${id}:0`).row().text('← Назад', `ev:card:${id}`),
+    new InlineKeyboard()
+      .text('👥 Состав', `ev:roster:${id}:0`)
+      .row()
+      .text('← Назад', `ev:card:${id}`),
     id,
   );
 }
@@ -257,7 +437,7 @@ export async function showRoster(ctx: BotContext, id: number, page = 0): Promise
 
   await send(
     ctx,
-    `Текущий состав\nСтраница ${page + 1}\n\n${eventLabel(event, true)}\n\n${names || 'Записей на этой странице нет.'}${rows[0] ? `\n\nВсего участников: ${rows[0].total}` : ''}`,
+    `👥 Текущий состав\nСтраница ${page + 1}\n\n${eventLabel(event, true)}\n\n${names || 'Записей на этой странице нет.'}${rows[0] ? `\n\nВсего участников: ${rows[0].total}` : ''}`,
     keyboard,
     id,
   );
@@ -337,23 +517,46 @@ export async function discoveryCallback(ctx: BotContext): Promise<void> {
       const [, , past, page] = data.split(':');
 
       await showEvents(ctx, past === '1', Number(page), mapping.search);
-    } else if (/^ev:(card|status):[1-9]\d*$/.test(data)) {
+    } else if (/^ev:(card|status|retry):[1-9]\d*$/.test(data)) {
       const [, kind, id] = data.split(':');
 
-      if (kind === 'status' && mapping.event_id !== Number(id)) {
+      if ((kind === 'status' || kind === 'retry') && mapping.event_id !== Number(id)) {
         throw new DraftInputError('Событие недоступно.');
       }
 
       if (kind === 'card') {
         await showEvent(ctx, Number(id));
+      } else if (kind === 'status') {
+        await showPublicationStatus(ctx, Number(id));
       } else {
-        await send(
-          ctx,
-          publicationReport(await publications.status(user, Number(id)), true),
-          new InlineKeyboard().text('← Назад', `ev:card:${id}`),
-          Number(id),
-        );
+        const retried = await publications.publish(user, Number(id), ctx.api);
+
+        await showPublicationStatus(ctx, Number(id), retried);
       }
+    } else if (/^ev:rmp:[1-9]\d*:\d+$/.test(data)) {
+      const [, , id, page] = data.split(':');
+
+      if (mapping.event_id !== Number(id)) {
+        throw new DraftInputError('Событие недоступно.');
+      }
+
+      await showRemovePlayerPicker(ctx, Number(id), Number(page));
+    } else if (/^ev:rmc:[1-9]\d*:[1-9]\d*$/.test(data)) {
+      const [, , id, attendeeId] = data.split(':');
+
+      if (mapping.event_id !== Number(id)) {
+        throw new DraftInputError('Событие недоступно.');
+      }
+
+      await showRemovePlayerConfirm(ctx, Number(id), Number(attendeeId));
+    } else if (/^ev:rmok:[1-9]\d*:[1-9]\d*$/.test(data)) {
+      const [, , id, attendeeId] = data.split(':');
+
+      if (mapping.event_id !== Number(id)) {
+        throw new DraftInputError('Событие недоступно.');
+      }
+
+      await executeRemovePlayer(ctx, Number(id), Number(attendeeId));
     } else if (/^ev:history:[1-9]\d*:[01]:\d+$/.test(data)) {
       const [, , id, cancellations, page] = data.split(':');
 

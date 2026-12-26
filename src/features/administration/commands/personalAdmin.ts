@@ -1,4 +1,4 @@
-import { DraftInputError } from '../../../utils/input';
+import { DraftInputError, text } from '../../../utils/input';
 import { isStaleMenuError, recoverStalePanel } from '../../../utils/menuMessage';
 import type { Bot, Context } from 'grammy';
 import type { BotContext } from '../../../types/index';
@@ -6,9 +6,14 @@ import { adminSessions } from '../adminSessions';
 
 import { organisations } from '../../organisations/organisations';
 import { eventDrafts } from '../../events/eventDrafts';
+import { resolveEventDate } from '../../events/eventDraftValues';
 
 import { notificationKinds, notificationPolicy } from '../../delivery/notificationSettings';
 import { eventDiscovery } from '../../events/eventDiscovery';
+import { showEvent, showEvents } from '../../events/commands/eventDiscovery';
+import { attendance } from '../../attendance/attendance';
+import { broadcasts } from '../../delivery/broadcasts';
+import { updateAttendeeList } from '../../../utils/updateList';
 
 import { logger } from '../../../utils/logger';
 import { MessageText } from '../../../const/index';
@@ -243,8 +248,20 @@ export async function personalEventCallback(ctx: BotContext): Promise<void> {
 
     const [, action, id] = ctx.callbackQuery?.data?.split(':') || [];
 
-    if (mapping.event_id !== Number(id)) {
+    if (action !== 'search' && mapping.event_id !== Number(id)) {
       throw new DraftInputError('Событие недоступно.');
+    }
+
+    if (action === 'bcast' && ctx.chat?.type !== 'private') {
+      await ctx
+        .answerCallbackQuery({
+          text: 'Отправка сообщения участникам доступна только в личном чате с ботом.',
+          show_alert: true,
+        })
+        .catch(() => {});
+      answered = true;
+
+      return;
     }
 
     await ctx.answerCallbackQuery().catch((error) =>
@@ -261,7 +278,21 @@ export async function personalEventCallback(ctx: BotContext): Promise<void> {
     claimed = true;
     useSession(ctx, session);
 
-    if (action === 'pins') {
+    if (action === 'search') {
+      const past = Boolean(mapping.list_position?.past ?? session.event_list?.past);
+
+      await startForm(ctx, session, 'event_search', { past }, 'query');
+    } else if (action === 'addp') {
+      const event = await eventDiscovery.event(actor(session), Number(id));
+
+      if (event.registration_deleted || !event.chat_id || !event.message_id) {
+        throw new DraftInputError('Пост регистрации недоступен или удалён.');
+      }
+
+      await startForm(ctx, session, 'player_add', { eventId: Number(id) }, 'playerName');
+    } else if (action === 'bcast') {
+      await startForm(ctx, session, 'broadcast', { eventId: Number(id) }, 'body');
+    } else if (action === 'pins') {
       await showPins(ctx, session, Number(id));
     } else if (action === 'edit') {
       await startForm(ctx, session, 'edit', await eventDrafts.editable(actor(session), Number(id)));
@@ -319,16 +350,126 @@ export async function personalText(ctx: BotContext, next: () => Promise<void>): 
   let correction = false;
 
   try {
+    const activeForm = ctx.adminSession.form;
+
+    useSession(ctx, ctx.adminSession);
+
+    if (activeForm.kind === 'event_search') {
+      correction = true;
+      const raw = text(ctx.message.text, 'поиск', 100);
+
+      const query = /^(\d{1,2}[./-]\d{1,2}|(20\d{2}|2100)-\d{2}-\d{2})$/.test(raw)
+        ? resolveEventDate(raw)
+        : raw;
+      const past = Boolean(activeForm.values.past);
+      const cleared = await adminSessions.change(ctx.adminSession, { form: null });
+
+      useSession(ctx, cleared);
+      await showEvents(ctx, past, 0, query);
+
+      return;
+    }
+
+    if (activeForm.kind === 'player_add') {
+      correction = true;
+      const eventId = Number(activeForm.values.eventId);
+      const name = text(ctx.message.text, 'имя игрока', 100);
+      const user = actor(ctx.adminSession);
+      const event = await eventDiscovery.event(user, eventId);
+
+      if (event.registration_deleted || !event.chat_id || !event.message_id) {
+        throw new DraftInputError('Пост регистрации недоступен или удалён.');
+      }
+
+      const actorName = ctx.from
+        ? `${ctx.from.first_name} ${ctx.from.last_name || ''}`.trim()
+        : undefined;
+
+      const result = await attendance.change({
+        organisationId: user.organisationId,
+        eventId,
+        actorId: user.actorId,
+        actorName,
+        actorUsername: ctx.from?.username,
+        requestKey: `menu-add:${ctx.me.id}:${ctx.update.update_id}`,
+        source: {
+          chatId: Number(event.chat_id),
+          topicId: event.topic_id ?? 0,
+          messageId: Number(event.message_id),
+        },
+        action: { kind: 'manual_add', name },
+      });
+
+      if (result.status === 'already_present') {
+        throw new DraftInputError(`Игрок «${name}» уже в списке.`);
+      }
+
+      if (result.status === 'full') {
+        throw new DraftInputError(
+          `Места закончились (${result.before}/${result.maxAttendees ?? result.before}).`,
+        );
+      }
+
+      if (result.status === 'changed') {
+        await updateAttendeeList(
+          ctx,
+          eventId,
+          Number(event.chat_id),
+          Number(event.message_id),
+          user.organisationId,
+        );
+      }
+
+      const cleared = await adminSessions.change(ctx.adminSession, { form: null });
+
+      useSession(ctx, cleared);
+      await showEvent(ctx, eventId, `✅ Игрок «${name}» добавлен`);
+
+      return;
+    }
+
+    if (activeForm.kind === 'broadcast') {
+      correction = true;
+      const eventId = Number(activeForm.values.eventId);
+      const body = text(ctx.message.text, 'текст сообщения', 1500);
+      const user = actor(ctx.adminSession);
+      const prepared = await broadcasts.prepare(user, eventId, body);
+
+      const previewText = `📣 Предпросмотр сообщения участникам\n\nКуда: ${prepared.destination}\nУпоминаний: ${prepared.count}\n\n${body}`;
+
+      const updated = await adminSessions.change(ctx.adminSession, {
+        form: {
+          ...activeForm,
+          field: null,
+          values: { ...activeForm.values, body },
+          deliveryReview: {
+            kind: 'broadcast',
+            eventId,
+            id: prepared.id,
+            text: previewText,
+            settingsRevision: 0,
+            eventRevision: null,
+          },
+          reviewed: true,
+          dirty: true,
+        },
+      });
+
+      useSession(ctx, updated);
+      await showForm(ctx, updated);
+
+      return;
+    }
+
     const config =
-      ctx.adminSession.form.kind === 'event' || ctx.adminSession.form.kind === 'edit'
+      activeForm.kind === 'event' || activeForm.kind === 'edit'
         ? await eventDrafts.configuration(actor(ctx.adminSession))
         : { defaults: {}, venues: [] };
 
-    useSession(ctx, ctx.adminSession);
-    const hours = formHours(ctx.adminSession.form, config.defaults, config.venues);
+    const hours = formHours(activeForm, config.defaults, config.venues);
 
     correction = true;
-    const form = applyFormInput(ctx.adminSession.form, ctx.message.text, hours);
+    const form = applyFormInput(activeForm, ctx.message.text, hours);
     const session = await adminSessions.change(ctx.adminSession, { form });
 
     useSession(ctx, session);
@@ -342,6 +483,9 @@ export function setupPersonalAdministration(bot: Bot<Context>): void {
   bot.command(['start', 'menu'], personalMenu);
   bot.callbackQuery(/^ui:/, personalCallback);
   bot.callbackQuery('profile:menu', personalMenu);
-  bot.callbackQuery(/^ev:(edit|notifications|pins):/, personalEventCallback);
+  bot.callbackQuery(
+    /^ev:(edit|notifications|pins|addp|bcast|search)(?::|$)/,
+    personalEventCallback,
+  );
   bot.on('message:text', personalText);
 }

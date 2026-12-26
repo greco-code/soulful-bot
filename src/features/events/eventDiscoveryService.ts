@@ -19,6 +19,17 @@ export interface EventCard {
   max_attendees: number;
   attendance: number;
   registration_deleted: boolean;
+  minimum?: number | null;
+  registered?: number;
+  guests?: number;
+  manual?: number;
+}
+
+export interface RemovableAttendee {
+  id: number;
+  name: string;
+  user_id: string | null;
+  guests: number;
 }
 
 export interface HistoryOperation {
@@ -109,7 +120,17 @@ export class EventDiscoveryService {
     return this.authorised(actor, async (client) => {
       const row = (
         await client.query<EventCard>(
-          `SELECT ${eventColumns} FROM events e WHERE e.organisation_id=$1 AND e.id=$2`,
+          `SELECT ${eventColumns},
+           (e.snapshot->'snapshot'->'settings'->>'min')::INTEGER AS minimum,
+           stats.registered, stats.guests, stats.manual
+           FROM events e
+           CROSS JOIN LATERAL (
+             SELECT count(*) FILTER(WHERE user_id IS NOT NULL)::INTEGER AS registered,
+             count(*) FILTER(WHERE guest_of_user_id IS NOT NULL)::INTEGER AS guests,
+             count(*) FILTER(WHERE user_id IS NULL AND guest_of_user_id IS NULL)::INTEGER AS manual
+             FROM attendees WHERE event_id=e.id
+           ) stats
+           WHERE e.organisation_id=$1 AND e.id=$2`,
           [actor.organisationId, id],
         )
       ).rows[0];
@@ -119,6 +140,62 @@ export class EventDiscoveryService {
       }
 
       return row;
+    });
+  }
+
+  async removableAttendees(
+    actor: DraftActor,
+    eventId: number,
+    page = 0,
+  ): Promise<RemovableAttendee[]> {
+    if (!Number.isSafeInteger(page) || page < 0 || page > 100000) {
+      throw new DraftInputError('Некорректная страница.');
+    }
+
+    return this.authorised(actor, async (client) => {
+      const exists = await client.query('SELECT 1 FROM events WHERE organisation_id=$1 AND id=$2', [
+        actor.organisationId,
+        eventId,
+      ]);
+
+      if (!exists.rowCount) {
+        throw new DraftInputError('Событие не найдено.');
+      }
+
+      return (
+        await client.query<RemovableAttendee>(
+          `SELECT a.id, a.name, a.user_id,
+           (SELECT count(*)::INTEGER FROM attendees g
+            WHERE g.event_id = a.event_id AND g.guest_of_user_id = a.user_id AND a.user_id IS NOT NULL) AS guests
+           FROM attendees a
+           WHERE a.event_id = $1 AND a.guest_of_user_id IS NULL
+           ORDER BY a.id
+           LIMIT 9 OFFSET $2`,
+          [eventId, page * 8],
+        )
+      ).rows;
+    });
+  }
+
+  async attendeeById(
+    actor: DraftActor,
+    eventId: number,
+    attendeeId: number,
+  ): Promise<RemovableAttendee | null> {
+    return this.authorised(actor, async (client) => {
+      const row = (
+        await client.query<RemovableAttendee>(
+          `SELECT a.id, a.name, a.user_id,
+           (SELECT count(*)::INTEGER FROM attendees g
+            WHERE g.event_id = a.event_id AND g.guest_of_user_id = a.user_id AND a.user_id IS NOT NULL) AS guests
+           FROM attendees a
+           JOIN events e ON e.id = a.event_id
+           WHERE e.organisation_id = $1 AND a.event_id = $2 AND a.id = $3 AND a.guest_of_user_id IS NULL`,
+          [actor.organisationId, eventId, attendeeId],
+        )
+      ).rows[0];
+
+      return row || null;
     });
   }
 

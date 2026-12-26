@@ -8,7 +8,8 @@ import type { Pool, PoolClient } from 'pg';
 import { requireAttendanceSource, type AttendanceActor } from './attendanceReviewService';
 
 export type AttendanceAction =
-  | { kind: 'register' | 'add_guest' | 'manual_add' | 'manual_remove'; name: string }
+  | { kind: 'register' | 'add_guest' | 'manual_add'; name: string }
+  | { kind: 'manual_remove'; name: string; attendeeId?: number }
   | { kind: 'unregister' | 'remove_guest' };
 
 export interface AttendanceRequest {
@@ -155,6 +156,11 @@ export class AttendanceService {
       throw new Error('Invalid attendee name');
     }
 
+    const attendeeId =
+      action.kind === 'manual_remove' && action.attendeeId !== undefined
+        ? action.attendeeId
+        : undefined;
+
     const fingerprint = createHash('sha256')
       .update(
         JSON.stringify([
@@ -164,6 +170,7 @@ export class AttendanceService {
           request.source.chatId,
           request.source.topicId,
           request.source.messageId,
+          ...(attendeeId !== undefined ? [attendeeId] : []),
         ]),
       )
       .digest('hex');
@@ -291,7 +298,10 @@ export class AttendanceService {
           status = 'no_guest';
         }
       } else if (action.kind === 'manual_remove') {
-        const matches = rows.filter((row) => row.name === name);
+        const matches =
+          action.attendeeId !== undefined
+            ? rows.filter((row) => row.id === action.attendeeId)
+            : rows.filter((row) => row.name === name);
 
         if (!matches.length) {
           status = 'not_present';
