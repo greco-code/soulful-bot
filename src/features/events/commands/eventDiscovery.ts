@@ -1,6 +1,6 @@
 import type { DraftActor } from '../../../types/scope';
 import { DraftInputError } from '../../../utils/input';
-import { menuMessage } from '../../../utils/menuMessage';
+import { isStaleMenuError, menuMessage, recoverStalePanel } from '../../../utils/menuMessage';
 import { InlineKeyboard } from 'grammy';
 import type { Bot, Context } from 'grammy';
 import type { BotContext } from '../../../types/index';
@@ -297,12 +297,7 @@ export async function eventsCommand(ctx: BotContext): Promise<void> {
 }
 
 export async function discoveryCallback(ctx: BotContext): Promise<void> {
-  await ctx.answerCallbackQuery().catch((error) =>
-    logger.warn('Event discovery acknowledgement failed', {
-      error,
-      operation: 'discovery_acknowledgement',
-    }),
-  );
+  let answered = false;
 
   try {
     const user = actor(ctx);
@@ -318,6 +313,14 @@ export async function discoveryCallback(ctx: BotContext): Promise<void> {
     if (ctx.adminSession?.panel_message_id && messageId !== ctx.adminSession.panel_message_id) {
       throw new DraftInputError('Меню устарело. Откройте /menu.');
     }
+
+    await ctx.answerCallbackQuery().catch((error) =>
+      logger.warn('Event discovery acknowledgement failed', {
+        error,
+        operation: 'discovery_acknowledgement',
+      }),
+    );
+    answered = true;
 
     ctx.eventList = mapping.list_position ??
       ctx.adminSession?.event_list ?? { past: false, page: 0, search: mapping.search };
@@ -371,6 +374,21 @@ export async function discoveryCallback(ctx: BotContext): Promise<void> {
       throw new DraftInputError('Некорректное действие.');
     }
   } catch (error) {
+    if (!answered && isStaleMenuError(error)) {
+      await recoverStalePanel(ctx);
+
+      return;
+    }
+
+    if (!answered) {
+      await ctx.answerCallbackQuery().catch((ackError) =>
+        logger.warn('Event discovery acknowledgement failed', {
+          error: ackError,
+          operation: 'discovery_acknowledgement',
+        }),
+      );
+    }
+
     await discoveryFailure(ctx, error);
   }
 }

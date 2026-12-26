@@ -1,10 +1,17 @@
 import { DraftInputError } from '../../../utils/input';
-import { GrammyError, InlineKeyboard } from 'grammy';
 import type { BotContext } from '../../../types/index';
 import type { AppConfig } from '../../../config/config';
 import { handleProfileAi, resolveProfileReview } from './aiProfile';
 import { playerProfiles } from '../playerProfiles';
-import { organisations } from '../../organisations/organisations';
+import { validateNickname } from '../playerProfileService';
+import {
+  isBotAdmin,
+  showPlayerHelp,
+  showPlayerHome,
+  showPlayerNickname,
+  showPlayerNicknamePrompt,
+  showPlayerUpcoming,
+} from '../../player/commands/playerMenu';
 
 function privateActor(ctx: BotContext): number {
   if (!ctx.from || ctx.chat?.type !== 'private' || ctx.chat.id !== ctx.from.id) {
@@ -14,45 +21,9 @@ function privateActor(ctx: BotContext): number {
   return ctx.from.id;
 }
 
-async function isAdmin(userId: number): Promise<boolean> {
-  return (await organisations.list(userId)).length > 0 || (await organisations.isAppAdmin(userId));
-}
-
-export async function profileMenu(ctx: BotContext): Promise<void> {
-  const userId = privateActor(ctx);
-  const profile = await playerProfiles.get(userId);
-  const keyboard = new InlineKeyboard().text('Изменить ник', 'profile:edit');
-
-  if (profile.nickname) {
-    keyboard.row().text('Удалить ник', 'profile:clear');
-  }
-
-  if (await isAdmin(userId)) {
-    keyboard.row().text('Панель администратора', 'profile:menu');
-  }
-
-  const text = `${ctx.resultNotice ? `${ctx.resultNotice}\n\n` : ''}Мой профиль\n\n🎭 Игровой ник: ${profile.nickname ?? 'Не задан'}\n\nДля новых записей во всех клубах. Без ника — имя Telegram.`;
-
-  if (ctx.callbackQuery?.message || (ctx.replaceMenu && ctx.message?.reply_to_message)) {
-    try {
-      if (ctx.callbackQuery?.message) {
-        await ctx.editMessageText(text, { reply_markup: keyboard });
-      } else {
-        await ctx.api.editMessageText(userId, ctx.message!.reply_to_message!.message_id, text, {
-          reply_markup: keyboard,
-        });
-      }
-    } catch (error) {
-      if (
-        !(error instanceof GrammyError) ||
-        !error.description.includes('message is not modified')
-      ) {
-        throw error;
-      }
-    }
-  } else {
-    await ctx.reply(text, { reply_markup: keyboard });
-  }
+export async function profileMenu(ctx: BotContext, editMessageId?: number): Promise<void> {
+  privateActor(ctx);
+  await showPlayerNickname(ctx, ctx.resultNotice, editMessageId);
 }
 
 export async function profileCallback(ctx: BotContext): Promise<void> {
@@ -68,15 +39,13 @@ export async function profileCallback(ctx: BotContext): Promise<void> {
       await resolveProfileReview(ctx, id, ctx.callbackQuery!.message!.message_id, choice === 'yes');
       await profileMenu(ctx);
     } else if (action === 'profile:edit') {
-      const prompt = await ctx.reply(
-        'Какой у вас игровой ник? Пришлите одну строку (до 40 символов).\n\nОтмена: /profile.',
-        { reply_markup: { force_reply: true } },
-      );
+      const messageId = await showPlayerNicknamePrompt(ctx);
 
-      await playerProfiles.prompt(userId, prompt.message_id);
+      await playerProfiles.prompt(userId, messageId);
     } else {
       if (action === 'profile:clear') {
         await playerProfiles.save(userId, null);
+        ctx.resultNotice = '✅ Ник удалён';
       } else {
         await playerProfiles.cancel(userId);
       }
@@ -119,8 +88,10 @@ export async function profileText(
     if (command === '/profile' || command === '/nickname') {
       if (command === '/nickname' && /\s/.test(input)) {
         const value = input.replace(/^\/nickname(?:@\w+)?\s+/, '').trim();
+        const cleared = value === '-';
 
-        await playerProfiles.save(userId, value === '-' ? null : value);
+        await playerProfiles.save(userId, cleared ? null : value);
+        ctx.resultNotice = cleared ? '✅ Ник удалён' : `✅ Ник сохранён: ${value}`;
       } else {
         await playerProfiles.cancel(userId);
       }
@@ -146,35 +117,68 @@ export async function profileText(
       pending &&
       (matchingReply || (!reply && !ctx.adminSession?.form))
     ) {
-      if (!(await playerProfiles.submit(userId, Number(profile.input_message_id), input))) {
-        throw new DraftInputError('Вопрос устарел. Откройте /profile и попробуйте снова.');
-      }
+      const promptId = Number(profile.input_message_id);
 
-      await profileMenu(ctx);
+      try {
+        const cleaned = validateNickname(input);
+
+        if (!(await playerProfiles.submit(userId, promptId, cleaned))) {
+          throw new DraftInputError('Вопрос устарел. Откройте /profile и попробуйте снова.');
+        }
+
+        ctx.resultNotice = `✅ Ник сохранён: ${cleaned}`;
+        await profileMenu(ctx, promptId);
+      } catch (validationError) {
+        if (!(validationError instanceof DraftInputError)) {
+          throw validationError;
+        }
+
+        await showPlayerNicknamePrompt(ctx, validationError.message, promptId);
+      }
 
       return;
     }
 
-    const administrator = await isAdmin(userId);
+    const administrator = await isBotAdmin(userId);
+
+    if (!administrator) {
+      if (command === '/start' || command === '/menu') {
+        await playerProfiles.cancel(userId);
+        await showPlayerHome(ctx);
+
+        return;
+      }
+
+      if (command === '/events') {
+        await playerProfiles.cancel(userId);
+        await showPlayerUpcoming(ctx, 0);
+
+        return;
+      }
+
+      if (command === '/help') {
+        await playerProfiles.cancel(userId);
+        await showPlayerHelp(ctx);
+
+        return;
+      }
+    }
 
     if (aiConfig || profile.ai_review) {
       const handled = await handleProfileAi(ctx, aiConfig, profile, input, !administrator);
 
       if (handled) {
         if (handled === 'show') {
-          await profileMenu(ctx);
+          await profileMenu(ctx, ctx.message.reply_to_message?.message_id);
         }
 
         return;
       }
     }
 
-    if (
-      !administrator &&
-      (!input.startsWith('/') || ['/start', '/menu', '/help'].includes(command))
-    ) {
+    if (!administrator && !input.startsWith('/')) {
       await playerProfiles.cancel(userId);
-      await profileMenu(ctx);
+      await showPlayerHome(ctx);
 
       return;
     }

@@ -17,10 +17,23 @@ export const database = { query: jest.fn(), release: jest.fn() };
 jest.mock('../src/features/attendance/attendanceReviews', () => ({
   attendanceReviews: {
     get: jest.fn(),
+    lookup: jest.fn(),
     events: jest.fn(),
     prepare: jest.fn(),
     message: jest.fn(),
     cancel: jest.fn(),
+  },
+}));
+jest.mock('../src/features/player/playerEvents', () => ({
+  playerEvents: {
+    homeSummary: jest.fn(async () => ({
+      clubTitle: 'Soulful Mafclub',
+      registeredCount: 0,
+      nextEvent: null,
+    })),
+    upcoming: jest.fn(async () => ({ items: [], hasNext: false })),
+    myRegistrations: jest.fn(async () => ({ items: [], hasNext: false })),
+    event: jest.fn(async () => null),
   },
 }));
 jest.mock('../src/features/profiles/playerProfiles', () => ({

@@ -8,20 +8,23 @@ export const updateAttendeeList = async (
   eventId: number,
   chatId: number | undefined,
   messageId: number | undefined,
+  organisationId?: number,
 ) => {
-  if (!ctx.destination || !chatId || !messageId) {
+  const orgId = organisationId ?? ctx.destination?.organisation_id;
+
+  if (!orgId || !chatId || !messageId) {
     return;
   }
 
   const db = await getDbClient();
 
   try {
-    await refreshRoster(db, ctx.api, eventId, ctx.destination.organisation_id, chatId, messageId);
+    await refreshRoster(db, ctx.api, eventId, orgId, chatId, messageId);
   } catch (error) {
     logger.error('Attendee refresh failed; pending work is retained', {
       error,
       eventId,
-      organisationId: ctx.destination.organisation_id,
+      organisationId: orgId,
       chatId,
       messageId,
       operation: 'roster_refresh',

@@ -352,14 +352,14 @@ it('does not intercept a group message named Menu as private administration', as
   expect(telegram).not.toHaveBeenCalled();
 });
 
-it('removes the persistent private Menu keyboard and preserves the form when returning Home', async () => {
+it('preserves the active form without sending obsolete remove_keyboard when returning Home', async () => {
   const form = { kind: 'event' as const, field: 'date', values: { venue: 'Hall' } };
 
   jest.mocked(adminSessions.load).mockResolvedValue({ ...session, form });
   const { ctx, telegram } = privateContext('/menu');
 
   await personalMenu(ctx);
-  expect(JSON.stringify(telegram.mock.calls)).toContain('"remove_keyboard":true');
+  expect(JSON.stringify(telegram.mock.calls)).not.toContain('"remove_keyboard":true');
   expect(JSON.stringify(telegram.mock.calls)).toContain('Продолжить форму');
   expect(adminSessions.change).not.toHaveBeenCalledWith(
     expect.anything(),
@@ -870,13 +870,20 @@ it('puts validation errors and correction controls below input without changing 
   expect(ctx.adminSession.form?.values.settings).toEqual({ max: 25 });
 });
 
-it('rejects buttons on an old panel even if they use the current session token', async () => {
+it('recovers gracefully on an old panel even if buttons use the current session token', async () => {
   jest.mocked(adminSessions.load).mockResolvedValue({ ...session, panel_message_id: 99 });
   const { ctx, telegram } = privateCallback(`ui:${session.token}:new`);
 
   await personalCallback(ctx);
   expect(adminSessions.change).not.toHaveBeenCalled();
-  expect(JSON.stringify(telegram.mock.calls)).toContain('Меню устарело');
+  expect(telegram).toHaveBeenCalledWith(
+    expect.anything(),
+    'answerCallbackQuery',
+    expect.objectContaining({ text: 'Меню обновилось' }),
+    undefined,
+  );
+  expect(JSON.stringify(telegram.mock.calls)).toContain('🏠 Открыть меню');
+  expect(JSON.stringify(telegram.mock.calls)).toContain('nav:home');
 });
 
 it('replaces the preview with one compact completion card and event controls', async () => {

@@ -163,7 +163,7 @@ export async function handleProfileAi(
 
     const sent = await ctx.reply(
       pending.ready
-        ? `🎭 Мой игровой ник\n\nСейчас: ${profile.nickname ?? 'Не задан'}\nПосле изменения: ${nickname ?? 'Не задан'}\n\nХочешь сохранить?`
+        ? `🎭 Мой игровой ник\n\nСейчас: ${profile.nickname ?? 'Не задан'}\nПосле изменения: ${nickname ?? 'Не задан'}\n\nСохранить изменения?`
         : 'Какой у вас игровой ник? Ответьте на это сообщение точным ником.',
       { reply_markup: keyboard },
     );

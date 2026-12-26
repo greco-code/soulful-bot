@@ -1,16 +1,26 @@
 import { pinCommand } from './features/delivery/commands/pins';
 import { aiEvents } from './features/administration/commands/aiEvents';
-import { aiAttendance } from './features/attendance/commands/aiAttendance';
+import { aiAttendance, aiAttendanceCallback } from './features/attendance/commands/aiAttendance';
 import { profileText, profileCallback } from './features/profiles/commands/playerProfile';
+import {
+  isBotAdmin,
+  playerCallback,
+  showPlayerHelp,
+  showPlayerHome,
+} from './features/player/commands/playerMenu';
 import { aiConnect } from './features/organisations/commands/aiConnect';
 import type { AppConfig } from './config/config';
-import { setupPersonalAdministration } from './features/administration/commands/personalAdmin';
+import {
+  personalMenu,
+  setupPersonalAdministration,
+} from './features/administration/commands/personalAdmin';
 import { setupEventDiscovery } from './features/events/commands/eventDiscovery';
 import { handleBotError } from './utils/botErrors';
+import { RECOVERY_HOME_CALLBACK } from './utils/menuMessage';
 import { notificationCommand } from './features/delivery/commands/notifications';
 import { setupDraftCommands, draftCommands, draftHelp } from './features/events/commands/drafts';
 import { attendanceHistoryCommand, eventIdCommand } from './features/attendance/commands/history';
-import { Bot, Context } from 'grammy';
+import { Api, Bot, Context } from 'grammy';
 import { orderUpdates } from './polling';
 import { eventCommand } from './features/events/commands/event';
 import { handleCallbackQuery } from './features/attendance/commands/callback_query';
@@ -42,6 +52,34 @@ import {
 } from './features/organisations/commands/organisations';
 import { logger } from './utils/index';
 
+export const privateChatCommands = [
+  { command: 'start', description: 'Открыть меню бота' },
+  { command: 'events', description: 'Ближайшие игры' },
+  { command: 'profile', description: 'Мой игровой ник' },
+  { command: 'help', description: 'Как пользоваться ботом' },
+];
+
+export const groupChatCommands = [{ command: 'help', description: 'Краткая справка для игроков' }];
+
+export async function registerBotCommands(api: Pick<Api, 'setMyCommands'>): Promise<void> {
+  const scopes = [
+    { type: 'all_private_chats' as const, commands: privateChatCommands },
+    { type: 'all_group_chats' as const, commands: groupChatCommands },
+  ];
+
+  for (const entry of scopes) {
+    try {
+      await api.setMyCommands(entry.commands, { scope: { type: entry.type } });
+    } catch (error) {
+      logger.warn('Telegram bot commands could not be registered', {
+        error,
+        operation: 'set_my_commands',
+        scope: entry.type,
+      });
+    }
+  }
+}
+
 const helpCommand = async (ctx: BotContext) => {
   const userId = ctx.from?.id;
 
@@ -54,17 +92,64 @@ const helpCommand = async (ctx: BotContext) => {
     return;
   }
 
-  const organisationId = ctx.adminActor?.organisationId ?? ctx.destination?.organisation_id;
+  if (ctx.chat?.type === 'private') {
+    if (await isBotAdmin(userId)) {
+      await ctx.reply(`${MessageText.HelpAdmin}\n\n${organisationHelp}\n\n${draftHelp}`, {
+        parse_mode: 'HTML',
+      });
 
-  const isAdmin = organisationId
-    ? await organisations.canManage(userId, organisationId)
-    : await organisations.isAppAdmin(userId);
-  const helpText = `${isAdmin ? MessageText.HelpAdmin : MessageText.Help}\n\n${organisationHelp}\n\n${draftHelp}`;
+      return;
+    }
+
+    await showPlayerHelp(ctx);
+
+    return;
+  }
+
+  const isAdminGroup =
+    Boolean(ctx.destination?.purposes.includes('admin')) &&
+    (await organisations.canManage(userId, ctx.destination!.organisation_id));
+
+  const helpText = isAdminGroup
+    ? `${MessageText.HelpAdmin}\n\n${organisationHelp}\n\n${draftHelp}`
+    : MessageText.Help;
 
   await ctx.reply(helpText, {
     parse_mode: 'HTML',
     message_thread_id: ctx.message?.message_thread_id,
   });
+};
+
+const recoveryHomeCallback = async (ctx: BotContext) => {
+  if (!ctx.from || !ctx.chat) {
+    await ctx.answerCallbackQuery().catch(() => {});
+
+    return;
+  }
+
+  if (ctx.chat.type === 'private') {
+    if (await isBotAdmin(ctx.from.id)) {
+      await personalMenu(ctx);
+
+      return;
+    }
+
+    await ctx.answerCallbackQuery().catch(() => {});
+    await showPlayerHome(ctx);
+
+    return;
+  }
+
+  if (
+    ctx.destination?.purposes.includes('admin') &&
+    (await organisations.canManage(ctx.from.id, ctx.destination.organisation_id))
+  ) {
+    await personalMenu(ctx);
+
+    return;
+  }
+
+  await ctx.answerCallbackQuery({ text: 'Откройте меню в личном чате с ботом.' }).catch(() => {});
 };
 
 export const setupBotCommands = (bot: Bot<Context>, aiConfig?: AppConfig['ai']) => {
@@ -73,7 +158,10 @@ export const setupBotCommands = (bot: Bot<Context>, aiConfig?: AppConfig['ai']) 
   bot.use(orderUpdates());
   bot.use(resolveOrganisation);
   bot.on('message:text', (ctx, next) => profileText(ctx, next, aiConfig));
+  bot.callbackQuery(RECOVERY_HOME_CALLBACK, recoveryHomeCallback);
+  bot.callbackQuery(/^p:/, playerCallback);
   bot.callbackQuery(/^profile:(edit|clear|show|(?:yes|no):[a-f0-9-]{36})$/, profileCallback);
+  bot.callbackQuery(/^aiatt:(y|n):[a-f0-9-]{36}$/, aiAttendanceCallback);
   bot.on('message:text', aiAttendance(aiConfig));
   bot.on('message:text', aiConnect(aiConfig));
   bot.on('message:text', aiEvents(aiConfig));

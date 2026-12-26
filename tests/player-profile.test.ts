@@ -40,13 +40,14 @@ beforeEach(() => {
   jest.mocked(organisations.isAppAdmin).mockResolvedValue(false);
 });
 
-it('gives non-admin Start a profile without passing through to AI or administration', async () => {
+it('gives non-admin Start Player Home without passing through to AI or administration', async () => {
   const { ctx, telegram } = privateContext('/start');
   const next = jest.fn();
 
   await profileText(ctx, next);
   expect(next).not.toHaveBeenCalled();
-  expect(JSON.stringify(telegram.mock.calls)).toContain('Мой профиль');
+  expect(JSON.stringify(telegram.mock.calls)).toContain('Ближайшие игры');
+  expect(JSON.stringify(telegram.mock.calls)).toContain('Игровой ник');
   expect(JSON.stringify(telegram.mock.calls)).not.toContain('Панель администратора');
 });
 
@@ -159,7 +160,7 @@ it('routes non-admin private Start through the full bot without invoking AI', as
       entities: [{ type: 'bot_command', offset: 0, length: 6 }],
     },
   });
-  expect(JSON.stringify(calls.mock.calls)).toContain('Мой профиль');
+  expect(JSON.stringify(calls.mock.calls)).toContain('Ближайшие игры');
   expect(aiGenerate).not.toHaveBeenCalled();
 });
 

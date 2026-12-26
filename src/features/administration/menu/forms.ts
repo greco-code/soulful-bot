@@ -34,7 +34,7 @@ export async function showForm(ctx: BotContext, session: AdminSession, notice = 
   if (form.deliveryReview || form.setupReview) {
     await panel(
       ctx,
-      `${notice ? `${notice}\n\n` : ''}${form.deliveryReview?.text ?? form.setupReview?.text}\n\nХочешь сохранить?`,
+      `${notice ? `${notice}\n\n` : ''}${form.deliveryReview?.text ?? form.setupReview?.text}\n\nСохранить изменения?`,
       new InlineKeyboard()
         .text('Сохранить', button(session, 'confirm'))
         .text('Отмена', button(session, 'cancel')),

@@ -11,7 +11,9 @@ export function attendanceMessage(
     case 'not_registered':
       return action === 'add_guest' ? MessageText.NotRegisteredForGuest : MessageText.NotRegistered;
     case 'full':
-      return MessageText.EventFull;
+      return result.maxAttendees !== undefined
+        ? `Места закончились (${result.before}/${result.maxAttendees}).`
+        : MessageText.EventFull;
     case 'no_guest':
       return MessageText.NoGuestToRemove;
     case 'already_present':
@@ -21,6 +23,14 @@ export function attendanceMessage(
     case 'ambiguous':
       return 'Несколько участников с таким именем. Удаление отменено: нужно уточнить участника.';
     case 'changed':
+      if (action === 'unregister') {
+        const guestsRemoved = result.before - result.after - 1;
+
+        if (guestsRemoved > 0) {
+          return `Запись и ваши гости (+${guestsRemoved}) отменены.`;
+        }
+      }
+
       return {
         register: MessageText.RSVPConfirmed,
         unregister: MessageText.RSVCanceled,

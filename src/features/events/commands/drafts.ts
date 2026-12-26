@@ -1,6 +1,6 @@
 import { positiveId, DraftInputError, object, integer } from '../../../utils/input';
 import type { DraftActor } from '../../../types/scope';
-import { menuMessage } from '../../../utils/menuMessage';
+import { isStaleMenuError, menuMessage, recoverStalePanel } from '../../../utils/menuMessage';
 import { splitTelegramText } from '../../../utils/splitTelegramText';
 import { eventDiscovery } from '../eventDiscovery';
 import { publications } from '../../delivery/publications';
@@ -76,9 +76,14 @@ async function reply(
         .row();
     }
 
-    const parent = eventId ? `ev:card:${eventId}` : `ui:${ctx.adminSession.token}:home`;
+    if (eventId) {
+      keyboard
+        .text('← Назад', `ev:card:${eventId}`)
+        .text('🏠 Меню', `ui:${ctx.adminSession.token}:home`);
+    } else {
+      keyboard.text('🏠 Меню', `ui:${ctx.adminSession.token}:home`);
+    }
 
-    keyboard.text('← Назад', parent).text('Меню', `ui:${ctx.adminSession.token}:home`);
     const ids = await menuMessage(ctx, value, keyboard);
 
     for (const id of ids) {
@@ -248,12 +253,7 @@ async function publishEvent(ctx: BotContext, user: DraftActor, eventId: number):
 }
 
 export async function draftCallback(ctx: BotContext): Promise<void> {
-  await ctx.answerCallbackQuery().catch((error) =>
-    logger.warn('Draft callback acknowledgement failed', {
-      error,
-      operation: 'draft_acknowledgement',
-    }),
-  );
+  let answered = false;
 
   try {
     if (
@@ -262,6 +262,14 @@ export async function draftCallback(ctx: BotContext): Promise<void> {
     ) {
       throw new DraftInputError('Меню устарело. Откройте /menu.');
     }
+
+    await ctx.answerCallbackQuery().catch((error) =>
+      logger.warn('Draft callback acknowledgement failed', {
+        error,
+        operation: 'draft_acknowledgement',
+      }),
+    );
+    answered = true;
 
     const result = await eventDrafts.confirm(actor(ctx), ctx.callbackQuery?.data?.slice(6) || '');
 
@@ -275,6 +283,21 @@ export async function draftCallback(ctx: BotContext): Promise<void> {
       await publishEvent(ctx, actor(ctx), result.eventId);
     }
   } catch (error) {
+    if (!answered && isStaleMenuError(error)) {
+      await recoverStalePanel(ctx);
+
+      return;
+    }
+
+    if (!answered) {
+      await ctx.answerCallbackQuery().catch((ackError) =>
+        logger.warn('Draft callback acknowledgement failed', {
+          error: ackError,
+          operation: 'draft_acknowledgement',
+        }),
+      );
+    }
+
     await ctx.reply(failure(error), {
       message_thread_id: ctx.adminActor?.topicId || ctx.destination?.topic_id || undefined,
     });

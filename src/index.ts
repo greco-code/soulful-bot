@@ -4,7 +4,7 @@ import { setDeliveryWake } from './features/delivery/deliveryWake';
 import { appConfig } from './config/runtime';
 import { logger } from './utils/logger';
 import { Bot } from 'grammy';
-import { setupBotCommands } from './bot';
+import { registerBotCommands, setupBotCommands } from './bot';
 import { organisations } from './features/organisations/organisations';
 import { initDb, closeDb } from './db/db';
 import { startPolling } from './polling';
@@ -66,6 +66,7 @@ initDb()
     setupBotCommands(bot, appConfig.ai);
     await bot.init();
     await bot.api.deleteWebhook();
+    await registerBotCommands(bot.api);
 
     if (shuttingDown) {
       return;

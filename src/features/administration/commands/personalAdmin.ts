@@ -1,4 +1,5 @@
 import { DraftInputError } from '../../../utils/input';
+import { isStaleMenuError, recoverStalePanel } from '../../../utils/menuMessage';
 import type { Bot, Context } from 'grammy';
 import type { BotContext } from '../../../types/index';
 import { adminSessions } from '../adminSessions';
@@ -95,6 +96,15 @@ async function failure(
 }
 
 export async function personalMenu(ctx: BotContext): Promise<void> {
+  if (ctx.callbackQuery) {
+    await ctx.answerCallbackQuery().catch((error) =>
+      logger.warn('Personal menu acknowledgement failed', {
+        error,
+        operation: 'personal_acknowledgement',
+      }),
+    );
+  }
+
   if (ctx.chat?.type !== 'private' && !ctx.destination?.purposes.includes('admin')) {
     await ctx.reply(MessageText.Welcome, { message_thread_id: ctx.message?.message_thread_id });
 
@@ -126,13 +136,7 @@ export async function personalMenu(ctx: BotContext): Promise<void> {
 }
 
 export async function personalCallback(ctx: BotContext): Promise<void> {
-  await ctx.answerCallbackQuery().catch((error) =>
-    logger.warn('Personal menu acknowledgement failed', {
-      error,
-      operation: 'personal_acknowledgement',
-    }),
-  );
-
+  let answered = false;
   let claimed = false;
 
   try {
@@ -146,6 +150,14 @@ export async function personalCallback(ctx: BotContext): Promise<void> {
     ) {
       throw new DraftInputError('Меню устарело. Откройте /menu.');
     }
+
+    await ctx.answerCallbackQuery().catch((error) =>
+      logger.warn('Personal menu acknowledgement failed', {
+        error,
+        operation: 'personal_acknowledgement',
+      }),
+    );
+    answered = true;
 
     // Claim this panel before any side effect; concurrent or replayed buttons become stale.
     session = await adminSessions.change(session, {});
@@ -186,18 +198,27 @@ export async function personalCallback(ctx: BotContext): Promise<void> {
       await dispatch(ctx, session, action, value, extra);
     }
   } catch (error) {
+    if (!answered && isStaleMenuError(error)) {
+      await recoverStalePanel(ctx);
+
+      return;
+    }
+
+    if (!answered) {
+      await ctx.answerCallbackQuery().catch((ackError) =>
+        logger.warn('Personal menu acknowledgement failed', {
+          error: ackError,
+          operation: 'personal_acknowledgement',
+        }),
+      );
+    }
+
     await failure(ctx, error, false, claimed);
   }
 }
 
 export async function personalEventCallback(ctx: BotContext): Promise<void> {
-  await ctx.answerCallbackQuery().catch((error) =>
-    logger.warn('Personal menu acknowledgement failed', {
-      error,
-      operation: 'personal_acknowledgement',
-    }),
-  );
-
+  let answered = false;
   let claimed = false;
 
   try {
@@ -226,6 +247,14 @@ export async function personalEventCallback(ctx: BotContext): Promise<void> {
       throw new DraftInputError('Событие недоступно.');
     }
 
+    await ctx.answerCallbackQuery().catch((error) =>
+      logger.warn('Personal menu acknowledgement failed', {
+        error,
+        operation: 'personal_acknowledgement',
+      }),
+    );
+    answered = true;
+
     session = await adminSessions.change(session, {
       eventList: mapping.list_position ?? session.event_list ?? null,
     });
@@ -240,6 +269,21 @@ export async function personalEventCallback(ctx: BotContext): Promise<void> {
       await showNotifications(ctx, session, Number(id));
     }
   } catch (error) {
+    if (!answered && isStaleMenuError(error)) {
+      await recoverStalePanel(ctx);
+
+      return;
+    }
+
+    if (!answered) {
+      await ctx.answerCallbackQuery().catch((ackError) =>
+        logger.warn('Personal menu acknowledgement failed', {
+          error: ackError,
+          operation: 'personal_acknowledgement',
+        }),
+      );
+    }
+
     await failure(ctx, error, false, claimed);
   }
 }

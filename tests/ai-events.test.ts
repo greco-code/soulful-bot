@@ -316,7 +316,7 @@ it('prepares an authorised event without publishing and sends only minimal provi
   );
   expect(eventDrafts.confirm).not.toHaveBeenCalled();
   expect(JSON.stringify(jest.mocked(interpretEvent).mock.calls)).not.toContain('SENSITIVE');
-  expect(JSON.stringify(telegram.mock.calls)).toContain('Публикуем?');
+  expect(JSON.stringify(telegram.mock.calls)).toContain('Опубликовать событие?');
   expect(adminSessions.rememberAiMessage).toHaveBeenCalledWith(expect.anything(), 99);
 });
 

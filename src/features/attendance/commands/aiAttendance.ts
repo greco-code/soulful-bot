@@ -1,3 +1,4 @@
+import { InlineKeyboard } from 'grammy';
 import { DraftInputError } from '../../../utils/input';
 import type { BotContext } from '../../../types/index';
 import type { AppConfig } from '../../../config/config';
@@ -13,6 +14,7 @@ import { torontoDate } from '../../events/eventDraftValues';
 import { mentionsBot } from '../../../utils/botMention';
 import { chatTopic } from '../../organisations/organisation';
 import { adminSessions } from '../../administration/adminSessions';
+import { updateAttendeeList } from '../../../utils/updateList';
 import { logger } from '../../../utils/logger';
 
 const yes = /^(да|yes|confirm|подтверждаю)[.!]?$/i;
@@ -126,18 +128,147 @@ export async function handleAiAttendance(
     ? `${selected.venue ?? 'Событие'}${selected.starts_at ? ` · ${selected.starts_at.toLocaleString('ru-RU', { timeZone: 'America/Toronto' })}` : ''}`
     : '';
 
-  const text =
-    selected && action && !question
-      ? `${eventLabel}\n\n${labels[action.kind]}${action.kind.startsWith('manual_') && 'name' in action ? `: ${action.name}` : ''}.\n\nОтветьте на это сообщение «да» или «нет».`
-      : `${question ?? 'Уточните событие или точное имя участника.'} ${available.length ? 'Укажите дату/площадку либо ответьте на пост регистрации.' : 'Открытых регистраций здесь нет.'}\n\nОтветьте на это сообщение; отмена — «нет».`;
+  const ready = Boolean(selected && action && !question);
+
+  const text = ready
+    ? `${eventLabel}\n\n${labels[action!.kind]}${action!.kind.startsWith('manual_') && 'name' in action! ? `: ${action!.name}` : ''}.`
+    : `${question ?? 'Уточните событие или точное имя участника.'} ${available.length ? 'Укажите дату/площадку либо ответьте на пост регистрации.' : 'Открытых регистраций здесь нет.'}\n\nОтветьте на это сообщение или нажмите «Отмена».`;
+
+  const keyboard = ready
+    ? new InlineKeyboard()
+        .text('✅ Да', `aiatt:y:${review.id}`)
+        .text('✖ Нет', `aiatt:n:${review.id}`)
+    : new InlineKeyboard().text('✖ Отмена', `aiatt:n:${review.id}`);
 
   const sent = await ctx.reply(`${ctx.from!.first_name} · ${text}`, {
     message_thread_id: actor.topicId || undefined,
+    reply_markup: keyboard,
   });
 
   await attendanceReviews.message(actor, review.id, sent.message_id);
 
   return true;
+}
+
+export async function aiAttendanceCallback(ctx: BotContext): Promise<void> {
+  const data = ctx.callbackQuery?.data || '';
+  const match = /^aiatt:(y|n):([a-f0-9-]{36})$/.exec(data);
+  const messageId = ctx.callbackQuery?.message?.message_id;
+
+  if (!match || !ctx.from || !ctx.chat || !messageId) {
+    await ctx.answerCallbackQuery({ text: 'Некорректное действие.' }).catch(() => {});
+
+    return;
+  }
+
+  const [, choice, reviewId] = match;
+  const topicId = chatTopic(ctx);
+
+  try {
+    const review = await attendanceReviews.lookup(reviewId, ctx.chat.id, topicId);
+
+    if (!review || String(messageId) !== review.message_id) {
+      await ctx.answerCallbackQuery({ text: 'Запрос устарел.' }).catch(() => {});
+      await ctx.editMessageReplyMarkup({ reply_markup: { inline_keyboard: [] } }).catch(() => {});
+
+      return;
+    }
+
+    if (String(ctx.from.id) !== review.actor_id) {
+      await ctx
+        .answerCallbackQuery({ text: 'Подтвердить может только автор запроса.' })
+        .catch(() => {});
+
+      return;
+    }
+
+    const actor: AttendanceActor = {
+      organisationId: review.organisation_id,
+      actorId: ctx.from.id,
+      chatId: ctx.chat.id,
+      topicId,
+      privateChat: ctx.chat.type === 'private',
+      adminSource: review.admin_source,
+    };
+
+    if (choice === 'n') {
+      await attendanceReviews.cancel(actor, review.id);
+      await ctx.answerCallbackQuery({ text: 'Отменено' }).catch(() => {});
+      await ctx
+        .editMessageText(`${ctx.from.first_name} · Действие отменено.`, {
+          reply_markup: { inline_keyboard: [] },
+        })
+        .catch(() => {});
+
+      return;
+    }
+
+    if (!review.action || !review.event_id) {
+      throw new DraftInputError('Сначала уточните действие и событие.');
+    }
+
+    const event = (await attendanceReviews.events(actor, undefined, review.event_id)).find(
+      (row) => row.id === review.event_id,
+    );
+
+    if (!event) {
+      throw new DraftInputError('Регистрация события недоступна.');
+    }
+
+    const result = await attendance.change({
+      organisationId: actor.organisationId,
+      eventId: event.id,
+      actorId: actor.actorId,
+      actorName: `${ctx.from.first_name} ${ctx.from.last_name || ''}`.trim(),
+      actorUsername: ctx.from.username,
+      requestKey: `ai-attendance:${review.id}`,
+      source: {
+        chatId: Number(event.chat_id),
+        topicId: event.topic_id,
+        messageId: event.message_id,
+      },
+      action: review.action,
+      review: { id: review.id, actor, messageId },
+    });
+
+    const summary = attendanceMessage(result, review.action.kind);
+
+    await ctx.answerCallbackQuery({ text: summary }).catch(() => {});
+
+    if (result.status === 'changed') {
+      await updateAttendeeList(
+        ctx,
+        event.id,
+        Number(event.chat_id),
+        event.message_id,
+        actor.organisationId,
+      );
+    }
+
+    await ctx
+      .editMessageText(`${ctx.from.first_name} · ${summary}`, {
+        reply_markup: { inline_keyboard: [] },
+      })
+      .catch(() => {});
+  } catch (error) {
+    logger.warn('AI attendance confirmation callback rejected or failed', {
+      error,
+      operation: 'ai_attendance_callback',
+      updateId: ctx.update.update_id,
+    });
+
+    const message =
+      error instanceof DraftInputError
+        ? error.message
+        : 'Не удалось выполнить действие. Используйте кнопки регистрации.';
+
+    await ctx.answerCallbackQuery({ text: message }).catch(() => {});
+    await ctx
+      .editMessageText(`${ctx.from.first_name} · ${message}`, {
+        reply_markup: { inline_keyboard: [] },
+      })
+      .catch(() => {});
+  }
 }
 
 export function aiAttendance(config: AppConfig['ai']) {
@@ -217,6 +348,16 @@ export function aiAttendance(config: AppConfig['ai']) {
           action: review.action,
           review: { id: review.id, actor, messageId: reply.message_id },
         });
+
+        if (result.status === 'changed') {
+          await updateAttendeeList(
+            ctx,
+            event.id,
+            Number(event.chat_id),
+            event.message_id,
+            actor.organisationId,
+          );
+        }
 
         await ctx.reply(attendanceMessage(result, review.action.kind), {
           message_thread_id: actor.topicId || undefined,

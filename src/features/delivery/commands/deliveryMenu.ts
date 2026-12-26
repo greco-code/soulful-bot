@@ -168,8 +168,8 @@ export async function confirmDeliveryReview(
       state === 'sent'
         ? '✅ Отправлено'
         : state === 'failed'
-          ? '⚠️ Не отправлено. Проверь права бота и создай новое превью.'
-          : '⚠️ Результат неизвестен. Проверь чат регистрации; повтор заблокирован.';
+          ? '⚠️ Не отправлено. Проверьте права бота и создайте новое превью.'
+          : '⚠️ Результат неизвестен. Проверьте чат регистрации; повтор заблокирован.';
   } else if (review.kind === 'notifications') {
     await notifications.configure(user, review.eventId, review.patch, review);
     ctx.resultNotice = '✅ Сохранено';

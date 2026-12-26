@@ -37,6 +37,7 @@ export interface AttendanceResult {
   status: AttendanceStatus;
   before: number;
   after: number;
+  maxAttendees?: number;
   replayed: boolean;
 }
 
@@ -341,6 +342,7 @@ export class AttendanceService {
         status,
         before: rows.length,
         after: rows.length + added.length - removed.length,
+        maxAttendees: event.max_attendees,
         replayed: false,
       };
 

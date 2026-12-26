@@ -3,7 +3,44 @@ import type { BotContext } from '../types/index';
 import { adminSessions } from '../features/administration/adminSessions';
 import { splitTelegramText } from './splitTelegramText';
 import { eventDiscovery } from '../features/events/eventDiscovery';
+import { DraftInputError } from './input';
 import { logger } from './logger';
+
+export const STALE_MENU_NOTICE = 'Меню обновилось';
+
+export const RECOVERY_HOME_CALLBACK = 'nav:home';
+
+export function isStaleMenuError(error: unknown): boolean {
+  if (!(error instanceof DraftInputError)) {
+    return false;
+  }
+
+  return (
+    error.message.includes('Меню устарело') ||
+    error.message.includes('Карточка недоступна') ||
+    error.message.includes('больше недоступна') ||
+    error.message.includes('Форма изменена')
+  );
+}
+
+export async function recoverStalePanel(ctx: BotContext): Promise<void> {
+  const topic =
+    ctx.chat?.type === 'private'
+      ? undefined
+      : (ctx.adminActor?.topicId ?? ctx.destination?.topic_id);
+
+  await ctx.answerCallbackQuery({ text: STALE_MENU_NOTICE }).catch((error) =>
+    logger.warn('Stale panel acknowledgement failed', {
+      error,
+      operation: 'stale_panel_acknowledgement',
+    }),
+  );
+
+  await ctx.reply('Меню обновилось. Нажмите кнопку ниже, чтобы открыть актуальное меню.', {
+    message_thread_id: topic || undefined,
+    reply_markup: new InlineKeyboard().text('🏠 Открыть меню', RECOVERY_HOME_CALLBACK),
+  });
+}
 
 // Only call after authorising the screen. Errors/stale buttons must not overwrite a panel.
 export async function menuMessage(
@@ -18,13 +55,7 @@ export async function menuMessage(
   const fresh = !ctx.replaceMenu && (ctx.freshMenu || Boolean(ctx.message));
   const topic = ctx.adminActor?.topicId ?? ctx.destination?.topic_id;
 
-  const markup = InlineKeyboard.from(
-    keyboard?.inline_keyboard
-      .filter((row) => row.length)
-      .map((row) =>
-        row.map((item) => (item.text === 'Меню' ? { ...item, text: '← Назад' } : item)),
-      ) ?? [],
-  );
+  const markup = InlineKeyboard.from(keyboard?.inline_keyboard.filter((row) => row.length) ?? []);
 
   const text = fresh ? chunks[chunks.length - 1] : chunks[0];
   let messageId = fresh ? undefined : target;
@@ -65,19 +96,11 @@ export async function menuMessage(
       }
     }
 
-    const removeKeyboard =
-      ctx.chat?.type === 'private' &&
-      /^\/(start|menu)(?:@\w+)?(?:\s|$)/.test(ctx.message?.text ?? '');
-
     const sent = await ctx.reply(text, {
       message_thread_id: topic || undefined,
       link_preview_options: { is_disabled: true },
-      reply_markup: removeKeyboard ? { remove_keyboard: true } : markup,
+      reply_markup: markup,
     });
-
-    if (removeKeyboard) {
-      await ctx.api.editMessageReplyMarkup(ctx.chat!.id, sent.message_id, { reply_markup: markup });
-    }
 
     messageId = sent.message_id;
   }

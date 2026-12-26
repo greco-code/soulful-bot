@@ -81,7 +81,7 @@ export async function home(ctx: BotContext, session: AdminSession): Promise<void
   }
 
   if (ctx.chat?.type === 'private') {
-    keyboard.row().text('Мой профиль', 'profile:show');
+    keyboard.row().text('🎭 Режим игрока / Профиль', 'p:home');
   }
 
   await panel(

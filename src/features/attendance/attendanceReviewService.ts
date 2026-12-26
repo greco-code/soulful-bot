@@ -32,6 +32,14 @@ export interface AttendanceReview {
   target_id: number | null;
 }
 
+export interface StoredAttendanceReview extends AttendanceReview {
+  actor_id: string;
+  organisation_id: number;
+  chat_id: string;
+  topic_id: number;
+  admin_source: boolean;
+}
+
 export async function requireAttendanceSource(
   client: PoolClient,
   actor: AttendanceActor,
@@ -113,6 +121,23 @@ export class AttendanceReviewService {
           )
         ).rows[0],
     );
+  }
+
+  async lookup(
+    id: string,
+    chatId: number,
+    topicId: number,
+  ): Promise<StoredAttendanceReview | undefined> {
+    if (!/^[a-f0-9-]{36}$/.test(id)) {
+      return undefined;
+    }
+
+    const result = await this.pool.query<StoredAttendanceReview>(
+      'SELECT * FROM attendance_reviews WHERE id=$1 AND chat_id=$2 AND topic_id=$3 AND expires_at>CURRENT_TIMESTAMP',
+      [id, chatId, topicId],
+    );
+
+    return result.rows[0];
   }
 
   async prepare(

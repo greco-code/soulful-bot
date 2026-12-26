@@ -67,7 +67,7 @@ export async function review(
 
   const ids = await menuMessage(
     ctx,
-    `${preview.text}\n\n${kind === 'event' ? 'Публикуем?' : 'Хочешь сохранить?'}`,
+    `${preview.text}\n\n${kind === 'event' ? 'Опубликовать событие?' : 'Сохранить изменения?'}`,
     new InlineKeyboard()
       .text(kind === 'event' ? 'Опубликовать' : 'Сохранить', button(current, 'confirm'))
       .row()

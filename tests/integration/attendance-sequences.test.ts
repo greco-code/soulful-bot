@@ -139,7 +139,13 @@ class Roster {
       this.history.push({ ...addition, change_type: 'added' });
     }
 
-    return { status, before, after: this.people.length, replayed: false };
+    return {
+      status,
+      before,
+      after: this.people.length,
+      maxAttendees: this.capacity,
+      replayed: false,
+    };
   }
 }
 
