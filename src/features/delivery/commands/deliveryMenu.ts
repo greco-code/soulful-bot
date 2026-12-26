@@ -63,6 +63,7 @@ export async function deliveryMenuAction(
                 pins: action === 'pinreset' ? {} : { ...overrides, ...patch },
               },
               draftId: undefined,
+              dirty: true,
             },
           });
           useSession(ctx, session);
@@ -293,7 +294,12 @@ export async function changeFormNotification(
   }
 
   session = await adminSessions.change(session, {
-    form: { ...form, values: { ...form.values, notifications: overrides }, draftId: undefined },
+    form: {
+      ...form,
+      values: { ...form.values, notifications: overrides },
+      draftId: undefined,
+      dirty: true,
+    },
   });
   useSession(ctx, session);
   await formNotifications(ctx, session, action === 'fnd' ? kind : undefined);

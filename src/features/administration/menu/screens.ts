@@ -8,6 +8,9 @@ import { adminSessions } from '../adminSessions';
 import type { AdminSession } from '../adminSessionService';
 import { organisations } from '../../organisations/organisations';
 import { eventDrafts } from '../../events/eventDrafts';
+import { eventDiscovery } from '../../events/eventDiscovery';
+import { eventLabel } from '../../events/eventDiscoveryValues';
+import { formTitle } from '../commands/quickSchedule';
 
 import { notificationKinds, notificationPolicy } from '../../delivery/notificationSettings';
 
@@ -42,13 +45,19 @@ export async function choices(ctx: BotContext, session: AdminSession): Promise<v
 }
 
 export async function home(ctx: BotContext, session: AdminSession): Promise<void> {
+  const actorId = Number(session.actor_id);
+  const list = await organisations.list(actorId);
+
   if (session.organisation_id === null) {
-    await choices(ctx, session);
+    if (list.length === 1 && ctx.chat?.type === 'private') {
+      session = await adminSessions.change(session, { organisationId: list[0].id, form: null });
+      useSession(ctx, session);
+    } else {
+      await choices(ctx, session);
 
-    return;
+      return;
+    }
   }
-
-  const list = await organisations.list(Number(session.actor_id));
 
   const org = list.find((row) => row.id === session.organisation_id);
 
@@ -56,41 +65,66 @@ export async function home(ctx: BotContext, session: AdminSession): Promise<void
     const next = await adminSessions.change(session, { organisationId: null, form: null });
 
     useSession(ctx, next);
+
+    if (list.length === 1 && ctx.chat?.type === 'private') {
+      const selected = await adminSessions.change(next, { organisationId: list[0].id, form: null });
+
+      useSession(ctx, selected);
+      await home(ctx, selected);
+
+      return;
+    }
+
     await choices(ctx, next);
 
     return;
   }
 
-  const keyboard = new InlineKeyboard()
-    .text('События', button(session, 'events'))
-    .text('Создать игру', button(session, 'new'))
-    .row()
-    .text('Локации', button(session, 'venues'))
-    .text('Настройки', button(session, 'settings'))
-    .row();
+  const isAppAdmin = ctx.chat?.type === 'private' ? await organisations.isAppAdmin(actorId) : false;
 
-  if (
-    ctx.chat?.type === 'private' &&
-    (list.length > 1 || (await organisations.isAppAdmin(Number(session.actor_id))))
-  ) {
-    keyboard.text('Сменить организацию', button(session, 'orgs'));
+  let nextEventLine = '';
+
+  try {
+    const upcoming = await eventDiscovery.list(actor(session), false, 0, '');
+    const nextEvent = Array.isArray(upcoming) ? upcoming[0] : undefined;
+
+    if (nextEvent) {
+      nextEventLine = `Ближайшая игра: ${eventLabel(nextEvent)} (${nextEvent.attendance}/${nextEvent.max_attendees})`;
+    }
+  } catch {
+    // Non-fatal: Admin Home still renders if next-game summary is unavailable.
+  }
+
+  const draftLine = session.form ? `📝 Незавершённый черновик: ${formTitle(session.form)}` : '';
+
+  const keyboard = new InlineKeyboard()
+    .text('➕ Создать игру', button(session, 'new'))
+    .row()
+    .text('🗓 Игры', button(session, 'events'))
+    .text('📍 Площадки', button(session, 'venues'))
+    .row()
+    .text('⚙️ Настройки', button(session, 'settings'));
+
+  if (ctx.chat?.type === 'private') {
+    keyboard.text('🎭 Мой профиль', 'p:home');
+  }
+
+  if (ctx.chat?.type === 'private' && (list.length > 1 || isAppAdmin)) {
+    keyboard.row().text('🔁 Сменить клуб', button(session, 'orgs'));
   }
 
   if (session.form) {
-    keyboard.row().text('Продолжить форму', button(session, 'resume'));
+    keyboard.row().text('📝 Продолжить черновик', button(session, 'resume'));
   }
 
-  if (ctx.chat?.type === 'private') {
-    keyboard.row().text('🎭 Режим игрока / Профиль', 'p:home');
-  }
+  const lines = [
+    `⚙️ ${org.name} · Админ-панель`,
+    nextEventLine,
+    draftLine,
+    'Выберите действие:',
+  ].filter(Boolean);
 
-  await panel(
-    ctx,
-    `${org.name}\n\nУправление событиями\nВыберите действие:`,
-    keyboard,
-    undefined,
-    true,
-  );
+  await panel(ctx, lines.join('\n\n'), keyboard, undefined, true);
 }
 
 export async function showVenues(ctx: BotContext, session: AdminSession): Promise<void> {

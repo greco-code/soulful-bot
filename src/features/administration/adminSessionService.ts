@@ -9,6 +9,20 @@ import { requireAdminSource } from '../organisations/adminAccess';
 import type { DeliveryReview } from '../delivery/deliveryReview';
 import type { SetupReview, BindingTarget } from '../organisations/setupReview';
 
+export type AdminFormKind =
+  | 'event'
+  | 'edit'
+  | 'defaults'
+  | 'venue'
+  | 'admin_add'
+  | 'org_create'
+  | 'event_search'
+  | 'player_add'
+  | 'broadcast'
+  | 'bind_wizard';
+
+export type AdvancedGroup = 'menu' | 'pricing' | 'limits' | 'delivery';
+
 export interface AdminForm {
   messageIds?: number[];
   setupReview?: SetupReview;
@@ -20,9 +34,12 @@ export interface AdminForm {
     referenceTime?: string;
   };
   advanced?: boolean;
-  returnTo?: 'home' | 'settings' | 'venues' | 'admins' | 'orgs' | 'event';
+  advancedGroup?: AdvancedGroup;
+  dirty?: boolean;
+  pendingSwitch?: { kind: AdminFormKind; values: Record<string, unknown> };
+  returnTo?: 'home' | 'settings' | 'venues' | 'admins' | 'orgs' | 'event' | 'events' | 'chats';
   id?: string;
-  kind: 'event' | 'edit' | 'defaults' | 'venue' | 'admin_add' | 'org_create';
+  kind: AdminFormKind;
   field: string | null;
   values: Record<string, unknown>;
   draftId?: string;

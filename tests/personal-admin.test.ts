@@ -149,7 +149,7 @@ it('opens an organisation-bound group menu with inline controls and no private n
   expect(output).not.toContain('Сменить организацию');
 });
 
-it('uses a selective reply prompt for a group field and persists it separately from the panel', async () => {
+it('uses a single reply prompt message for a group field with Back/Cancel and persists its ID', async () => {
   const group = {
     ...session,
     chat_id: '-100123',
@@ -166,12 +166,23 @@ it('uses a selective reply prompt for a group field and persists it separately f
   await personalCallback(ctx);
   const output = JSON.stringify(telegram.mock.calls);
 
-  expect(output).toContain('"force_reply":true');
-  expect(output).toContain('"selective":true');
-  expect(output).toContain('text_mention');
+  expect(telegram).not.toHaveBeenCalledWith(
+    expect.anything(),
+    'sendMessage',
+    expect.anything(),
+    undefined,
+  );
+  expect(telegram).toHaveBeenCalledWith(
+    expect.anything(),
+    'editMessageText',
+    expect.anything(),
+    undefined,
+  );
+  expect(output).toContain('← Назад');
+  expect(output).toContain('✖ Отмена');
   expect(adminSessions.rememberPrompt).toHaveBeenCalledWith(
     expect.objectContaining({ topic_id: 5 }),
-    99,
+    10,
   );
 });
 
@@ -360,7 +371,7 @@ it('preserves the active form without sending obsolete remove_keyboard when retu
 
   await personalMenu(ctx);
   expect(JSON.stringify(telegram.mock.calls)).not.toContain('"remove_keyboard":true');
-  expect(JSON.stringify(telegram.mock.calls)).toContain('Продолжить форму');
+  expect(JSON.stringify(telegram.mock.calls)).toContain('Продолжить черновик');
   expect(adminSessions.change).not.toHaveBeenCalledWith(
     expect.anything(),
     expect.objectContaining({ form: null }),
@@ -376,7 +387,7 @@ it('handles the bottom Menu button before date input without altering form value
   ctx.adminSession = { ...session, form };
 
   await personalText(ctx, jest.fn());
-  expect(JSON.stringify(telegram.mock.calls)).toContain('Продолжить форму');
+  expect(JSON.stringify(telegram.mock.calls)).toContain('Продолжить черновик');
   expect(JSON.stringify(telegram.mock.calls)).not.toContain('Некорректная дата');
   expect(adminSessions.change).not.toHaveBeenCalledWith(
     expect.anything(),
@@ -655,7 +666,7 @@ it('restores a form after restart and supports Back and Cancel without losing co
   const menu = privateContext();
 
   await personalMenu(menu.ctx);
-  expect(JSON.stringify(menu.telegram.mock.calls)).toContain('Продолжить форму');
+  expect(JSON.stringify(menu.telegram.mock.calls)).toContain('Продолжить черновик');
   const resume = privateCallback('ui:newtoken12345678:resume');
 
   await personalCallback(resume.ctx);
@@ -811,7 +822,7 @@ it('returns from a venue form to venues without discarding values and offers res
   const menu = privateCallback(`ui:${session.token}:home`);
 
   await personalCallback(menu.ctx);
-  expect(JSON.stringify(menu.telegram.mock.calls)).toContain('Продолжить форму');
+  expect(JSON.stringify(menu.telegram.mock.calls)).toContain('Продолжить черновик');
   expect(menu.ctx.adminSession?.form?.values.name).toBe('Edited Hall');
 });
 
@@ -921,7 +932,7 @@ it('replaces the preview with one compact completion card and event controls', a
   expect(ctx.adminSession?.form).toBeNull();
 });
 
-it('keeps uncommon settings in a persistent advanced screen with organisation inheritance', async () => {
+it('keeps uncommon settings in grouped advanced screens with organisation inheritance', async () => {
   jest.mocked(eventDrafts.configuration).mockResolvedValue({
     revision: 0,
     defaults: { price: 20, currency: 'CAD', payment: 'Synthetic payment', min: 12, max: 25 },
@@ -942,18 +953,118 @@ it('keeps uncommon settings in a persistent advanced screen with organisation in
   const resumed = privateCallback('ui:newtoken12345678:resume');
 
   await personalCallback(resumed.ctx);
-  expect(JSON.stringify(resumed.telegram.mock.calls)).toContain('Дополнительные настройки');
+  expect(JSON.stringify(resumed.telegram.mock.calls)).toContain('⚙️ Дополнительно');
   expect(JSON.stringify(basic.telegram.mock.calls)).not.toContain('field:payment');
   const advanced = privateCallback(`ui:${session.token}:advanced`);
 
   await personalCallback(advanced.ctx);
   expect(advanced.ctx.adminSession?.form?.advanced).toBe(true);
-  expect(JSON.stringify(advanced.telegram.mock.calls)).toContain('Максимум: 25 (наследуется)');
-  expect(JSON.stringify(advanced.telegram.mock.calls)).toContain('field:payment');
+  expect(advanced.ctx.adminSession?.form?.advancedGroup).toBe('menu');
+  expect(JSON.stringify(advanced.telegram.mock.calls)).toContain('💰 Цена и оплата');
+  expect(JSON.stringify(advanced.telegram.mock.calls)).toContain('👥 Лимиты и текст');
+  expect(JSON.stringify(advanced.telegram.mock.calls)).toContain('🔔 Анонсы и закрепления');
+
   jest.mocked(adminSessions.load).mockResolvedValue(advanced.ctx.adminSession!);
+  const pricing = privateCallback('ui:newtoken12345678:adv:pricing');
+
+  await personalCallback(pricing.ctx);
+  expect(JSON.stringify(pricing.telegram.mock.calls)).toContain('field:payment');
+
+  jest.mocked(adminSessions.load).mockResolvedValue(pricing.ctx.adminSession!);
+  const limits = privateCallback('ui:newtoken12345678:adv:limits');
+
+  await personalCallback(limits.ctx);
+  expect(JSON.stringify(limits.telegram.mock.calls)).toContain('Максимум: 25 (наследуется)');
+
+  jest.mocked(adminSessions.load).mockResolvedValue(limits.ctx.adminSession!);
   const back = privateCallback('ui:newtoken12345678:basic');
 
   await personalCallback(back.ctx);
   expect(back.ctx.adminSession?.form?.values).toEqual(form.values);
   expect(back.ctx.adminSession?.form?.advanced).toBe(false);
+});
+
+it('auto-selects the sole club on first open and hides club switcher for single-club admins', async () => {
+  jest.mocked(organisations.list).mockResolvedValue([{ id: 1, name: 'Soulful Mafclub' }]);
+  jest.mocked(adminSessions.load).mockResolvedValue({ ...session, organisation_id: null });
+  const { ctx, telegram } = privateContext('/start');
+
+  await personalMenu(ctx);
+  expect(adminSessions.change).toHaveBeenCalledWith(expect.anything(), {
+    organisationId: 1,
+    form: null,
+  });
+  const output = JSON.stringify(telegram.mock.calls);
+
+  expect(output).toContain('⚙️ Soulful Mafclub · Админ-панель');
+  expect(output).toContain('➕ Создать игру');
+  expect(output).not.toContain('🔁 Сменить клуб');
+});
+
+it('silently replaces an unmodified form and prompts 3-button decision for a modified form', async () => {
+  jest.mocked(adminSessions.load).mockResolvedValue({
+    ...session,
+    form: { kind: 'venue', field: null, values: {}, dirty: false },
+  });
+  const cleanSwitch = privateCallback(`ui:${session.token}:new`);
+
+  await personalCallback(cleanSwitch.ctx);
+  expect(cleanSwitch.ctx.adminSession?.form?.kind).toBe('event');
+  expect(JSON.stringify(cleanSwitch.telegram.mock.calls)).not.toContain('незавершённый черновик');
+
+  jest.mocked(adminSessions.load).mockResolvedValue({
+    ...session,
+    form: { kind: 'venue', field: null, values: { name: 'Edited' }, dirty: true },
+  });
+  const dirtySwitch = privateCallback(`ui:${session.token}:new`);
+
+  await personalCallback(dirtySwitch.ctx);
+  const promptOut = JSON.stringify(dirtySwitch.telegram.mock.calls);
+
+  expect(promptOut).toContain('У вас есть незавершённый черновик «Площадка»');
+  expect(promptOut).toContain('Продолжить черновик');
+  expect(promptOut).toContain('Начать заново');
+  expect(promptOut).toContain('← Назад');
+
+  jest.mocked(adminSessions.load).mockResolvedValue(dirtySwitch.ctx.adminSession!);
+  const startFresh = privateCallback('ui:newtoken12345678:swnew');
+
+  await personalCallback(startFresh.ctx);
+  expect(startFresh.ctx.adminSession?.form?.kind).toBe('event');
+  expect(startFresh.ctx.adminSession?.form?.dirty).toBe(false);
+});
+
+it('applies quick date chips and time presets cleanly on event creation', async () => {
+  jest.mocked(eventDrafts.configuration).mockResolvedValue({
+    revision: 0,
+    defaults: {
+      startTime: '17:00',
+      endTime: '22:00',
+      price: 20,
+      currency: 'CAD',
+      min: 11,
+      max: 25,
+    },
+    venues: [],
+    destinations: [],
+  });
+  jest.mocked(adminSessions.load).mockResolvedValue({
+    ...session,
+    form: { kind: 'event', field: null, values: { venue: 'Hall' }, dirty: false },
+  });
+
+  const dateTap = privateCallback(`ui:${session.token}:dp:2099-10-04`);
+
+  await personalCallback(dateTap.ctx);
+  expect(dateTap.ctx.adminSession?.form?.values.date).toBe('2099-10-04');
+  expect(dateTap.ctx.adminSession?.form?.dirty).toBe(true);
+
+  jest.mocked(adminSessions.load).mockResolvedValue(dateTap.ctx.adminSession!);
+  const timeTap = privateCallback('ui:newtoken12345678:tp:1800-2300');
+
+  await personalCallback(timeTap.ctx);
+  expect(timeTap.ctx.adminSession?.form?.values.settings).toEqual({
+    startTime: '18:00',
+    endTime: '23:00',
+  });
 });

@@ -15,12 +15,23 @@ export async function field(ctx: BotContext, session: AdminSession, name: string
 
   if (
     !form ||
-    form.deliveryReview ||
+    (form.deliveryReview && !(form.kind === 'broadcast' && name === 'body')) ||
     form.setupReview ||
     form.ai?.connectTarget ||
     !Object.prototype.hasOwnProperty.call(formLabels(form), name)
   ) {
     throw new DraftInputError('Форма недоступна. Откройте /menu.');
+  }
+
+  if (form.kind === 'broadcast' && name === 'body') {
+    const next = await adminSessions.change(session, {
+      form: { ...form, field: 'body', deliveryReview: undefined, reviewed: false },
+    });
+
+    useSession(ctx, next);
+    await showForm(ctx, next);
+
+    return;
   }
 
   if (name === 'notifications') {
@@ -66,5 +77,16 @@ export async function preview(ctx: BotContext, session: AdminSession): Promise<v
     return;
   }
 
-  await previewEventForm(ctx, session, form, form.kind);
+  if (
+    form.kind === 'event' ||
+    form.kind === 'edit' ||
+    form.kind === 'venue' ||
+    form.kind === 'defaults'
+  ) {
+    await previewEventForm(ctx, session, form, form.kind);
+
+    return;
+  }
+
+  throw new DraftInputError('Предпросмотр для этой формы недоступен.');
 }

@@ -5,9 +5,14 @@ import { adminSessions } from '../adminSessions';
 import { DraftInputError } from '../../../utils/input';
 import { button, panel, useSession } from './context';
 import { choices, home } from './screens';
-import { showEvent } from '../../events/commands/eventDiscovery';
-import { showForm } from './forms';
+import { showEvent, showEvents } from '../../events/commands/eventDiscovery';
+import { replaceForm, showForm, showTimePicker } from './forms';
 import { field, preview } from './formActions';
+import { eventDrafts } from '../../events/eventDrafts';
+import { applyQuickDate, applyQuickTime, formHours } from '../commands/adminFormValues';
+import { QUICK_TIME_PRESETS } from '../commands/quickSchedule';
+import { actor } from './context';
+import type { AdvancedGroup } from '../adminSessionService';
 import { eventMenuAction, confirmEventForm } from '../../events/commands/eventMenu';
 import {
   organisationMenuAction,
@@ -90,6 +95,10 @@ export async function formParent(
 
   if (parent === 'event' && typeof form?.values.eventId === 'number') {
     await showEvent(ctx, form.values.eventId);
+  } else if (parent === 'events') {
+    const position = ctx.eventList ?? session.event_list ?? { past: false, page: 0, search: '' };
+
+    await showEvents(ctx, position.past, position.page, position.search);
   } else if (parent === 'orgs') {
     await choices(ctx, session);
   } else {
@@ -138,6 +147,124 @@ export async function dispatch(
       return;
     }
 
+    case 'swkeep': {
+      if (!form) {
+        await home(ctx, session);
+
+        return;
+      }
+
+      const { pendingSwitch: _ignored, ...rest } = form;
+
+      session = await adminSessions.change(session, { form: rest });
+      useSession(ctx, session);
+      await showForm(ctx, session);
+
+      return;
+    }
+
+    case 'swnew': {
+      const pending = form?.pendingSwitch;
+
+      if (!pending) {
+        await home(ctx, session);
+
+        return;
+      }
+
+      const initialField =
+        pending.kind === 'event_search'
+          ? 'query'
+          : pending.kind === 'player_add'
+            ? 'playerName'
+            : pending.kind === 'broadcast'
+              ? 'body'
+              : null;
+
+      await replaceForm(ctx, session, pending.kind, pending.values, initialField);
+
+      return;
+    }
+
+    case 'swback': {
+      if (form?.pendingSwitch) {
+        const { pendingSwitch: _ignored, ...rest } = form;
+
+        session = await adminSessions.change(session, { form: rest });
+        useSession(ctx, session);
+      }
+
+      await home(ctx, session);
+
+      return;
+    }
+
+    case 'dp': {
+      if (!form || !['event', 'edit'].includes(form.kind) || !value) {
+        throw new DraftInputError('Форма недоступна.');
+      }
+
+      const config = await eventDrafts.configuration(actor(session));
+      const hours = formHours(form, config.defaults, config.venues);
+      const updated = applyQuickDate(form, value, hours);
+
+      session = await adminSessions.change(session, { form: updated });
+      useSession(ctx, session);
+      await showForm(ctx, session);
+
+      return;
+    }
+
+    case 'timepick':
+
+    case 'timemanual': {
+      if (!form || !['event', 'edit', 'venue', 'defaults'].includes(form.kind)) {
+        throw new DraftInputError('Форма недоступна.');
+      }
+
+      await showTimePicker(ctx, session, action === 'timemanual');
+
+      return;
+    }
+
+    case 'tp': {
+      if (!form || !['event', 'edit', 'venue', 'defaults'].includes(form.kind)) {
+        throw new DraftInputError('Форма недоступна.');
+      }
+
+      const preset = QUICK_TIME_PRESETS.find((item) => item.id === value);
+
+      if (!preset) {
+        throw new DraftInputError('Некорректный интервал времени.');
+      }
+
+      const updated = applyQuickTime(form, preset.startTime, preset.endTime);
+
+      session = await adminSessions.change(session, { form: updated });
+      useSession(ctx, session);
+      await showForm(ctx, session);
+
+      return;
+    }
+
+    case 'adv': {
+      if (!form || !['event', 'edit'].includes(form.kind)) {
+        throw new DraftInputError('Форма недоступна.');
+      }
+
+      const group = (
+        ['menu', 'pricing', 'limits', 'delivery'].includes(value || '') ? value : 'menu'
+      ) as AdvancedGroup;
+
+      session = await adminSessions.change(session, {
+        form: { ...form, field: null, advanced: true, advancedGroup: group },
+      });
+      useSession(ctx, session);
+      await showForm(ctx, session);
+
+      return;
+    }
+
     case 'advanced':
 
     case 'basic': {
@@ -146,7 +273,15 @@ export async function dispatch(
       }
 
       session = await adminSessions.change(session, {
-        form: { ...form, field: null, advanced: action === 'advanced' },
+        form: {
+          ...form,
+          field: null,
+          advanced: action === 'advanced',
+          advancedGroup:
+            action === 'advanced' && (form.kind === 'event' || form.kind === 'edit')
+              ? 'menu'
+              : undefined,
+        },
       });
       useSession(ctx, session);
       await showForm(ctx, session);

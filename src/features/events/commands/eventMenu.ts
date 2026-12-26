@@ -112,7 +112,7 @@ export async function eventMenuAction(
       }
 
       session = await adminSessions.change(session, {
-        form: { ...form, values, field: null, draftId: undefined, reviewed: false },
+        form: { ...form, values, field: null, draftId: undefined, reviewed: false, dirty: true },
       });
       useSession(ctx, session);
       await showForm(ctx, session);
@@ -175,7 +175,7 @@ export async function eventFormField(
         : { ...form.values, [form.kind === 'venue' ? 'defaults' : 'settings']: changed };
 
     const next = await adminSessions.change(session, {
-      form: { ...form, values, draftId: undefined },
+      form: { ...form, values, draftId: undefined, dirty: true },
     });
 
     useSession(ctx, next);
@@ -191,7 +191,7 @@ export async function previewEventForm(
   ctx: BotContext,
   session: AdminSession,
   form: AdminForm,
-  kind: Exclude<AdminForm['kind'], 'org_create' | 'admin_add'>,
+  kind: 'event' | 'edit' | 'venue' | 'defaults',
 ): Promise<void> {
   const result = await eventDrafts.prepare(actor(session), kind, form.values);
 
@@ -204,10 +204,10 @@ export async function previewEventForm(
     ctx,
     result.text,
     new InlineKeyboard()
-      .text(form.kind === 'event' ? 'Опубликовать' : 'Сохранить', button(next, 'confirm'))
+      .text(form.kind === 'event' ? '🚀 Опубликовать' : '✅ Сохранить', button(next, 'confirm'))
       .row()
-      .text('← Назад', button(next, 'back'))
-      .text('Отмена', button(next, 'cancel')),
+      .text('✏️ Изменить', button(next, 'back'))
+      .text('✖ Отмена', button(next, 'cancel')),
     result.id,
   );
 }

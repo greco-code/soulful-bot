@@ -72,11 +72,33 @@ export function formLabels(form: AdminForm): Record<string, string> {
   }
 
   if (form.kind === 'org_create') {
-    return { name: 'Название организации', adminId: 'Первый администратор' };
+    return { name: 'Название клуба', adminId: 'Первый администратор' };
+  }
+
+  if (form.kind === 'event_search') {
+    return { query: 'Дата (ДД.ММ или ГГГГ-ММ-ДД) или название площадки' };
+  }
+
+  if (form.kind === 'player_add') {
+    return { playerName: 'Имя игрока' };
+  }
+
+  if (form.kind === 'broadcast') {
+    return { body: 'Текст сообщения участникам' };
+  }
+
+  if (form.kind === 'bind_wizard') {
+    return { name: 'Название чата или темы' };
   }
 
   return { userId: 'Telegram ID администратора' };
 }
+
+export const advancedGroupFields: Record<'pricing' | 'limits' | 'delivery', string[]> = {
+  pricing: ['price', 'currency', 'payment'],
+  limits: ['min', 'max', 'endDate', 'template', 'registrationText'],
+  delivery: ['announcementTemplate', 'announcementLink', 'notifications', 'pins'],
+};
 
 export function visibleFormLabels(
   form: AdminForm,
@@ -86,6 +108,22 @@ export function visibleFormLabels(
 
   if (!['event', 'edit', 'defaults'].includes(form.kind)) {
     return labels;
+  }
+
+  if (form.kind === 'defaults') {
+    const basicDefaults = ['price', 'payment', 'min', 'max', 'startTime', 'endTime'];
+
+    return Object.fromEntries(
+      Object.entries(labels).filter(([key]) =>
+        form.advanced ? !basicDefaults.includes(key) : basicDefaults.includes(key),
+      ),
+    );
+  }
+
+  if (form.advanced && form.advancedGroup && form.advancedGroup !== 'menu') {
+    const allowed = advancedGroupFields[form.advancedGroup];
+
+    return Object.fromEntries(Object.entries(labels).filter(([key]) => allowed.includes(key)));
   }
 
   const basic = [
@@ -220,5 +258,74 @@ export function applyFormInput(
     }
   }
 
-  return { ...form, field: null, values, draftId: undefined, reviewed: false };
+  return { ...form, field: null, values, draftId: undefined, reviewed: false, dirty: true };
+}
+
+export function applyQuickDate(
+  form: AdminForm,
+  isoDate: string,
+  hours: Hours = {},
+  now = new Date(Date.now()),
+): AdminForm {
+  if (form.kind !== 'event' && form.kind !== 'edit') {
+    throw new DraftInputError('Выбор даты доступен только для игры.');
+  }
+
+  const validated = resolveEventDate(isoDate, torontoDate(now));
+  const values: Record<string, unknown> = { ...form.values, date: validated, endDate: validated };
+  const settings = object(values.settings ?? {});
+
+  const { startTime, endTime } = parseSettings({
+    startTime: settings.startTime ?? hours.startTime,
+    endTime: settings.endTime ?? hours.endTime,
+  });
+
+  if (startTime) {
+    const startsAt = torontoInstant(validated, startTime);
+    const endsAt = endTime ? torontoInstant(validated, endTime) : undefined;
+
+    if (endsAt) {
+      validateSchedule(startsAt, endsAt, form.kind === 'event', now.getTime());
+    } else if (form.kind === 'event' && Date.parse(startsAt) <= now.getTime()) {
+      throw new DraftInputError(
+        'Начало должно быть в будущем. Выберите другую дату или измените время начала.',
+      );
+    }
+  }
+
+  return { ...form, field: null, values, draftId: undefined, reviewed: false, dirty: true };
+}
+
+export function applyQuickTime(
+  form: AdminForm,
+  startTime: string,
+  endTime: string,
+  now = new Date(Date.now()),
+): AdminForm {
+  const patch = parseSettings({ startTime, endTime });
+  const values = { ...form.values };
+
+  if (form.kind === 'defaults') {
+    Object.assign(values, patch);
+  } else {
+    const holder = form.kind === 'venue' ? 'defaults' : 'settings';
+
+    values[holder] = {
+      ...(typeof values[holder] === 'object' && values[holder] !== null ? values[holder] : {}),
+      ...patch,
+    };
+  }
+
+  if ((form.kind === 'event' || form.kind === 'edit') && typeof values.date === 'string') {
+    const startsAt = torontoInstant(values.date, startTime);
+
+    const endsAt = torontoInstant(
+      typeof values.endDate === 'string' ? values.endDate : values.date,
+      endTime,
+    );
+
+    validateSchedule(startsAt, endsAt, form.kind === 'event', now.getTime());
+  }
+
+  return { ...form, field: null, values, draftId: undefined, reviewed: false, dirty: true };
 }
