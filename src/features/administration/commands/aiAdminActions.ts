@@ -135,7 +135,16 @@ export async function dispatchAiAction(
         referenceTime,
         latestInput,
         venueNames,
-        { isRefinement: true },
+        {
+          isRefinement: true,
+          savedTextDefaults: {
+            payment: matchedVenue?.defaults.payment ?? configuration.defaults.payment,
+            template: matchedVenue?.defaults.template ?? configuration.defaults.template,
+            announcementTemplate:
+              matchedVenue?.defaults.announcementTemplate ??
+              configuration.defaults.announcementTemplate,
+          },
+        },
       );
       const preview = await eventDrafts.prepare(owner, draftKind, draftValues);
 
@@ -652,7 +661,14 @@ export async function dispatchAiAction(
   const venueNames = venues.flatMap((row) => [row.name, ...row.aliases]);
 
   try {
-    const draftValues = eventRequestValues(intent, base, referenceTime, request, venueNames);
+    const draftValues = eventRequestValues(intent, base, referenceTime, request, venueNames, {
+      savedTextDefaults: {
+        payment: venue?.defaults.payment ?? configuration.defaults.payment,
+        template: venue?.defaults.template ?? configuration.defaults.template,
+        announcementTemplate:
+          venue?.defaults.announcementTemplate ?? configuration.defaults.announcementTemplate,
+      },
+    });
     const preview = await eventDrafts.prepare(owner, kind, draftValues);
 
     await review(ctx, session, kind, draftValues, preview, request, referenceTime);

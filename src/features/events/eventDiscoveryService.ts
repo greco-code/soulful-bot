@@ -141,8 +141,13 @@ export class EventDiscoveryService {
            FROM events e
            CROSS JOIN LATERAL (
              SELECT count(*) FILTER(WHERE user_id IS NOT NULL)::INTEGER AS registered,
-             count(*) FILTER(WHERE guest_of_user_id IS NOT NULL)::INTEGER AS guests,
-             count(*) FILTER(WHERE user_id IS NULL AND guest_of_user_id IS NULL)::INTEGER AS manual
+             count(*) FILTER(
+               WHERE guest_of_user_id IS NOT NULL
+                  OR (user_id IS NULL AND guest_of_user_id IS NULL AND name ~ ' \\(\\+1(?: #[2-9]\\d*)?\\)$')
+             )::INTEGER AS guests,
+             count(*) FILTER(
+               WHERE user_id IS NULL AND guest_of_user_id IS NULL AND name !~ ' \\(\\+1(?: #[2-9]\\d*)?\\)$'
+             )::INTEGER AS manual
              FROM attendees WHERE event_id=e.id
            ) stats
            WHERE e.organisation_id=$1 AND e.id=$2`,
@@ -181,9 +186,30 @@ export class EventDiscoveryService {
         await client.query<RemovableAttendee>(
           `SELECT a.id, a.name, a.user_id,
            (SELECT count(*)::INTEGER FROM attendees g
-            WHERE g.event_id = a.event_id AND g.guest_of_user_id = a.user_id AND a.user_id IS NOT NULL) AS guests
+            WHERE g.event_id = a.event_id AND (
+              (a.user_id IS NOT NULL AND g.guest_of_user_id = a.user_id)
+              OR (
+                a.user_id IS NULL
+                AND g.user_id IS NULL
+                AND g.guest_of_user_id IS NULL
+                AND g.name ~ ' \\(\\+1(?: #[2-9]\\d*)?\\)$'
+                AND lower(regexp_replace(g.name, ' \\(\\+1(?: #[2-9]\\d*)?\\)$', '')) = lower(a.name)
+              )
+            )) AS guests
            FROM attendees a
-           WHERE a.event_id = $1 AND a.guest_of_user_id IS NULL
+           WHERE a.event_id = $1
+             AND a.guest_of_user_id IS NULL
+             AND NOT (
+               a.user_id IS NULL
+               AND a.name ~ ' \\(\\+1(?: #[2-9]\\d*)?\\)$'
+               AND EXISTS (
+                 SELECT 1 FROM attendees h
+                 WHERE h.event_id = a.event_id
+                   AND h.user_id IS NULL
+                   AND h.guest_of_user_id IS NULL
+                   AND lower(h.name) = lower(regexp_replace(a.name, ' \\(\\+1(?: #[2-9]\\d*)?\\)$', ''))
+               )
+             )
            ORDER BY a.id
            LIMIT 9 OFFSET $2`,
           [eventId, page * 8],
@@ -202,7 +228,16 @@ export class EventDiscoveryService {
         await client.query<RemovableAttendee>(
           `SELECT a.id, a.name, a.user_id,
            (SELECT count(*)::INTEGER FROM attendees g
-            WHERE g.event_id = a.event_id AND g.guest_of_user_id = a.user_id AND a.user_id IS NOT NULL) AS guests
+            WHERE g.event_id = a.event_id AND (
+              (a.user_id IS NOT NULL AND g.guest_of_user_id = a.user_id)
+              OR (
+                a.user_id IS NULL
+                AND g.user_id IS NULL
+                AND g.guest_of_user_id IS NULL
+                AND g.name ~ ' \\(\\+1(?: #[2-9]\\d*)?\\)$'
+                AND lower(regexp_replace(g.name, ' \\(\\+1(?: #[2-9]\\d*)?\\)$', '')) = lower(a.name)
+              )
+            )) AS guests
            FROM attendees a
            JOIN events e ON e.id = a.event_id
            WHERE e.organisation_id = $1 AND a.event_id = $2 AND a.id = $3 AND a.guest_of_user_id IS NULL`,
@@ -364,8 +399,13 @@ export class EventDiscoveryService {
           `SELECT ${eventColumns},(e.snapshot->'snapshot'->'settings'->>'min')::INTEGER AS minimum,
          stats.registered,stats.guests,stats.manual FROM events e
          CROSS JOIN LATERAL (SELECT count(*) FILTER(WHERE user_id IS NOT NULL)::INTEGER AS registered,
-         count(*) FILTER(WHERE guest_of_user_id IS NOT NULL)::INTEGER AS guests,
-         count(*) FILTER(WHERE user_id IS NULL AND guest_of_user_id IS NULL)::INTEGER AS manual
+         count(*) FILTER(
+           WHERE guest_of_user_id IS NOT NULL
+              OR (user_id IS NULL AND guest_of_user_id IS NULL AND name ~ ' \\(\\+1(?: #[2-9]\\d*)?\\)$')
+         )::INTEGER AS guests,
+         count(*) FILTER(
+           WHERE user_id IS NULL AND guest_of_user_id IS NULL AND name !~ ' \\(\\+1(?: #[2-9]\\d*)?\\)$'
+         )::INTEGER AS manual
          FROM attendees WHERE event_id=e.id) stats
          WHERE e.id=$2 AND e.organisation_id=$1`,
           [actor.organisationId, eventId],
@@ -401,7 +441,10 @@ export class EventDiscoveryService {
 
         return (
           await client.query<RosterEntry>(
-            `SELECT name,guest_of_user_id IS NOT NULL AS guest,count(*) OVER()::INTEGER AS total
+            `SELECT name,
+             (guest_of_user_id IS NOT NULL
+               OR (user_id IS NULL AND guest_of_user_id IS NULL AND name ~ ' \\(\\+1(?: #[2-9]\\d*)?\\)$')) AS guest,
+             count(*) OVER()::INTEGER AS total
          FROM attendees WHERE event_id=$1 ORDER BY COALESCE(guest_of_user_id,user_id),user_id NULLS LAST,id LIMIT 11 OFFSET $2`,
             [eventId, page * 10],
           )

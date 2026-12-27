@@ -44,6 +44,25 @@ export interface AttendanceResult {
   replayed: boolean;
 }
 
+const MANUAL_GUEST_SUFFIX_RE = / \(\+1(?: #[2-9]\d*)?\)$/;
+
+export function isManualGuestOf(
+  row: { user_id: string | null; guest_of_user_id: string | null; name: string },
+  hostName: string,
+): boolean {
+  if (row.user_id !== null || row.guest_of_user_id !== null) {
+    return false;
+  }
+
+  if (!MANUAL_GUEST_SUFFIX_RE.test(row.name)) {
+    return false;
+  }
+
+  const stripped = row.name.replace(MANUAL_GUEST_SUFFIX_RE, '');
+
+  return stripped.toLocaleLowerCase('ru-RU') === hostName.toLocaleLowerCase('ru-RU');
+}
+
 interface Attendee {
   id: number;
   user_id: string | null;
@@ -384,7 +403,10 @@ export class AttendanceService {
           removed = rows.filter(
             (row) =>
               row.id === target.id ||
-              (target.user_id !== null && row.guest_of_user_id === target.user_id),
+              (target.user_id !== null && row.guest_of_user_id === target.user_id) ||
+              (target.user_id === null &&
+                target.guest_of_user_id === null &&
+                isManualGuestOf(row, target.name)),
           );
         }
       }

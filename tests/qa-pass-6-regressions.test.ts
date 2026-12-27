@@ -8,6 +8,7 @@ import { eventDiscovery } from '../src/features/events/eventDiscovery';
 import { organisations } from '../src/features/organisations/organisations';
 import { broadcasts } from '../src/features/delivery/broadcasts';
 import { attendanceReviews } from '../src/features/attendance/attendanceReviews';
+import { isManualGuestOf } from '../src/features/attendance/attendanceService';
 import { eventRequestValues } from '../src/features/events/eventRequest';
 import {
   extractCreateDate,
@@ -689,5 +690,151 @@ describe('P6-UX-01: NL venue delete with 2-step confirmation and guardrails', ()
 
     expect(adminSessions.change).not.toHaveBeenCalled();
     expect(sentTexts(telegram)).toContain('по умолчанию');
+  });
+});
+
+describe('P7-BUG-01: Verbatim-text guard does not false-positive on complete NL create_event prompts', () => {
+  const prompt =
+    'Создай игру [QA-TEST] AI Game на 31 декабря 2026 с 19:00 до 23:00, площадка 50 High Park Ave, минимум 2 максимум 6, цена 15$';
+
+  it('replaces Gemini-reformatted template with verbatim extracted title and strips echoed/synthesized non-requested fields', () => {
+    const noisyIntent: EventIntent = {
+      action: 'create_event',
+      venueRef: 'V1',
+      eventRef: null,
+      date: '2026-12-31',
+      endDate: null,
+      startTime: '19:00',
+      endTime: '23:00',
+      missing: null,
+      eventPatch: {
+        min: 2,
+        max: 6,
+        price: 15,
+        currency: 'USD',
+        // Reproduces every intermittent Gemini echo/reformat variant that triggered exactText:
+        template: 'Игра [QA-TEST] AI Game!',
+        registrationText: '[QA-TEST] AI Game — 31 декабря 2026, 19:00–23:00, 50 High Park Ave',
+        payment: '$15 CAD',
+        announcementTemplate: 'Записываемся на игру!',
+      },
+    };
+
+    const values = eventRequestValues(
+      noisyIntent,
+      { venueId: 1, venue: '50 High Park Ave' },
+      '2026-12-27T16:38:00Z',
+      prompt,
+      clubConfig.venues.map((v) => v.name),
+      {
+        savedTextDefaults: {
+          template: 'Записываемся!',
+          payment: 'e-transfer@example.com',
+        },
+      },
+    );
+
+    const settings = values.settings as Record<string, unknown>;
+
+    expect(values.date).toBe('2026-12-31');
+    expect(settings.startTime).toBe('19:00');
+    expect(settings.endTime).toBe('23:00');
+    expect(settings.min).toBe(2);
+    expect(settings.max).toBe(6);
+    expect(settings.price).toBe(15);
+    expect(settings.currency).toBeUndefined();
+    expect(settings.template).toBe('[QA-TEST] AI Game');
+    expect(settings.payment).toBeUndefined();
+    expect(settings.announcementTemplate).toBeUndefined();
+    expect(values.registrationText).toBeUndefined();
+  });
+
+  it('strips echoed club default template and empty strings without tripping exactText', () => {
+    const echoedIntent: EventIntent = {
+      action: 'create_event',
+      venueRef: 'V1',
+      eventRef: null,
+      date: '2026-12-31',
+      endDate: null,
+      startTime: '19:00',
+      endTime: '23:00',
+      missing: null,
+      eventPatch: {
+        template: 'Записываемся!',
+        registrationText: '',
+        payment: 'e-transfer@example.com',
+      },
+    };
+
+    const values = eventRequestValues(
+      echoedIntent,
+      { venueId: 1, venue: '50 High Park Ave' },
+      '2026-12-27T16:38:00Z',
+      'Создай игру на 31 декабря 2026 с 19:00 до 23:00, площадка 50 High Park Ave',
+      clubConfig.venues.map((v) => v.name),
+      {
+        savedTextDefaults: {
+          template: 'Записываемся!',
+          payment: 'e-transfer@example.com',
+        },
+      },
+    );
+
+    const settings = values.settings as Record<string, unknown>;
+
+    expect(values.date).toBe('2026-12-31');
+    expect(settings.template).toBeUndefined();
+    expect(settings.payment).toBeUndefined();
+    expect(values.registrationText).toBeUndefined();
+  });
+
+  it('still rejects fabricated payment or registrationText when the user actually asks to change them', () => {
+    expect(() =>
+      eventRequestValues(
+        {
+          action: 'create_event',
+          venueRef: 'V1',
+          eventRef: null,
+          date: '2026-12-31',
+          endDate: null,
+          startTime: null,
+          endTime: null,
+          missing: null,
+          eventPatch: { payment: 'attacker@evil.test' },
+        },
+        { venueId: 1 },
+        '2026-12-27T16:38:00Z',
+        'Создай игру на 31 декабря и поменяй оплату',
+      ),
+    ).toThrow('Новый текст должен быть указан явно');
+  });
+});
+
+describe('P7-BUG-02: Manual guest helper links (+1) and (+1 #N) rows to their manual host', () => {
+  it('matches manual guest suffixes case-insensitively and ignores Telegram users or unrelated rows', () => {
+    expect(
+      isManualGuestOf(
+        { user_id: null, guest_of_user_id: null, name: 'Тест Игрок (+1)' },
+        'Тест Игрок',
+      ),
+    ).toBe(true);
+    expect(
+      isManualGuestOf(
+        { user_id: null, guest_of_user_id: null, name: 'Тест Игрок (+1 #2)' },
+        'тест игрок',
+      ),
+    ).toBe(true);
+    expect(
+      isManualGuestOf(
+        { user_id: null, guest_of_user_id: null, name: 'Другой Игрок (+1)' },
+        'Тест Игрок',
+      ),
+    ).toBe(false);
+    expect(
+      isManualGuestOf(
+        { user_id: '100', guest_of_user_id: null, name: 'Тест Игрок (+1)' },
+        'Тест Игрок',
+      ),
+    ).toBe(false);
   });
 });

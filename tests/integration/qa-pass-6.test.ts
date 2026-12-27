@@ -5,6 +5,7 @@ import type { InlineKeyboardMarkup, Message, Update, User } from 'grammy/types';
 import { applyMigrations } from '../../src/db/migrations';
 import { OrganisationService } from '../../src/features/organisations/organisationService';
 import { EventDraftService } from '../../src/features/events/eventDraftService';
+import { EventDiscoveryService } from '../../src/features/events/eventDiscoveryService';
 import { AttendanceService } from '../../src/features/attendance/attendanceService';
 import { interpretEvent } from '../../src/ai/gemini';
 
@@ -41,6 +42,7 @@ const pool = new Pool({
 
 const organisations = new OrganisationService(pool);
 const drafts = new EventDraftService(pool);
+const discovery = new EventDiscoveryService(pool);
 const attendance = new AttendanceService(pool);
 
 const botInfo = {
@@ -577,5 +579,108 @@ describe('Pass 6 PostgreSQL integration regressions', () => {
     ]);
 
     expect(rows).toHaveLength(0);
+  });
+
+  it('P7-BUG-02: manual_add +1 reports игроков: 1, гостей: 1 and manual_remove cascades to delete both rows leaving 0 attendees', async () => {
+    const dec31Id = await createEvent('2029-12-31', '19:00', '23:00', venue1Id, 8);
+
+    // 1. Add manual player +1 via NL
+    await sendAdminDm('Добавь Тест Игрок +1 на игру 31 декабря 2029');
+
+    const confirmAdd = findCallback((t) => t.includes('Да'));
+
+    await clickButton(confirmAdd.data, confirmAdd.messageId);
+
+    expect(await attendeeNames(dec31Id)).toEqual(['Тест Игрок', 'Тест Игрок (+1)']);
+
+    // Verify Admin card & summary report игроков: 1 (registered: 0 + manual: 1), гостей: 1
+    const card = await discovery.event(adminActor(), dec31Id);
+
+    expect(card.attendance).toBe(2);
+    expect(card.registered).toBe(0);
+    expect(card.manual).toBe(1);
+    expect(card.guests).toBe(1);
+
+    const summary = await discovery.attendanceSummary(adminActor(), dec31Id);
+
+    expect(summary.manual).toBe(1);
+    expect(summary.guests).toBe(1);
+
+    // Verify removableAttendees links the +1 guest under Тест Игрок (not an unlinked second player)
+    const removable = await discovery.removableAttendees(adminActor(), dec31Id);
+
+    expect(removable).toHaveLength(1);
+    expect(removable[0]).toMatchObject({ name: 'Тест Игрок', guests: 1 });
+
+    // 2. Remove manual player via NL -> MUST cascade-delete Тест Игрок (+1) too (0/8, zero orphans!)
+    calls = [];
+    await sendAdminDm('Убери Тест Игрок с игры 31 декабря 2029');
+
+    const confirmRemove = findCallback((t) => t.includes('Да'));
+
+    await clickButton(confirmRemove.data, confirmRemove.messageId);
+
+    expect(await attendeeNames(dec31Id)).toEqual([]);
+
+    const cardAfter = await discovery.event(adminActor(), dec31Id);
+
+    expect(cardAfter.attendance).toBe(0);
+    expect(cardAfter.manual).toBe(0);
+    expect(cardAfter.guests).toBe(0);
+  });
+
+  it('P7-BUG-01: complete NL create_event succeeds even when Gemini emits reformatted template, synthesized registrationText, and echoed defaults', async () => {
+    jest.mocked(interpretEvent).mockResolvedValueOnce({
+      action: 'create_event',
+      venueRef: 'V1',
+      eventRef: null,
+      date: '2029-12-31',
+      endDate: null,
+      startTime: '19:00',
+      endTime: '23:00',
+      missing: null,
+      eventPatch: {
+        min: 2,
+        max: 6,
+        price: 15,
+        currency: 'USD',
+        template: 'Игра [QA-TEST] AI Game!',
+        registrationText: '[QA-TEST] AI Game 31.12.2029 19:00-23:00',
+        payment: '$15 CAD',
+        announcementTemplate: 'Записываемся!',
+      },
+    });
+
+    await sendAdminDm(
+      'Создай игру [QA-TEST] AI Game на 31 декабря 2029 с 19:00 до 23:00, площадка 50 High Park Ave, минимум 2 максимум 6, цена 15$',
+    );
+
+    expect(allDmTexts()).not.toContain('Новый текст должен быть указан явно');
+
+    const saveBtn = findCallback(
+      (t) => t.includes('Сохранить') || t.includes('Создать') || t.includes('Опубликовать'),
+    );
+
+    await clickButton(saveBtn.data, saveBtn.messageId);
+
+    const { rows } = await pool.query<{
+      starts_at: Date;
+      ends_at: Date;
+      max_attendees: number;
+      description: string;
+      snapshot: { snapshot?: { settings?: Record<string, unknown> } };
+    }>(
+      'SELECT starts_at, ends_at, max_attendees, description, snapshot FROM events ORDER BY id DESC LIMIT 1',
+    );
+
+    expect(rows).toHaveLength(1);
+    expect(rows[0].starts_at.toISOString()).toBe('2030-01-01T00:00:00.000Z');
+    expect(rows[0].ends_at.toISOString()).toBe('2030-01-01T04:00:00.000Z');
+    expect(rows[0].max_attendees).toBe(6);
+    expect(rows[0].snapshot.snapshot?.settings?.min).toBe(2);
+    expect(rows[0].snapshot.snapshot?.settings?.price).toBe(15);
+    expect(rows[0].snapshot.snapshot?.settings?.currency).toBe('CAD');
+    expect(rows[0].snapshot.snapshot?.settings?.payment).toBe('E-transfer на test@example.com');
+    expect(rows[0].description).toContain('[QA-TEST] AI Game');
   });
 });

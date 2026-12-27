@@ -215,6 +215,25 @@ function sanitizeProviderOutput(raw: unknown): unknown {
     copy.venueRef = null;
   }
 
+  if (action === 'create_event' && copy.eventPatch && typeof copy.eventPatch === 'object') {
+    const patch = { ...(copy.eventPatch as Record<string, unknown>) };
+
+    for (const key of [
+      'template',
+      'registrationText',
+      'payment',
+      'announcementTemplate',
+      'location',
+      'address',
+    ]) {
+      if (patch[key] === '') {
+        delete patch[key];
+      }
+    }
+
+    copy.eventPatch = Object.keys(patch).length ? patch : undefined;
+  }
+
   return copy;
 }
 
