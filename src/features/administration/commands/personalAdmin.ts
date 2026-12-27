@@ -515,7 +515,24 @@ export async function personalText(ctx: BotContext, next: () => Promise<void>): 
       const eventId = Number(activeForm.values.eventId);
       const body = text(trimmedInput, 'текст сообщения', 1500);
       const user = actor(ctx.adminSession);
-      const prepared = await broadcasts.prepare(user, eventId, body);
+      let prepared: { id: string; destination: string; count: number };
+
+      try {
+        prepared = await broadcasts.prepare(user, eventId, body);
+      } catch (error) {
+        if (error instanceof DraftInputError && !error.message.includes('слишком длинное')) {
+          const cleared = await adminSessions.change(ctx.adminSession, { form: null });
+
+          useSession(ctx, cleared);
+          await ctx.reply(`⚠️ ${error.message}`, {
+            message_thread_id: ctx.destination?.topic_id || undefined,
+          });
+
+          return;
+        }
+
+        throw error;
+      }
 
       const previewText = `📣 Предпросмотр сообщения в общий чат\n\n⚠️ Будет опубликовано ПУБЛИЧНО в чат (не в ЛС) с упоминанием участников.\nКуда: ${prepared.destination}\nУпоминаний: ${prepared.count}\n\n────────────\n${body}\n────────────`;
 

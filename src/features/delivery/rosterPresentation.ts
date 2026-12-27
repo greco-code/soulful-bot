@@ -1,5 +1,6 @@
 import { escapeHtml } from '../../utils/escapeHtml';
 import { MessageText } from '../../const/index';
+import { normalizeLegacyScheduleHeader } from '../events/eventPresentation';
 
 interface RosterName {
   name: string;
@@ -32,7 +33,8 @@ export function renderRoster(
   closed = false,
 ): string {
   const closedHeader = closed ? '🏁 <b>Игра завершена</b>\n\n' : '';
-  const header = `${description.trim()}\n\n${MessageText.AttendeeList}\n`;
+  const normalizedDescription = normalizeLegacyScheduleHeader(description).trim();
+  const header = `${normalizedDescription}\n\n${MessageText.AttendeeList}\n`;
 
   const total =
     maxAttendees !== undefined

@@ -51,6 +51,7 @@ class Roster {
     let status: AttendanceStatus = 'changed';
     let addition: Person | undefined;
     let removals: Person[] = [];
+    let matchedName: string | undefined;
 
     switch (action.kind) {
       case 'register':
@@ -113,6 +114,7 @@ class Roster {
         } else {
           const selected = matches[0];
 
+          matchedName = selected.name;
           removals = this.people.filter(
             (person) =>
               person === selected ||
@@ -145,6 +147,7 @@ class Roster {
       after: this.people.length,
       maxAttendees: this.capacity,
       replayed: false,
+      ...(matchedName ? { matchedName } : {}),
     };
   }
 }

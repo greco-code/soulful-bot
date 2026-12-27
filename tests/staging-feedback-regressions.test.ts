@@ -1,6 +1,11 @@
 import { aiEvents } from '../src/features/administration/commands/aiEvents';
 import { personalText } from '../src/features/administration/commands/personalAdmin';
-import { aiAttendance, handleAiAttendance } from '../src/features/attendance/commands/aiAttendance';
+import {
+  aiAttendance,
+  aiAttendanceCallback,
+  handleAiAttendance,
+} from '../src/features/attendance/commands/aiAttendance';
+import { DraftInputError } from '../src/utils/input';
 import { attendanceAction } from '../src/features/attendance/attendanceIntent';
 import { attendance } from '../src/features/attendance/attendance';
 import { attendanceReviews } from '../src/features/attendance/attendanceReviews';
@@ -21,6 +26,7 @@ import {
   formatTimeRange12h,
   formatTorontoDate,
   formatTorontoDateTime,
+  normalizeLegacyScheduleHeader,
   settingsSummary,
   venueSummary,
 } from '../src/features/events/eventPresentation';
@@ -31,6 +37,7 @@ import {
   matchDirectRosterQuery,
   matchDirectSelfAttendance,
   parseNameAndGuests,
+  parseRemoveGuestsTarget,
 } from '../src/features/events/nlEventParser';
 import {
   isNameGroundedInRequest,
@@ -742,5 +749,399 @@ describe('Fix 7: Confirmation & clarification audit rules', () => {
     await playerCallback(cb2.ctx);
     expect(attendance.change).not.toHaveBeenCalled();
     expect(JSON.stringify(cb2.telegram.mock.calls)).toContain('p:a:uk:5:ev:0');
+  });
+});
+
+describe('Pass 10 QA fixes (P10-BUG-01, P10-BUG-02, P10-UX-01, P10-UX-02, canonical names)', () => {
+  const actor = {
+    organisationId: 1,
+    actorId: 123,
+    chatId: 123,
+    topicId: 0,
+    privateChat: true,
+    adminSource: true,
+  };
+
+  it('parses partial guest removal across Russian genitive, word numerals, transliterated names, and English', () => {
+    const r1 = matchDirectRosterMutation('удали 2 гостей Алины с игры 28 декабря');
+
+    expect(r1).toMatchObject({ matched: true, kind: 'manual_remove', guests: 2 });
+    expect(matchAttendeeByName([{ name: 'Алина' }], r1.name!)).toEqual([{ name: 'Алина' }]);
+
+    const r2 = matchDirectRosterMutation('удали одного гостя Алины с игры 28 декабря');
+
+    expect(r2).toMatchObject({ matched: true, kind: 'manual_remove', guests: 1 });
+    expect(matchAttendeeByName([{ name: 'Алина' }], r2.name!)).toEqual([{ name: 'Алина' }]);
+
+    expect(matchDirectRosterMutation('убери 1 гостя Максима')).toEqual({
+      matched: true,
+      kind: 'manual_remove',
+      name: 'Максим',
+      guests: 1,
+    });
+
+    expect(matchDirectRosterMutation('удали 2 гостей Джорджа')).toEqual({
+      matched: true,
+      kind: 'manual_remove',
+      name: 'Джордж',
+      guests: 2,
+    });
+
+    const r3 = matchDirectRosterMutation('убери у Алины двух гостей');
+
+    expect(r3).toMatchObject({ matched: true, kind: 'manual_remove', guests: 2 });
+    expect(matchAttendeeByName([{ name: 'Алина' }], r3.name!)).toEqual([{ name: 'Алина' }]);
+
+    const r4 = matchDirectRosterMutation('удали гостя Оли');
+
+    expect(r4).toMatchObject({ matched: true, kind: 'manual_remove', guests: 1 });
+    expect(matchAttendeeByName([{ name: 'Оля' }], r4.name!)).toEqual([{ name: 'Оля' }]);
+
+    expect(matchDirectRosterMutation('remove 2 guests of Alina from game')).toEqual({
+      matched: true,
+      kind: 'manual_remove',
+      name: 'Alina',
+      guests: 2,
+    });
+
+    // Self-guest removal must NEVER be hijacked as manual_remove
+    expect(matchDirectRosterMutation('удали моего гостя')).toEqual({ matched: false });
+    expect(matchDirectRosterMutation('убери своего гостя')).toEqual({ matched: false });
+    expect(matchDirectRosterMutation('убери гостя')).toEqual({ matched: false });
+    expect(parseRemoveGuestsTarget('моего гостя')).toBeNull();
+
+    // Full host removal still omits guests so host + all guests cascade
+    expect(matchDirectRosterMutation('удали Алину с игры 28 декабря')).toEqual({
+      matched: true,
+      kind: 'manual_remove',
+      name: 'Алину',
+    });
+  });
+
+  it('builds partial manual_remove AttendanceAction from both structured guests and LLM-combined name', () => {
+    expect(
+      attendanceAction(
+        { kind: 'manual_remove', name: 'Алина', guests: 2 },
+        true,
+        'George',
+        'удали 2 гостей Алины с игры 28 декабря',
+      ),
+    ).toEqual({ kind: 'manual_remove', name: 'Алина', guests: 2 });
+
+    expect(
+      attendanceAction(
+        { kind: 'manual_remove', name: '2 гостей Алины' },
+        true,
+        'George',
+        'удали 2 гостей Алины с игры 28 декабря',
+      ),
+    ).toEqual({ kind: 'manual_remove', name: 'Алины', guests: 2 });
+  });
+
+  it('formats partial guest removal and canonical matched attendee names on full removal', async () => {
+    const event = {
+      id: 16,
+      revision: 1,
+      venue: '50 High Park Ave',
+      starts_at: new Date('2026-12-28T22:00:00Z'),
+      ends_at: new Date('2026-12-29T03:00:00Z'),
+      chat_id: '-1001',
+      topic_id: 0,
+      message_id: 107,
+    };
+
+    jest.mocked(attendanceReviews.get).mockResolvedValue(undefined);
+    jest.mocked(attendance.change).mockResolvedValueOnce({
+      status: 'changed',
+      before: 8,
+      after: 6,
+      maxAttendees: 25,
+      replayed: false,
+      matchedName: 'Алина',
+    });
+
+    const partial = context({
+      update_id: 301,
+      message: {
+        message_id: 301,
+        date: 0,
+        chat: { id: 123, type: 'private', first_name: 'George' },
+        from: user,
+        text: 'удали 2 гостей Алины с игры 28 декабря',
+      },
+    });
+
+    await handleAiAttendance(
+      partial.ctx,
+      {
+        action: 'attendance',
+        venueRef: null,
+        eventRef: 'E1',
+        date: null,
+        endDate: null,
+        startTime: null,
+        endTime: null,
+        missing: null,
+        attendance: { kind: 'manual_remove', name: 'Алины', guests: 2 },
+      },
+      'удали 2 гостей Алины с игры 28 декабря',
+      actor,
+      [event],
+    );
+
+    const partialCalls = partial.telegram.mock.calls as unknown[][];
+
+    const partialReply = String(
+      (partialCalls.find((call) => call[1] === 'sendMessage')?.[2] as { text?: string } | undefined)
+        ?.text ?? '',
+    );
+
+    expect(partialReply).toContain('✅ Убрано 2 гостя у Алина (6/25).');
+
+    // Canonical matched name echo for "удали джорджа" -> "George"
+    jest.mocked(attendance.change).mockResolvedValueOnce({
+      status: 'changed',
+      before: 7,
+      after: 6,
+      maxAttendees: 25,
+      replayed: false,
+      matchedName: 'George',
+    });
+
+    const removeGeorge = context({
+      update_id: 302,
+      message: {
+        message_id: 302,
+        date: 0,
+        chat: { id: 123, type: 'private', first_name: 'George' },
+        from: user,
+        text: 'удали джорджа',
+      },
+    });
+
+    await handleAiAttendance(
+      removeGeorge.ctx,
+      {
+        action: 'attendance',
+        venueRef: null,
+        eventRef: 'E1',
+        date: null,
+        endDate: null,
+        startTime: null,
+        endTime: null,
+        missing: null,
+        attendance: { kind: 'manual_remove', name: 'джорджа' },
+      },
+      'удали джорджа',
+      actor,
+      [event],
+    );
+
+    const georgeCalls = removeGeorge.telegram.mock.calls as unknown[][];
+
+    const georgeReply = String(
+      (georgeCalls.find((call) => call[1] === 'sendMessage')?.[2] as { text?: string } | undefined)
+        ?.text ?? '',
+    );
+
+    expect(georgeReply).toContain('✅ George удалён(а) с игры (6/25).');
+    expect(georgeReply).not.toContain('джорджа');
+
+    // Canonical matched name echo for "удали Максима" + cascaded guests -> "Максим"
+    jest.mocked(attendance.change).mockResolvedValueOnce({
+      status: 'changed',
+      before: 10,
+      after: 7,
+      maxAttendees: 25,
+      replayed: false,
+      matchedName: 'Максим',
+    });
+
+    const removeMaxim = context({
+      update_id: 303,
+      message: {
+        message_id: 303,
+        date: 0,
+        chat: { id: 123, type: 'private', first_name: 'George' },
+        from: user,
+        text: 'удали Максима',
+      },
+    });
+
+    await handleAiAttendance(
+      removeMaxim.ctx,
+      {
+        action: 'attendance',
+        venueRef: null,
+        eventRef: 'E1',
+        date: null,
+        endDate: null,
+        startTime: null,
+        endTime: null,
+        missing: null,
+        attendance: { kind: 'manual_remove', name: 'Максима' },
+      },
+      'удали Максима',
+      actor,
+      [event],
+    );
+
+    const maximCalls = removeMaxim.telegram.mock.calls as unknown[][];
+
+    const maximReply = String(
+      (maximCalls.find((call) => call[1] === 'sendMessage')?.[2] as { text?: string } | undefined)
+        ?.text ?? '',
+    );
+
+    expect(maximReply).toContain('✅ Максим и гости (+2 гостя) удалён(а) с игры (7/25).');
+    expect(maximReply).not.toContain('Максима');
+  });
+
+  it('refreshes legacy 24h + (по Торонто) schedule headers while preserving custom registration text (P10-BUG-01)', () => {
+    const legacy = [
+      'Записываемся!',
+      '',
+      '🕐 Понедельник, 28 декабря 2026, 17:00–22:00 (по Торонто)',
+      '',
+      '📍 Адрес: 50 High Park Ave',
+    ].join('\n');
+
+    const rendered = renderRoster(legacy, [{ name: 'Алина', username: '', guest: false }], 25);
+
+    expect(rendered).toContain('🕐 Понедельник, 28 декабря 2026, 5:00 PM–10:00 PM');
+    expect(rendered).not.toContain('17:00–22:00');
+    expect(rendered).not.toContain('(по Торонто)');
+
+    const multiDay =
+      '🕐 Пятница, 31 декабря 2026, 20:00 — Суббота, 1 января 2027, 02:00 (по Торонто)';
+
+    expect(normalizeLegacyScheduleHeader(multiDay)).toBe(
+      '🕐 Пятница, 31 декабря 2026, 8:00 PM — Суббота, 1 января 2027, 2:00 AM',
+    );
+
+    // Custom user-written text without standard "🕐 " line stays completely untouched
+    const custom = 'Приходите в 19:00 играть в мафию! Оплата $20 на месте.';
+
+    expect(normalizeLegacyScheduleHeader(custom)).toBe(custom);
+  });
+
+  it('persists active event context when picking an event via aiatt:e: callback (P10-UX-01)', async () => {
+    const reviewId = '11111111-1111-1111-1111-111111111111';
+
+    const pickedEvent = {
+      id: 16,
+      revision: 1,
+      venue: '50 High Park Ave',
+      starts_at: new Date('2026-12-28T22:00:00Z'),
+      ends_at: new Date('2026-12-29T03:00:00Z'),
+      chat_id: '-1001',
+      topic_id: 0,
+      message_id: 107,
+    };
+
+    jest.mocked(attendanceReviews.lookup).mockResolvedValueOnce({
+      id: reviewId,
+      organisation_id: 1,
+      actor_id: '123',
+      chat_id: '123',
+      topic_id: 0,
+      admin_source: true,
+      request:
+        'Добавь Алину и 5 ее гостей\n\u2063action:{"kind":"manual_add","name":"Алина","guests":5}',
+      message_id: '555',
+      event_id: null,
+      event_revision: null,
+      action: null,
+      target_id: null,
+    });
+    jest.mocked(attendanceReviews.events).mockResolvedValueOnce([pickedEvent]);
+    jest.mocked(attendanceReviews.cancel).mockResolvedValueOnce();
+    jest.mocked(attendance.change).mockResolvedValueOnce({
+      status: 'changed',
+      before: 1,
+      after: 7,
+      maxAttendees: 25,
+      replayed: false,
+    });
+
+    const baseSession: AdminSession = {
+      actor_id: '123',
+      chat_id: '123',
+      topic_id: 0,
+      organisation_id: 1,
+      token: 'tok',
+      revision: 1,
+      form: null,
+      form_expires_at: null,
+    };
+
+    jest.mocked(adminSessions.load).mockResolvedValueOnce(baseSession);
+    jest.mocked(adminSessions.change).mockResolvedValueOnce(baseSession);
+    jest.mocked(adminSessions.rememberPanel).mockResolvedValueOnce();
+    jest.mocked(eventDiscovery.saveCard).mockResolvedValueOnce();
+
+    const cb = context({
+      update_id: 310,
+      callback_query: {
+        id: 'cb-pick',
+        from: user,
+        chat_instance: 'ci',
+        data: `aiatt:e:${reviewId}:16`,
+        message: {
+          message_id: 555,
+          date: 0,
+          chat: { id: 123, type: 'private', first_name: 'George' },
+          text: 'Выберите игру:',
+        },
+      },
+    });
+
+    await aiAttendanceCallback(cb.ctx);
+
+    expect(adminSessions.rememberPanel).toHaveBeenCalledWith(expect.anything(), 555);
+    expect(eventDiscovery.saveCard).toHaveBeenCalledWith(
+      expect.objectContaining({ organisationId: 1, actorId: 123, chatId: 123, topicId: 0 }),
+      555,
+      16,
+    );
+  });
+
+  it('clears pending broadcast form without stray text prompt when 0 Telegram-linked recipients exist (P10-UX-02)', async () => {
+    const reply = makeAdminCtx(
+      '[QA-TEST] Я опаздываю на 10 минут',
+      {
+        input_message_id: 88,
+        form: {
+          kind: 'broadcast',
+          field: 'body',
+          values: { eventId: 16, destinationName: 'Club Chat', recipientCount: 0 },
+          returnTo: 'event',
+          ai: { request: 'Сообщи всем участникам', messageId: 88 },
+        },
+      },
+      88,
+    );
+    const broadcastSession = reply.ctx.adminSession!;
+
+    jest
+      .mocked(broadcasts.prepare)
+      .mockRejectedValueOnce(
+        new DraftInputError('Нет зарегистрированных участников с аккаунтами Telegram.'),
+      );
+    jest.mocked(adminSessions.change).mockResolvedValueOnce({ ...broadcastSession, form: null });
+
+    await personalText(reply.ctx, jest.fn());
+
+    expect(adminSessions.change).toHaveBeenCalledWith(broadcastSession, { form: null });
+
+    const replyCalls = reply.telegram.mock.calls as unknown[][];
+
+    const sentTexts = replyCalls
+      .filter((call) => call[1] === 'sendMessage')
+      .map((call) => String((call[2] as { text?: string } | undefined)?.text ?? ''));
+
+    expect(sentTexts).toHaveLength(1);
+    expect(sentTexts[0]).toContain('Нет зарегистрированных участников с аккаунтами Telegram.');
+    expect(sentTexts[0]).not.toContain('Введите текст сообщения');
   });
 });

@@ -15,7 +15,7 @@ export { isManualGuestOf } from './rosterGrouping';
 export type AttendanceAction =
   | { kind: 'register' | 'add_guest'; name: string }
   | { kind: 'manual_add'; name: string; guests?: number }
-  | { kind: 'manual_remove'; name: string; attendeeId?: number }
+  | { kind: 'manual_remove'; name: string; attendeeId?: number; guests?: number }
   | { kind: 'unregister' | 'remove_guest' };
 
 export interface AttendanceRequest {
@@ -46,6 +46,7 @@ export interface AttendanceResult {
   after: number;
   maxAttendees?: number;
   replayed: boolean;
+  matchedName?: string;
 }
 
 interface Attendee {
@@ -210,7 +211,10 @@ export class AttendanceService {
     }
 
     const guests =
-      action.kind === 'manual_add' && action.guests !== undefined ? action.guests : undefined;
+      (action.kind === 'manual_add' || action.kind === 'manual_remove') &&
+      action.guests !== undefined
+        ? action.guests
+        : undefined;
 
     if (guests !== undefined && (!Number.isInteger(guests) || guests < 1 || guests > 10)) {
       throw new Error('Invalid guest count');
@@ -301,7 +305,9 @@ export class AttendanceService {
           saved.action.kind !== action.kind ||
           ('name' in saved.action ? saved.action.name : undefined) !==
             ('name' in action ? action.name : undefined) ||
-          (saved.action.kind === 'manual_add' ? saved.action.guests : undefined) !== guests ||
+          (saved.action.kind === 'manual_add' || saved.action.kind === 'manual_remove'
+            ? saved.action.guests
+            : undefined) !== guests ||
           saved.admin_source !== review.actor.adminSource
         ) {
           throw new DraftInputError('Предпросмотр устарел. Запросите действие ещё раз.');
@@ -337,6 +343,7 @@ export class AttendanceService {
       let status: AttendanceStatus = 'changed';
       let removed: Attendee[] = [];
       let added: Attendee[] = [];
+      let matchedName: string | undefined;
       const adding = ['register', 'add_guest', 'manual_add'].includes(action.kind);
       const seatsNeeded = action.kind === 'manual_add' ? 1 + (guests ?? 0) : 1;
 
@@ -375,14 +382,25 @@ export class AttendanceService {
         } else {
           const target = matches[0];
 
-          removed = rows.filter(
+          matchedName = target.name;
+
+          const hostGuests = rows.filter(
             (row) =>
-              row.id === target.id ||
               (target.user_id !== null && row.guest_of_user_id === target.user_id) ||
               (target.user_id === null &&
                 target.guest_of_user_id === null &&
                 isManualGuestOf(row, target.name)),
           );
+
+          if (guests !== undefined) {
+            if (!hostGuests.length) {
+              status = 'no_guest';
+            } else {
+              removed = hostGuests.slice(-guests);
+            }
+          } else {
+            removed = [target, ...hostGuests];
+          }
         }
       }
 
@@ -445,6 +463,7 @@ export class AttendanceService {
         after: rows.length + added.length - removed.length,
         maxAttendees: event.max_attendees,
         replayed: false,
+        ...(matchedName ? { matchedName } : {}),
       };
 
       const operation = await client.query<{ id: string }>(

@@ -1,7 +1,7 @@
 import { DraftInputError } from '../../utils/input';
 import type { EventIntent } from '../../ai/eventIntent';
 import type { AttendanceAction } from './attendanceService';
-import { parseNameAndGuests } from '../events/nlEventParser';
+import { parseNameAndGuests, parseRemoveGuestsTarget } from '../events/nlEventParser';
 import { isNameGroundedInRequest, normalizeRussianNameToNominative } from '../events/russianNames';
 
 export function attendanceAction(
@@ -19,12 +19,17 @@ export function attendanceAction(
       throw new DraftInputError('Укажите точное имя участника.');
     }
 
+    const parsedRemove =
+      input.kind === 'manual_remove' ? parseRemoveGuestsTarget(input.name) : null;
+
     const parsed =
-      input.kind === 'manual_add' ? parseNameAndGuests(input.name) : { name: input.name.trim() };
+      input.kind === 'manual_add'
+        ? parseNameAndGuests(input.name)
+        : (parsedRemove ?? { name: input.name.trim(), guests: undefined });
     const rawName = parsed.name.trim();
 
     const name = input.kind === 'manual_add' ? normalizeRussianNameToNominative(rawName) : rawName;
-    const guests = input.kind === 'manual_add' ? (input.guests ?? parsed.guests) : undefined;
+    const guests = input.guests ?? parsed.guests;
 
     if (
       !name ||
@@ -41,7 +46,7 @@ export function attendanceAction(
       return guests ? { kind: 'manual_add', name, guests } : { kind: 'manual_add', name };
     }
 
-    return { kind: 'manual_remove', name };
+    return guests ? { kind: 'manual_remove', name, guests } : { kind: 'manual_remove', name };
   }
 
   if (input.name) {

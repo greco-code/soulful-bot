@@ -23,6 +23,7 @@ import { normalizeRussianNameToNominative } from '../../events/russianNames';
 import { mentionsBot } from '../../../utils/botMention';
 import { chatTopic } from '../../organisations/organisation';
 import { adminSessions } from '../../administration/adminSessions';
+import { eventDiscovery } from '../../events/eventDiscovery';
 import { updateAttendeeList } from '../../../utils/updateList';
 import { logger } from '../../../utils/logger';
 
@@ -98,6 +99,14 @@ function formatGuestsCount(count: number): string {
   return `+${count} ${count === 1 ? 'гость' : count <= 4 ? 'гостя' : 'гостей'}`;
 }
 
+function formatRemovedGuestsPhrase(count: number): string {
+  if (count === 1) {
+    return 'Убран 1 гость';
+  }
+
+  return `Убрано ${count} ${count <= 4 ? 'гостя' : 'гостей'}`;
+}
+
 function formatImmediateResult(
   event: Pick<AttendanceEvent, 'venue' | 'starts_at'>,
   action: AttendanceAction,
@@ -107,6 +116,16 @@ function formatImmediateResult(
   const summary = attendanceMessage(result, action.kind);
 
   if (result.status !== 'changed') {
+    if (
+      result.status === 'no_guest' &&
+      action.kind === 'manual_remove' &&
+      action.guests !== undefined
+    ) {
+      const displayName = result.matchedName ?? action.name;
+
+      return `${header}\n\nУ ${displayName} нет гостей для удаления.`;
+    }
+
     return `${header}\n\n${summary}`;
   }
 
@@ -120,13 +139,75 @@ function formatImmediateResult(
   }
 
   if (action.kind === 'manual_remove') {
+    const displayName = result.matchedName ?? action.name;
+
+    if (action.guests !== undefined) {
+      const removedCount = Math.max(1, result.before - result.after);
+
+      return `${header}\n\n✅ ${formatRemovedGuestsPhrase(removedCount)} у ${displayName}${capacity}.`;
+    }
+
     const removedGuests = Math.max(0, result.before - result.after - 1);
     const guestSuffix = removedGuests > 0 ? ` и гости (${formatGuestsCount(removedGuests)})` : '';
 
-    return `${header}\n\n✅ ${action.name}${guestSuffix} удалён(а) с игры${capacity}.`;
+    return `${header}\n\n✅ ${displayName}${guestSuffix} удалён(а) с игры${capacity}.`;
   }
 
   return `${header}\n\n✅ ${summary}${capacity}`;
+}
+
+async function rememberAttendanceEventContext(
+  ctx: BotContext,
+  actor: AttendanceActor,
+  messageId: number,
+  eventId: number,
+): Promise<void> {
+  if (!actor.adminSource || !messageId) {
+    return;
+  }
+
+  try {
+    let session = ctx.adminSession;
+
+    if (!session) {
+      const loaded = await adminSessions.load(
+        actor.actorId,
+        actor.chatId,
+        undefined,
+        actor.topicId,
+      );
+
+      if (loaded.organisation_id !== actor.organisationId) {
+        return;
+      }
+
+      session = await adminSessions.change(loaded, { form: null });
+      ctx.adminSession = session;
+    }
+
+    if (session.organisation_id !== actor.organisationId) {
+      return;
+    }
+
+    await adminSessions.rememberPanel(session, messageId);
+    await eventDiscovery.saveCard(
+      {
+        organisationId: actor.organisationId,
+        actorId: actor.actorId,
+        chatId: actor.chatId,
+        topicId: actor.topicId,
+        privateChat: actor.privateChat,
+      },
+      messageId,
+      eventId,
+    );
+  } catch (error) {
+    logger.warn('Could not persist active attendance event context', {
+      error,
+      operation: 'ai_attendance_context',
+      eventId,
+    });
+  }
 }
 
 function currentActor(ctx: BotContext): AttendanceActor | undefined {
@@ -302,9 +383,11 @@ export async function handleAiAttendance(
       );
     }
 
-    await ctx.reply(formatImmediateResult(selected, action, result), {
+    const sent = await ctx.reply(formatImmediateResult(selected, action, result), {
       message_thread_id: actor.topicId || undefined,
     });
+
+    await rememberAttendanceEventContext(ctx, actor, sent.message_id, selected.id);
 
     return true;
   }
@@ -473,6 +556,8 @@ export async function aiAttendanceCallback(ctx: BotContext): Promise<void> {
         reply_markup: { inline_keyboard: [] },
       })
       .catch(() => {});
+
+    await rememberAttendanceEventContext(ctx, actor, messageId, event.id);
   } catch (error) {
     logger.warn('AI attendance confirmation callback rejected or failed', {
       error,
@@ -627,9 +712,11 @@ export function aiAttendance(config: AppConfig['ai'], mode: 'all' | 'review' | '
           );
         }
 
-        await ctx.reply(formatImmediateResult(event, review.action, result), {
+        const sent = await ctx.reply(formatImmediateResult(event, review.action, result), {
           message_thread_id: actor.topicId || undefined,
         });
+
+        await rememberAttendanceEventContext(ctx, actor, sent.message_id, event.id);
 
         return;
       }

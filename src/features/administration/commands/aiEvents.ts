@@ -150,20 +150,39 @@ function refineIntentWithDeterministicParsers(
     }
   }
 
-  // Ensure "+N" / "и N ее гостей" on manual_add are never dropped by the LLM.
-  if (
-    raw.action === 'attendance' &&
-    raw.attendance?.kind === 'manual_add' &&
-    !raw.attendance.guests
-  ) {
+  // Ensure "+N" / "и N ее гостей" on manual_add and partial guest counts on manual_remove are never dropped or misclassified by the LLM.
+  if (raw.action === 'attendance' && raw.attendance) {
     const mutation = matchDirectRosterMutation(input);
 
-    if (mutation.matched && mutation.kind === 'manual_add' && mutation.guests) {
+    if (
+      raw.attendance.kind === 'manual_add' &&
+      !raw.attendance.guests &&
+      mutation.matched &&
+      mutation.kind === 'manual_add' &&
+      mutation.guests
+    ) {
       return {
         ...raw,
         attendance: {
           ...raw.attendance,
           name: mutation.name ?? raw.attendance.name,
+          guests: mutation.guests,
+        },
+      };
+    }
+
+    if (
+      (raw.attendance.kind === 'manual_remove' || raw.attendance.kind === 'remove_guest') &&
+      mutation.matched &&
+      mutation.kind === 'manual_remove' &&
+      mutation.guests &&
+      mutation.name
+    ) {
+      return {
+        ...raw,
+        attendance: {
+          kind: 'manual_remove',
+          name: mutation.name,
           guests: mutation.guests,
         },
       };

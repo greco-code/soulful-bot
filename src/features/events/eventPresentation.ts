@@ -46,6 +46,48 @@ export function formatTimeRange12h(startTime: string, endTime?: string | null): 
   return endTime ? `${start}–${formatTime12h(endTime)}` : start;
 }
 
+export function normalizeLegacyScheduleHeader(description: string): string {
+  return description
+    .split('\n')
+    .map((line) => {
+      if (!line.startsWith('🕐 ')) {
+        return line;
+      }
+
+      const withoutTz = line.replace(/\s*\(по Торонто\)\s*$/u, '');
+
+      const multiDay =
+        /^🕐 ([^,\n]+,\s*[^,\n]+),\s*(\d{1,2}:\d{2})\s*[–—-]\s*([^,\n]+,\s*[^,\n]+),\s*(\d{1,2}:\d{2})$/u.exec(
+          withoutTz,
+        );
+
+      if (multiDay) {
+        return `🕐 ${multiDay[1]}, ${formatTime12h(multiDay[2])} — ${multiDay[3]}, ${formatTime12h(multiDay[4])}`;
+      }
+
+      const singleDay = /^🕐 (.+),\s*(\d{1,2}:\d{2})\s*[–—-]\s*(\d{1,2}:\d{2})$/u.exec(withoutTz);
+
+      if (singleDay) {
+        return `🕐 ${singleDay[1]}, ${formatTimeRange12h(singleDay[2], singleDay[3])}`;
+      }
+
+      const bareRange = /^🕐 (\d{1,2}:\d{2})\s*[–—-]\s*(\d{1,2}:\d{2})$/u.exec(withoutTz);
+
+      if (bareRange) {
+        return `🕐 ${formatTimeRange12h(bareRange[1], bareRange[2])}`;
+      }
+
+      const singleTime = /^🕐 (.+,\s*)?(\d{1,2}:\d{2})$/u.exec(withoutTz);
+
+      if (singleTime) {
+        return `🕐 ${singleTime[1] ?? ''}${formatTime12h(singleTime[2])}`;
+      }
+
+      return withoutTz;
+    })
+    .join('\n');
+}
+
 export function formatDateTime12h(value: Date): string {
   const parts = Object.fromEntries(
     new Intl.DateTimeFormat('en-US', {

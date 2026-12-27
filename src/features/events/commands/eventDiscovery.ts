@@ -14,6 +14,7 @@ import { organisations } from '../../organisations/organisations';
 import { eventDiscovery } from '../eventDiscovery';
 import { eventDrafts } from '../eventDrafts';
 import { eventLabel, historyText, isEventEnded } from '../eventDiscoveryValues';
+import { normalizeLegacyScheduleHeader } from '../eventPresentation';
 import { attendance } from '../../attendance/attendance';
 import { updateAttendeeList } from '../../../utils/updateList';
 import { escapeHtml } from '../../../utils/escapeHtml';
@@ -254,7 +255,7 @@ export async function cancelEventAndNotify(
   const cancelled = await eventDrafts.cancelEvent(user, id);
 
   if (cancelled.chatId && cancelled.messageId) {
-    const cancelledPost = `🚫 <b>Игра отменена</b>\n\n${escapeHtml(cancelled.description)}`;
+    const cancelledPost = `🚫 <b>Игра отменена</b>\n\n${escapeHtml(normalizeLegacyScheduleHeader(cancelled.description))}`;
 
     await ctx.api
       .editMessageText(Number(cancelled.chatId), Number(cancelled.messageId), cancelledPost, {

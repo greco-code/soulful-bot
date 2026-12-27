@@ -1363,6 +1363,134 @@ function parseGuestCountToken(token: string): number | null {
   return RUSSIAN_GUEST_WORDS[lower] ?? null;
 }
 
+const SELF_GUEST_HOST_WORDS =
+  /^(?:мо(?:й|его|ему|им|их)|сво(?:й|его|ему|им|их)|последн(?:ий|его|их)|меня|себя|my|own|last)$/iu;
+
+export function parseRemoveGuestsTarget(raw: string): { name: string; guests: number } | null {
+  const trimmed = raw
+    .trim()
+    .replace(/[.,!?]+$/, '')
+    .trim();
+
+  if (!trimmed) {
+    return null;
+  }
+
+  // 1. "2 гостей Алины", "одного гостя Алины", "2 гостей у Алины", "1 гостя от Максима"
+  const countBeforeHost = trimmed.match(
+    /^(\d{1,2}|[а-яё]+)\s+гост(?:я|ей|ь)\s+(?:(?:у|от)\s+)?(.+)$/iu,
+  );
+
+  if (countBeforeHost) {
+    const count = parseGuestCountToken(countBeforeHost[1]);
+    const host = countBeforeHost[2].trim();
+
+    if (
+      count !== null &&
+      count >= 1 &&
+      count <= 10 &&
+      host &&
+      host.length <= 100 &&
+      !SELF_GUEST_HOST_WORDS.test(host) &&
+      !ROSTER_EXCLUDED_OBJECTS.test(host)
+    ) {
+      return { name: host, guests: count };
+    }
+  }
+
+  // 2. "у Алины 2 гостей", "у Максима одного гостя", "от Алины 2 гостей"
+  const hostBeforeCount = trimmed.match(
+    /^(?:у|от)\s+(.+?)\s+(\d{1,2}|[а-яё]+)\s+гост(?:я|ей|ь)$/iu,
+  );
+
+  if (hostBeforeCount) {
+    const host = hostBeforeCount[1].trim();
+    const count = parseGuestCountToken(hostBeforeCount[2]);
+
+    if (
+      count !== null &&
+      count >= 1 &&
+      count <= 10 &&
+      host &&
+      host.length <= 100 &&
+      !SELF_GUEST_HOST_WORDS.test(host) &&
+      !ROSTER_EXCLUDED_OBJECTS.test(host)
+    ) {
+      return { name: host, guests: count };
+    }
+  }
+
+  // 3. Singular without numeral: "гостя Алины", "гостя у Алины", "у Алины гостя"
+  const singleBeforeHost = trimmed.match(/^гост(?:я|ь)\s+(?:(?:у|от)\s+)?(.+)$/iu);
+
+  if (singleBeforeHost) {
+    const host = singleBeforeHost[1].trim();
+
+    if (
+      host &&
+      host.length <= 100 &&
+      !SELF_GUEST_HOST_WORDS.test(host) &&
+      !ROSTER_EXCLUDED_OBJECTS.test(host)
+    ) {
+      return { name: host, guests: 1 };
+    }
+  }
+
+  const singleAfterHost = trimmed.match(/^(?:у|от)\s+(.+?)\s+гост(?:я|ь)$/iu);
+
+  if (singleAfterHost) {
+    const host = singleAfterHost[1].trim();
+
+    if (
+      host &&
+      host.length <= 100 &&
+      !SELF_GUEST_HOST_WORDS.test(host) &&
+      !ROSTER_EXCLUDED_OBJECTS.test(host)
+    ) {
+      return { name: host, guests: 1 };
+    }
+  }
+
+  // 4. English: "2 guests of Alina", "1 guest from George", "Alina's 2 guests"
+  const enOf = trimmed.match(/^(\d{1,2})\s+guests?\s+(?:of|from)\s+(.+)$/iu);
+
+  if (enOf) {
+    const count = Number(enOf[1]);
+    const host = enOf[2].trim();
+
+    if (
+      Number.isInteger(count) &&
+      count >= 1 &&
+      count <= 10 &&
+      host &&
+      host.length <= 100 &&
+      !SELF_GUEST_HOST_WORDS.test(host)
+    ) {
+      return { name: host, guests: count };
+    }
+  }
+
+  const enPossessive = trimmed.match(/^(.+?)'s\s+(\d{1,2})\s+guests?$/iu);
+
+  if (enPossessive) {
+    const host = enPossessive[1].trim();
+    const count = Number(enPossessive[2]);
+
+    if (
+      Number.isInteger(count) &&
+      count >= 1 &&
+      count <= 10 &&
+      host &&
+      host.length <= 100 &&
+      !SELF_GUEST_HOST_WORDS.test(host)
+    ) {
+      return { name: host, guests: count };
+    }
+  }
+
+  return null;
+}
+
 export function matchDirectRosterMutation(rawText: string): DirectRosterMutationMatch {
   const cleaned = rawText
     .replace(/@[a-z0-9_]{3,}/giu, ' ')
@@ -1401,15 +1529,31 @@ export function matchDirectRosterMutation(rawText: string): DirectRosterMutation
     };
   }
 
-  // Remove: "Убери Анна с игры 28 декабря", "Удали джорджа", "Убери Анна"
+  // Remove: "Убери Анна с игры 28 декабря", "Удали джорджа", "Удали 2 гостей Алины с игры 28 декабря"
   const removeMatch = cleaned.match(
-    /^(?:(?:пожалуйста|пж|теперь|и|а)[,\s]+)*(?:убер(?:и|ите)|убрать|удал(?:и|ить|ите)|исключ(?:и|ить|ите)|вычеркн(?:и|уть|ите))\s+(?:(?:игрока|участника)\s+)?(.+?)(?:\s+(?:с|со|из)\s+(?:(?:эт(?:ой|ого)\s+)?(?:игр[ыу]|событи[яе]|вечера|встречи)(?:\s+.*)?))?[!.\s]*$/iu,
+    /^(?:(?:пожалуйста|пж|теперь|и|а)[,\s]+)*(?:убер(?:и|ите)|убрать|удал(?:и|ить|ите)|исключ(?:и|ить|ите)|вычеркн(?:и|уть|ите)|remove|delete)\s+(?:(?:игрока|участника)\s+)?(.+?)(?:\s+(?:с|со|из|на|from)\s+(?:(?:эт(?:ой|ого|у)|the|this)\s+)?(?:игр[ыуе]|событи[яеи]|вечер[ае]?|встреч[ие]|game|event)(?:\s+.*)?|\s+(?:на\s+)?\d{1,2}\s+(?:январ\p{L}*|феврал\p{L}*|март\p{L}*|апрел\p{L}*|ма[яй]|июн\p{L}*|июл\p{L}*|август\p{L}*|сентябр\p{L}*|октябр\p{L}*|ноябр\p{L}*|декабр\p{L}*)(?:\s+\d{4})?)?[!.\s]*$/iu,
   );
 
   if (removeMatch) {
     const rawTarget = removeMatch[1].trim();
 
-    if (!rawTarget || ROSTER_EXCLUDED_OBJECTS.test(rawTarget)) {
+    if (!rawTarget) {
+      return { matched: false };
+    }
+
+    // Check partial guest removal ("2 гостей Алины", "одного гостя Максима", "гостя Алины") before generic exclusions.
+    const partialGuests = parseRemoveGuestsTarget(rawTarget);
+
+    if (partialGuests) {
+      return {
+        matched: true,
+        kind: 'manual_remove',
+        name: normalizeRussianNameToNominative(partialGuests.name),
+        guests: partialGuests.guests,
+      };
+    }
+
+    if (ROSTER_EXCLUDED_OBJECTS.test(rawTarget)) {
       return { matched: false };
     }
 
