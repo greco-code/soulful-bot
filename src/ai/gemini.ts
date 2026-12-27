@@ -36,8 +36,11 @@ ALLOWED ACTIONS:
    - If choices.participantOnly=true: ONLY self attendance (register/unregister/add_guest/remove_guest), show_profile/set_nickname/clear_nickname, list_events, clarify, or unsupported are permitted.
 3. Attendance queries (action="attendance_query", attendanceQuery={kind:summary|roster|history|cancellations,page:0}):
    - summary: counts/free spots/minimum; roster: who is registered ("кто записан", "список игроков", "состав", "покажи новый состав"); cancellations: historical removals; history: all signup changes. Leave mutation patches and date/time/venueRef null. Forbidden when participantOnly=true.
-4. Broadcast (action="notify_attendees", broadcast={text}):
-   - Extract exact message text ("Напиши всем: опаздываю" -> broadcast.text="Опаздываю"). Leave deliveryScope null. Never invent text. Forbidden when participantOnly=true.
+4. Broadcast (action="notify_attendees", broadcast={text} or broadcast=null):
+   - Use action="notify_attendees" whenever the admin asks to write, message, notify, ping, or broadcast to attendees/participants of an event ("Напиши всем участникам игры 1 января", "Отправь сообщение участникам...", "Сделай рассылку участникам...", "Сообщи игрокам...").
+   - If exact message text is provided inline ("Напиши всем: опаздываю", "Напиши участникам игры 1 января \"Привет\""), copy it verbatim into broadcast.text.
+   - If NO message text is provided yet ("Напиши всем участникам игры 1 января"), STILL return action="notify_attendees" with eventRef set and broadcast=null — NEVER invent text, and NEVER classify as edit_event or clarify.
+   - Leave deliveryScope, date/time/venueRef, and all other patches null. Forbidden when participantOnly=true.
 5. Profile (show_profile, set_nickname, clear_nickname):
    - Own nickname in private chat only. ONLY set_nickname when user explicitly asks to set/change their own nickname ("мой ник Vesper", "поставь ник ..."); NEVER treat a bare person's name like "Алина" as set_nickname. Copy exact nickname into profilePatch.nickname. If profileOnly=true, only profile actions, clarify, or unsupported are allowed.
 6. Venues & Defaults: save_venue (venueRef for existing, null for new; no renaming), delete_venue (venueRef or null; leave patches/dates null), show_venues, show_defaults, update_defaults (settingsPatch with explicit changes only; bare "$" never forces USD). Copy text verbatim.
@@ -208,6 +211,18 @@ function sanitizeProviderOutput(raw: unknown): unknown {
 
   if (action === 'notify_attendees') {
     copy.deliveryScope = null;
+
+    if (copy.broadcast && typeof copy.broadcast === 'object') {
+      const rawText = (copy.broadcast as Record<string, unknown>).text;
+
+      if (
+        rawText === null ||
+        rawText === undefined ||
+        (typeof rawText === 'string' && !rawText.trim())
+      ) {
+        copy.broadcast = null;
+      }
+    }
   }
 
   return copy;

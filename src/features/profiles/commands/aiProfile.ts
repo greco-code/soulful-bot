@@ -201,6 +201,44 @@ export async function handleProfileAi(
       throw new DraftInputError('Пришлите точный игровой ник, без изменений.');
     }
 
+    const isExplicitDirectChange =
+      intent.action === 'clear_nickname' || (intent.action === 'set_nickname' && Boolean(nickname));
+
+    if (isExplicitDirectChange) {
+      const fallbackName = `${ctx.from.first_name} ${ctx.from.last_name || ''}`.trim() || undefined;
+
+      await playerProfiles.save(ctx.from.id, nickname ?? null, fallbackName);
+
+      const posts =
+        typeof playerProfiles.affectedUpcomingPosts === 'function'
+          ? await playerProfiles.affectedUpcomingPosts(ctx.from.id)
+          : [];
+
+      for (const post of posts) {
+        await updateAttendeeList(
+          ctx,
+          post.eventId,
+          post.chatId,
+          post.messageId,
+          post.organisationId,
+        );
+      }
+
+      const syncSummary = posts.length
+        ? `Обновлено в ${posts.length} ${posts.length === 1 ? 'предстоящей игре' : 'предстоящих играх'}.`
+        : nickname
+          ? 'Будет использоваться для ваших записей на игры.'
+          : 'Теперь используется ваше имя Telegram.';
+
+      await ctx.reply(
+        nickname
+          ? `✅ Игровой ник сохранён: ${nickname}\n\n${syncSummary}`
+          : `✅ Игровой ник удалён.\n\n${syncSummary}`,
+      );
+
+      return 'handled';
+    }
+
     const pending = await playerProfiles.prepareAiReview(ctx.from.id, nickname, request);
     const keyboard = new InlineKeyboard();
 

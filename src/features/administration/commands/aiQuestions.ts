@@ -7,12 +7,21 @@ import type { EventCard } from '../../events/eventDiscoveryService';
 import { adminSessions } from '../adminSessions';
 
 import { menuMessage } from '../../../utils/menuMessage';
-import { button, useSession } from '../menu/context';
+import { actor, button, useSession } from '../menu/context';
+import { eventDiscovery } from '../../events/eventDiscovery';
+import { formatCompactEventButton } from '../../events/eventDiscoveryValues';
 import {
   showAttendanceSummary,
   showHistory,
   showRoster,
 } from '../../events/commands/eventDiscovery';
+
+const QUERY_KIND_CODE: Record<'summary' | 'roster' | 'history' | 'cancellations', string> = {
+  roster: 'r',
+  summary: 's',
+  history: 'h',
+  cancellations: 'c',
+};
 
 export async function handleAiQuestions(
   ctx: BotContext,
@@ -63,17 +72,39 @@ export async function handleAiQuestions(
 
     useSession(ctx, current);
 
-    const text = !selected
-      ? 'Какое событие? Укажите дату и площадку или ответьте на его карточку.'
-      : 'Что показать: количество участников, состав, выходы или историю записей?';
-
-    const ids = await menuMessage(
-      ctx,
-      `${text}\n\nОтветьте на это сообщение.`,
-      new InlineKeyboard().text('Отмена', button(current, 'cancel')),
+    const activeCandidates = events.filter(
+      (event) => !event.cancelled && !event.registration_deleted,
     );
+    const pickerEvents = (activeCandidates.length ? activeCandidates : events).slice(0, 6);
+    const keyboard = new InlineKeyboard();
+    const showEventPicker = !selected && Boolean(intent.attendanceQuery) && pickerEvents.length > 0;
 
-    await adminSessions.rememberAiMessage(current, ids[ids.length - 1]);
+    if (showEventPicker && intent.attendanceQuery) {
+      const code = QUERY_KIND_CODE[intent.attendanceQuery.kind];
+
+      for (const candidate of pickerEvents) {
+        keyboard
+          .text(formatCompactEventButton(candidate), `ev:qpick:${code}:${candidate.id}`)
+          .row();
+      }
+    }
+
+    keyboard.text('✖ Отмена', button(current, 'cancel'));
+
+    const text = showEventPicker
+      ? 'Выберите игру или укажите дату:'
+      : !selected
+        ? 'Какое событие? Укажите дату и площадку или ответьте на его карточку.\n\nОтветьте на это сообщение.'
+        : 'Что показать: количество участников, состав, выходы или историю записей?\n\nОтветьте на это сообщение.';
+
+    const ids = await menuMessage(ctx, text, keyboard);
+    const lastId = ids[ids.length - 1];
+
+    await adminSessions.rememberAiMessage(current, lastId);
+
+    if (showEventPicker) {
+      await eventDiscovery.saveCard(actor(current), lastId, null);
+    }
 
     return true;
   }

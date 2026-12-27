@@ -260,6 +260,39 @@ export async function handleAiDelivery(
     const broadcastText = groundedModelText ?? extractBroadcastText(request);
 
     if (!broadcastText) {
+      let recipientCount: number;
+
+      if (selected!.attendance === 0) {
+        recipientCount = 0;
+      } else if (typeof selected!.registered === 'number') {
+        recipientCount = selected!.registered;
+      } else {
+        const fullEvent =
+          typeof eventDiscovery.event === 'function'
+            ? await Promise.resolve(eventDiscovery.event(owner, eventId!)).catch(() => undefined)
+            : undefined;
+
+        recipientCount =
+          typeof fullEvent?.registered === 'number' ? fullEvent.registered : selected!.attendance;
+      }
+
+      if (recipientCount === 0) {
+        if (session.form) {
+          const cleared = await adminSessions.change(session, { form: null });
+
+          useSession(ctx, cleared);
+        }
+
+        await ctx.reply(
+          `⚠️ ${label}\n\nНет зарегистрированных участников с аккаунтами Telegram — рассылка невозможна.`,
+          {
+            message_thread_id: ctx.adminActor?.topicId || ctx.destination?.topic_id || undefined,
+          },
+        );
+
+        return true;
+      }
+
       const current = await adminSessions.change(session, {
         newForm: !session.form,
         form: {
@@ -268,7 +301,7 @@ export async function handleAiDelivery(
           values: {
             eventId: eventId!,
             destinationName: selected?.destination_name ?? '',
-            recipientCount: selected?.registered ?? 0,
+            recipientCount,
           },
           returnTo: 'event',
           ai: { request },

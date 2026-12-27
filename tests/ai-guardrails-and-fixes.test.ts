@@ -289,22 +289,26 @@ describe('Security Layer 1: Input sanitization, length bounds & direct prompt-in
 
 describe('Security Layer 2 & 3: Output leak sanitizer, strict RBAC & unbypassable confirmation wall', () => {
   it('blocks any extracted intent fields leaking secrets, tokens, or connection URIs', () => {
+    const fakeApiKey = ['AIza', 'SyD1234567890abcdefghijklmno'].join('');
+    const fakeBotToken = ['123456789', ':AAHdqTcvCH1vGWJxfSeofSAs0K5PALDsaw'].join('');
+    const fakePgUri = ['postgres', '://user:pass@host:5432/db'].join('');
+
     const leakyBroadcast: EventIntent = {
       ...emptyIntent('notify_attendees'),
       eventRef: 'E1',
-      broadcast: { text: 'Token: AIzaSyD1234567890abcdefghijklmno' },
+      broadcast: { text: `Token: ${fakeApiKey}` },
     };
 
     const leakyBotToken: EventIntent = {
       ...emptyIntent('attendance'),
       eventRef: 'E1',
-      attendance: { kind: 'manual_add', name: '123456789:AAHdqTcvCH1vGWJxfSeofSAs0K5PALDsaw' },
+      attendance: { kind: 'manual_add', name: fakeBotToken },
     };
 
     const leakyPgUri: EventIntent = {
       ...emptyIntent('notify_attendees'),
       eventRef: 'E1',
-      broadcast: { text: 'postgres://user:pass@host:5432/db' },
+      broadcast: { text: fakePgUri },
     };
 
     expect(() => assertSafeIntentOutput(leakyBroadcast)).toThrow('системой безопасности');
@@ -701,5 +705,115 @@ describe('Feature Fixes: manual_add_guests, bulk self-unregister & unified alias
     }
 
     expect(matchAttendeeByName(rows, 'Алине').map((r) => r.id)).toEqual([140]);
+  });
+});
+
+describe('Pass 12 QA regressions: textless broadcast (P12-BUG-01) & clickable roster picker (P12-UX-01)', () => {
+  it('accepts notify_attendees with broadcast=null or broadcast={text:null} in parseEventIntent', () => {
+    expect(
+      parseEventIntent({
+        ...emptyIntent('notify_attendees'),
+        eventRef: 'E1',
+        broadcast: null,
+      }),
+    ).toMatchObject({ action: 'notify_attendees', eventRef: 'E1', broadcast: null });
+
+    expect(
+      parseEventIntent({
+        ...emptyIntent('notify_attendees'),
+        eventRef: 'E1',
+        broadcast: { text: null },
+      }),
+    ).toMatchObject({ action: 'notify_attendees', eventRef: 'E1', broadcast: { text: null } });
+  });
+
+  it('P12-BUG-01 (0 recipients): rejects textless notify_attendees immediately and clears pending form', async () => {
+    const emptyEvent: EventCard = { ...dec28Event, attendance: 0, registered: 0 };
+
+    jest.mocked(eventDiscovery.list).mockResolvedValue([emptyEvent, jan3Event]);
+    jest.mocked(eventDiscovery.event).mockResolvedValue(emptyEvent);
+    jest.mocked(interpretEvent).mockResolvedValueOnce({
+      ...emptyIntent('notify_attendees'),
+      eventRef: 'E1',
+      broadcast: null,
+    });
+
+    const { ctx, telegram } = makeAdminCtx('Напиши всем участникам игры 28 декабря');
+
+    ctx.adminSession!.form = {
+      kind: 'defaults',
+      field: null,
+      values: {},
+      ai: { request: 'старый запрос' },
+    };
+
+    await aiEvents(aiConfig)(ctx, jest.fn());
+
+    expect(sentTexts(telegram)).toContain(
+      'Нет зарегистрированных участников с аккаунтами Telegram',
+    );
+    expect(sentTexts(telegram)).not.toContain('Пришлите точный текст сообщения участникам');
+    expect(sentTexts(telegram)).not.toContain('Что изменить');
+    expect(ctx.adminSession?.form).toBeNull();
+  });
+
+  it('P12-BUG-01 (>=1 recipient): prompts for broadcast body and saves broadcast form state', async () => {
+    jest.mocked(interpretEvent).mockResolvedValueOnce({
+      ...emptyIntent('notify_attendees'),
+      eventRef: 'E1',
+      broadcast: null,
+    });
+
+    const { ctx, telegram } = makeAdminCtx('Напиши всем участникам игры 28 декабря');
+
+    await aiEvents(aiConfig)(ctx, jest.fn());
+
+    expect(sentTexts(telegram)).toContain('Пришлите точный текст сообщения участникам.');
+    expect(sentTexts(telegram)).not.toContain('Что изменить');
+    expect(ctx.adminSession?.form).toMatchObject({
+      kind: 'broadcast',
+      field: 'body',
+      values: expect.objectContaining({ eventId: 16, recipientCount: 1 }),
+    });
+    expect(adminSessions.rememberPrompt).toHaveBeenCalled();
+  });
+
+  it('P12-UX-01: renders clickable inline game-picker buttons for ambiguous roster query', async () => {
+    jest.mocked(eventDiscovery.mapping).mockResolvedValue(null);
+    jest.mocked(interpretEvent).mockResolvedValueOnce({
+      ...emptyIntent('attendance_query'),
+      eventRef: null,
+      attendanceQuery: { kind: 'roster', page: 0 },
+    });
+
+    const { ctx, telegram } = makeAdminCtx('Пока список участников');
+
+    await aiEvents(aiConfig)(ctx, jest.fn());
+
+    const sendCall = (telegram.mock.calls as unknown[][]).find(
+      ([, method, payload]) =>
+        (method === 'sendMessage' || method === 'editMessageText') &&
+        String((payload as { text?: string })?.text ?? '').includes('Выберите игру'),
+    );
+
+    expect(sendCall).toBeDefined();
+
+    const keyboard = (
+      sendCall![2] as {
+        reply_markup?: { inline_keyboard: { text: string; callback_data: string }[][] };
+      }
+    ).reply_markup?.inline_keyboard.flat();
+
+    expect(keyboard).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ callback_data: 'ev:qpick:r:16' }),
+        expect.objectContaining({ callback_data: 'ev:qpick:r:15' }),
+      ]),
+    );
+    expect(eventDiscovery.saveCard).toHaveBeenCalledWith(
+      expect.anything(),
+      expect.any(Number),
+      null,
+    );
   });
 });

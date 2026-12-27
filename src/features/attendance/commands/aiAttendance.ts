@@ -21,6 +21,7 @@ import type { AttendanceAction, AttendanceResult } from '../attendanceService';
 import { attendanceMessage } from './attendance';
 import { torontoDate, torontoTime } from '../../events/eventDraftValues';
 import { formatDateTime12h, formatTorontoDate } from '../../events/eventPresentation';
+import { formatCompactEventButton } from '../../events/eventDiscoveryValues';
 import { buildReplyMessageRef } from '../../events/replyEventResolver';
 import {
   hasOppositeAttendanceIntent,
@@ -81,27 +82,6 @@ function formatEventHeading(event: Pick<AttendanceEvent, 'venue' | 'starts_at'>)
   }
 
   return `${venue} · ${formatTorontoDate(event.starts_at, { weekday: false })}, ${formatDateTime12h(event.starts_at)}`;
-}
-
-function formatCompactEventButton(event: Pick<AttendanceEvent, 'venue' | 'starts_at'>): string {
-  const venue = (event.venue ?? 'Игра').slice(0, 24);
-
-  if (!event.starts_at) {
-    return venue;
-  }
-
-  const weekdayRaw = event.starts_at
-    .toLocaleDateString('ru-RU', { timeZone: 'America/Toronto', weekday: 'short' })
-    .replace(/\.$/, '');
-
-  const weekday = weekdayRaw ? weekdayRaw[0].toLocaleUpperCase('ru-RU') + weekdayRaw.slice(1) : '';
-
-  const dayMonth = event.starts_at
-    .toLocaleDateString('ru-RU', { timeZone: 'America/Toronto', day: 'numeric', month: 'short' })
-    .replace(/\.$/, '');
-  const time = formatDateTime12h(event.starts_at);
-
-  return `${weekday}, ${dayMonth} · ${time} — ${venue}`;
 }
 
 function formatGuestsCount(count: number): string {

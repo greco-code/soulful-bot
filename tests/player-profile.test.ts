@@ -180,7 +180,72 @@ it('routes non-admin private Start through the full bot without invoking AI', as
   expect(aiGenerate).not.toHaveBeenCalled();
 });
 
-it('uses private AI to prepare a self nickname review without saving until confirmation', async () => {
+it('applies explicit private AI set_nickname and clear_nickname immediately and refreshes upcoming posts', async () => {
+  const { handleProfileAi } = await import('../src/features/profiles/commands/aiProfile');
+  const { aiGenerate } = await import('./setup');
+  const { ctx, telegram } = privateContext('Мой ник Vesper');
+  const profile = { nickname: null, input_message_id: null, input_expires_at: null };
+
+  aiGenerate.mockResolvedValueOnce({
+    text: JSON.stringify({
+      action: 'set_nickname',
+      profilePatch: { nickname: 'Vesper' },
+      eventRef: null,
+      venueRef: null,
+      date: null,
+      endDate: null,
+      startTime: null,
+      endTime: null,
+      missing: null,
+    }),
+  });
+  jest.mocked(playerProfiles.affectedUpcomingPosts).mockResolvedValue([]);
+
+  expect(
+    await handleProfileAi(
+      ctx,
+      { apiKey: 'synthetic', model: 'gemini-3.5-flash-lite' },
+      profile,
+      'Мой ник Vesper',
+    ),
+  ).toBe('handled');
+  expect(playerProfiles.save).toHaveBeenCalledWith(123, 'Vesper', 'Test Player');
+  expect(playerProfiles.prepareAiReview).not.toHaveBeenCalled();
+  expect(JSON.stringify(telegram.mock.calls)).toContain('Vesper');
+  expect(JSON.stringify(telegram.mock.calls)).not.toContain('Сохранить изменения?');
+  expect(JSON.stringify(aiGenerate.mock.calls)).not.toContain('user_id');
+
+  // Explicit clear_nickname also applies immediately without confirmation buttons.
+  const clearCtx = privateContext('Удали мой ник');
+
+  aiGenerate.mockResolvedValueOnce({
+    text: JSON.stringify({
+      action: 'clear_nickname',
+      profilePatch: null,
+      eventRef: null,
+      venueRef: null,
+      date: null,
+      endDate: null,
+      startTime: null,
+      endTime: null,
+      missing: null,
+    }),
+  });
+
+  expect(
+    await handleProfileAi(
+      clearCtx.ctx,
+      { apiKey: 'synthetic', model: 'gemini-3.5-flash-lite' },
+      { ...profile, nickname: 'Vesper' },
+      'Удали мой ник',
+    ),
+  ).toBe('handled');
+  expect(playerProfiles.save).toHaveBeenCalledWith(123, null, 'Test Player');
+  expect(JSON.stringify(clearCtx.telegram.mock.calls)).toContain('удалён');
+  expect(JSON.stringify(clearCtx.telegram.mock.calls)).not.toContain('Сохранить изменения?');
+});
+
+it('keeps confirmation review when private AI nickname intent is ambiguous (clarify)', async () => {
   const { handleProfileAi } = await import('../src/features/profiles/commands/aiProfile');
   const { aiGenerate } = await import('./setup');
   const { ctx } = privateContext('Мой ник Vesper');
@@ -188,7 +253,7 @@ it('uses private AI to prepare a self nickname review without saving until confi
 
   aiGenerate.mockResolvedValue({
     text: JSON.stringify({
-      action: 'set_nickname',
+      action: 'clarify',
       profilePatch: { nickname: 'Vesper' },
       eventRef: null,
       venueRef: null,
@@ -220,7 +285,6 @@ it('uses private AI to prepare a self nickname review without saving until confi
   expect(playerProfiles.prepareAiReview).toHaveBeenCalledWith(123, 'Vesper', 'Мой ник Vesper');
   expect(playerProfiles.save).not.toHaveBeenCalled();
   expect(playerProfiles.resolveAiReview).not.toHaveBeenCalled();
-  expect(JSON.stringify(aiGenerate.mock.calls)).not.toContain('user_id');
 });
 
 it('rejects model-supplied admin actions or invented nicknames in private profile mode', async () => {

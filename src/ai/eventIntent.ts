@@ -56,7 +56,7 @@ export const eventIntent = z.strictObject({
     .nullable()
     .optional(),
   broadcast: z
-    .strictObject({ text: z.string().min(1).max(1500) })
+    .strictObject({ text: z.string().min(1).max(1500).nullable().optional() })
     .nullable()
     .optional(),
   attendanceQuery: z

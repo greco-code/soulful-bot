@@ -279,7 +279,11 @@ async function createEvent(
   return created.eventId;
 }
 
-async function sendAdminDm(text: string): Promise<void> {
+async function sendAdminDm(text: string, replyToMessageId?: number): Promise<void> {
+  const replyMessage = replyToMessageId
+    ? messages.get(`${admin.id}:${replyToMessageId}`)
+    : undefined;
+
   const update: Update = {
     update_id: ++sequence,
     message: {
@@ -288,6 +292,9 @@ async function sendAdminDm(text: string): Promise<void> {
       chat: { id: admin.id, type: 'private', first_name: admin.first_name },
       from: admin,
       text,
+      ...(replyMessage
+        ? { reply_to_message: { ...replyMessage, reply_to_message: undefined } }
+        : {}),
     },
   };
 
@@ -766,5 +773,198 @@ describe('Pass 6 PostgreSQL integration regressions', () => {
     expect(rows[0].snapshot.snapshot?.settings?.currency).toBe('CAD');
     expect(rows[0].snapshot.snapshot?.settings?.payment).toBe('E-transfer на test@example.com');
     expect(rows[0].description).toContain('[QA-TEST] AI Game');
+  });
+
+  it('P12-BUG-01: textless notify_attendees rejects 0-recipient games immediately and handles native-reply broadcast preview for >=1 recipients', async () => {
+    const jan1Id = await createEvent('2030-01-01', '18:00', '22:00', venue1Id, 25);
+
+    // 1. 0 recipients -> rejects immediately without asking for message text or edit_event prompt
+    jest.mocked(interpretEvent).mockResolvedValueOnce({
+      action: 'notify_attendees',
+      venueRef: null,
+      eventRef: 'E1',
+      date: null,
+      endDate: null,
+      startTime: null,
+      endTime: null,
+      missing: null,
+      broadcast: null,
+    });
+    await sendAdminDm('Напиши всем участникам игры 1 января 2030');
+
+    expect(allDmTexts()).toContain('Нет зарегистрированных участников с аккаунтами Telegram');
+    expect(allDmTexts()).not.toContain('Что изменить');
+
+    // 2. Register 1 Telegram player -> textless notify_attendees prompts for text, native Telegram Reply opens broadcast preview!
+    const evRows = (
+      await pool.query<{ message_id: number }>('SELECT message_id FROM events WHERE id = $1', [
+        jan1Id,
+      ])
+    ).rows;
+
+    await attendance.change({
+      organisationId: orgId,
+      eventId: jan1Id,
+      actorId: player.id,
+      actorName: 'Анна',
+      actorUsername: 'anna_p',
+      requestKey: 'p12-bcast-anna',
+      source: { chatId: -1004487594579, topicId: 3, messageId: evRows[0].message_id },
+      action: { kind: 'register', name: 'Анна' },
+    });
+
+    calls = [];
+    jest.mocked(interpretEvent).mockResolvedValueOnce({
+      action: 'notify_attendees',
+      venueRef: null,
+      eventRef: 'E1',
+      date: null,
+      endDate: null,
+      startTime: null,
+      endTime: null,
+      missing: null,
+      broadcast: null,
+    });
+    await sendAdminDm('Напиши всем участникам игры 1 января 2030');
+
+    expect(allDmTexts()).toContain('Пришлите точный текст сообщения участникам.');
+
+    const promptMsg = [...messages.values()]
+      .reverse()
+      .find((m) => m.text.includes('Пришлите точный текст сообщения участникам.'));
+
+    expect(promptMsg).toBeDefined();
+
+    // Native Telegram Reply to the prompt -> opens broadcast confirmation preview with Publish button!
+    calls = [];
+    await sendAdminDm('[QA-TEST] Проверка reply-to-prompt', promptMsg!.message_id);
+
+    expect(allDmTexts()).toContain('[QA-TEST] Проверка reply-to-prompt');
+    expect(allDmTexts()).toContain('Упоминаний: 1');
+
+    const publishBtn = findCallback((t) => t.includes('Опубликовать в чат'));
+
+    expect(publishBtn.data).toBeTruthy();
+  });
+
+  it('P12-UX-01: ambiguous roster query shows clickable 2-game inline picker, renders chosen roster, and supports "еще раз" follow-up', async () => {
+    const dec28Id = await createEvent('2029-12-28', '17:00', '22:00', venue1Id, 25);
+
+    await createEvent('2030-01-03', '18:00', '23:00', venue2Id, 25);
+
+    const evRows = (
+      await pool.query<{ message_id: number }>('SELECT message_id FROM events WHERE id = $1', [
+        dec28Id,
+      ])
+    ).rows;
+
+    await attendance.change({
+      organisationId: orgId,
+      eventId: dec28Id,
+      actorId: player.id,
+      actorName: 'Анна',
+      actorUsername: 'anna_p',
+      requestKey: 'p12-ux01-anna',
+      source: { chatId: -1004487594579, topicId: 3, messageId: evRows[0].message_id },
+      action: { kind: 'register', name: 'Анна' },
+    });
+
+    calls = [];
+    jest.mocked(interpretEvent).mockResolvedValueOnce({
+      action: 'attendance_query',
+      venueRef: null,
+      eventRef: null,
+      date: null,
+      endDate: null,
+      startTime: null,
+      endTime: null,
+      missing: null,
+      attendanceQuery: { kind: 'roster', page: 0 },
+    });
+    await sendAdminDm('Пока список участников');
+
+    const dec28Btn = findCallback((t) => t.includes('50 High Park'));
+
+    expect(dec28Btn.data).toBe(`ev:qpick:r:${dec28Id}`);
+
+    // Tap the Dec 28 picker button -> immediately displays Dec 28 roster!
+    calls = [];
+    await clickButton(dec28Btn.data, dec28Btn.messageId);
+    expect(allDmTexts()).toContain('Текущий состав');
+    expect(allDmTexts()).toContain('Анна');
+
+    // Follow-up "еще раз" receives recentTurns + contextEventRef and repeats Dec 28 roster!
+    calls = [];
+    jest.mocked(interpretEvent).mockResolvedValueOnce({
+      action: 'attendance_query',
+      venueRef: null,
+      eventRef: 'E1',
+      date: null,
+      endDate: null,
+      startTime: null,
+      endTime: null,
+      missing: null,
+      attendanceQuery: { kind: 'roster', page: 0 },
+    });
+    await sendAdminDm('еще раз');
+    expect(allDmTexts()).toContain('Текущий состав');
+    expect(allDmTexts()).toContain('Анна');
+  });
+
+  it('P12-UX-02: explicit own-nickname NL ("Мой ник Vesper" / "Удали мой ник") applies immediately and syncs active upcoming games', async () => {
+    const dec28Id = await createEvent('2029-12-28', '17:00', '22:00', venue1Id, 25);
+
+    const evRows = (
+      await pool.query<{ message_id: number }>('SELECT message_id FROM events WHERE id = $1', [
+        dec28Id,
+      ])
+    ).rows;
+
+    await attendance.change({
+      organisationId: orgId,
+      eventId: dec28Id,
+      actorId: admin.id,
+      actorName: 'George',
+      actorUsername: 'george_admin',
+      requestKey: 'p12-ux02-reg',
+      source: { chatId: -1004487594579, topicId: 3, messageId: evRows[0].message_id },
+      action: { kind: 'register', name: 'George' },
+    });
+
+    calls = [];
+    jest.mocked(interpretEvent).mockResolvedValueOnce({
+      action: 'set_nickname',
+      venueRef: null,
+      eventRef: null,
+      date: null,
+      endDate: null,
+      startTime: null,
+      endTime: null,
+      missing: null,
+      profilePatch: { nickname: 'Vesper' },
+    });
+    await sendAdminDm('Мой ник Vesper');
+
+    expect(allDmTexts()).toContain('Игровой ник сохранён: Vesper');
+    expect(allDmTexts()).not.toContain('Сохранить изменения?');
+    expect(await attendeeNames(dec28Id)).toEqual(['Vesper']);
+
+    calls = [];
+    jest.mocked(interpretEvent).mockResolvedValueOnce({
+      action: 'clear_nickname',
+      venueRef: null,
+      eventRef: null,
+      date: null,
+      endDate: null,
+      startTime: null,
+      endTime: null,
+      missing: null,
+      profilePatch: null,
+    });
+    await sendAdminDm('Удали мой ник');
+
+    expect(allDmTexts()).toContain('Игровой ник удалён');
+    expect(allDmTexts()).not.toContain('Сохранить изменения?');
+    expect(await attendeeNames(dec28Id)).toEqual(['George']);
   });
 });

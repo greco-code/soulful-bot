@@ -53,6 +53,27 @@ export function eventLabel(
     : `${prefix}${date} — ${event.venue || 'Площадка не указана'} — ${start}–${end}`;
 }
 
+export function formatCompactEventButton(event: Pick<EventCard, 'venue' | 'starts_at'>): string {
+  const venue = (event.venue ?? 'Игра').slice(0, 24);
+
+  if (!event.starts_at) {
+    return venue;
+  }
+
+  const weekdayRaw = event.starts_at
+    .toLocaleDateString('ru-RU', { timeZone: 'America/Toronto', weekday: 'short' })
+    .replace(/\.$/, '');
+
+  const weekday = weekdayRaw ? weekdayRaw[0].toLocaleUpperCase('ru-RU') + weekdayRaw.slice(1) : '';
+
+  const dayMonth = event.starts_at
+    .toLocaleDateString('ru-RU', { timeZone: 'America/Toronto', day: 'numeric', month: 'short' })
+    .replace(/\.$/, '');
+  const time = formatDateTime12h(event.starts_at);
+
+  return `${weekday}, ${dayMonth} · ${time} — ${venue}`;
+}
+
 export function historyText(rows: HistoryOperation[]): string {
   const labels: Record<string, string> = {
     register: '🟢 Запись',

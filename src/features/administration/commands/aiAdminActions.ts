@@ -217,8 +217,8 @@ export async function dispatchAiAction(
     } else if (target.status === 'not_found') {
       throw new DraftInputError(target.message);
     } else if (target.status === 'ambiguous') {
-      if (effectiveAction === 'attendance') {
-        // Let handleAiAttendance show 1-tap inline event selection buttons.
+      if (effectiveAction === 'attendance' || effectiveAction === 'attendance_query') {
+        // Let handleAiAttendance / handleAiQuestions show 1-tap inline event selection buttons.
         intent = { ...intent, eventRef: null };
       } else {
         await ask(

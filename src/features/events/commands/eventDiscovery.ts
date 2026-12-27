@@ -27,6 +27,8 @@ import {
 } from '../../delivery/publicationValues';
 import { logger } from '../../../utils/logger';
 import { adminSessions } from '../../administration/adminSessions';
+import { useSession } from '../../administration/menu/context';
+import { conversationMemory } from '../../../ai/conversationMemory';
 
 function actor(ctx: BotContext): DraftActor {
   if (ctx.adminActor) {
@@ -822,6 +824,39 @@ export async function discoveryCallback(ctx: BotContext): Promise<void> {
       }
 
       await showRoster(ctx, Number(id), Number(page));
+    } else if (/^ev:qpick:[rshc]:[1-9]\d*$/.test(data)) {
+      const [, , kindCode, id] = data.split(':');
+      const eventId = Number(id);
+
+      if (ctx.adminSession?.form?.ai) {
+        const cleared = await adminSessions.change(ctx.adminSession, { form: null });
+
+        useSession(ctx, cleared);
+      }
+
+      const kindMap = {
+        r: 'roster',
+        s: 'summary',
+        h: 'history',
+        c: 'cancellations',
+      } as const;
+      const fullKind = kindMap[kindCode as keyof typeof kindMap];
+
+      if (fullKind === 'summary') {
+        await showAttendanceSummary(ctx, eventId);
+      } else if (fullKind === 'roster') {
+        await showRoster(ctx, eventId, 0);
+      } else {
+        await showHistory(ctx, eventId, fullKind === 'cancellations', 0);
+      }
+
+      if (ctx.chat && ctx.from) {
+        conversationMemory.record(ctx.chat.id, ctx.from.id, {
+          user: 'выбор игры',
+          botAction: `attendance_query:${fullKind}`,
+          eventRefHint: null,
+        });
+      }
     } else if (/^ev:cancel:[1-9]\d*$/.test(data)) {
       const [, , id] = data.split(':');
 
