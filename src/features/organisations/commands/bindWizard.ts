@@ -242,7 +242,13 @@ export async function bindCommand(ctx: BotContext): Promise<void> {
     const existing = await organisations.resolve(ctx.chat.id, topicId);
 
     if (existing && existing.organisation_id !== selectedOrg.id) {
-      throw new DraftInputError('Этот чат или тема уже подключены к другому клубу.');
+      const ownsExisting = orgList.some((org) => org.id === existing.organisation_id);
+
+      throw new DraftInputError(
+        ownsExisting
+          ? `Этот чат или тема уже подключены к другому вашему клубу. В личном чате сейчас выбран «${selectedOrg.name}» — смените клуб через /menu и повторите /bind.`
+          : 'Этот чат или тема уже подключены к другому клубу.',
+      );
     }
 
     const initialValues: BindWizardValues = {

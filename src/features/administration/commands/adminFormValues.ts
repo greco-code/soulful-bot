@@ -10,6 +10,7 @@ import type { Settings } from '../../events/eventDraftValues';
 import type { AdminForm } from '../adminSessionService';
 
 import { settingLabels } from '../../events/eventPresentation';
+import { nextFutureTimePreset } from './quickSchedule';
 
 export { settingLabels } from '../../events/eventPresentation';
 
@@ -225,7 +226,7 @@ export function applyFormInput(
     values[field] = text(
       raw === '-' ? '' : raw,
       field,
-      field === 'registrationText' ? 2500 : 500,
+      field === 'registrationText' ? 2500 : field === 'name' ? 100 : 500,
       ['parking', 'contact', 'registrationText'].includes(field),
     );
   }
@@ -273,12 +274,34 @@ export function applyQuickDate(
 
   const validated = resolveEventDate(isoDate, torontoDate(now));
   const values: Record<string, unknown> = { ...form.values, date: validated, endDate: validated };
-  const settings = object(values.settings ?? {});
+  const settings = { ...object(values.settings ?? {}) };
 
-  const { startTime, endTime } = parseSettings({
+  let { startTime, endTime } = parseSettings({
     startTime: settings.startTime ?? hours.startTime,
     endTime: settings.endTime ?? hours.endTime,
   });
+
+  if (form.kind === 'event' && startTime) {
+    let startsAtMs = Number.NaN;
+
+    try {
+      startsAtMs = Date.parse(torontoInstant(validated, startTime));
+    } catch {
+      startsAtMs = Number.NaN;
+    }
+
+    if (!Number.isFinite(startsAtMs) || startsAtMs <= now.getTime()) {
+      const nextPreset = nextFutureTimePreset(validated, now);
+
+      if (nextPreset) {
+        startTime = nextPreset.startTime;
+        endTime = nextPreset.endTime;
+        settings.startTime = nextPreset.startTime;
+        settings.endTime = nextPreset.endTime;
+        values.settings = settings;
+      }
+    }
+  }
 
   if (startTime) {
     const startsAt = torontoInstant(validated, startTime);

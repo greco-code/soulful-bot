@@ -266,8 +266,22 @@ export async function playerCallback(ctx: BotContext): Promise<void> {
       const page = parsePage(parts[4]);
 
       await playerProfiles.cancel(userId);
+      const event = await playerEvents.event(userId, eventId);
+
+      if (!event) {
+        await answer('Игра недоступна или уже завершилась.');
+
+        if (from === 'my') {
+          await showPlayerMyRegistrations(ctx, 0);
+        } else {
+          await showPlayerUpcoming(ctx, 0);
+        }
+
+        return;
+      }
+
       await answer();
-      await showPlayerEventCard(ctx, eventId, from, page);
+      await renderPlayerPanel(ctx, renderPlayerEventCard(event, from, page));
 
       return;
     }
@@ -278,18 +292,23 @@ export async function playerCallback(ctx: BotContext): Promise<void> {
       const from = parseBackSource(parts[4]);
       const page = parsePage(parts[5]);
 
-      if (op === 'f') {
-        await answer('Обновлено');
-        await showPlayerEventCard(ctx, eventId, from, page);
-
-        return;
-      }
-
       const event = await playerEvents.event(userId, eventId);
 
       if (!event) {
         await answer('Игра недоступна или уже завершилась.');
-        await showPlayerUpcoming(ctx, 0);
+
+        if (from === 'my') {
+          await showPlayerMyRegistrations(ctx, 0);
+        } else {
+          await showPlayerUpcoming(ctx, 0);
+        }
+
+        return;
+      }
+
+      if (op === 'f') {
+        await answer('Обновлено');
+        await renderPlayerPanel(ctx, renderPlayerEventCard(event, from, page));
 
         return;
       }
@@ -343,7 +362,13 @@ export async function playerCallback(ctx: BotContext): Promise<void> {
         );
       }
 
-      await showPlayerEventCard(ctx, eventId, from, page);
+      const refreshed = await playerEvents.event(userId, eventId);
+
+      if (refreshed) {
+        await renderPlayerPanel(ctx, renderPlayerEventCard(refreshed, from, page));
+      } else {
+        await showPlayerUpcoming(ctx, 0);
+      }
 
       return;
     }
@@ -360,6 +385,12 @@ export async function playerCallback(ctx: BotContext): Promise<void> {
       }
 
       if (sub === 'edit') {
+        if (ctx.adminSession?.form?.field) {
+          ctx.adminSession = await adminSessions.change(ctx.adminSession, {
+            form: { ...ctx.adminSession.form, field: null },
+          });
+        }
+
         await answer();
         const messageId = await showPlayerNicknamePrompt(ctx);
 

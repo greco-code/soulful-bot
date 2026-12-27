@@ -677,3 +677,112 @@ describe('Group signup toasts and AI attendance inline buttons', () => {
     );
   });
 });
+
+describe('UX Audit Regressions (Admin Draft + Nickname, Stale Profile Review, Stale Player Event)', () => {
+  it('allows an admin with an unfinished non-field event draft to save their nickname via plain text in DM', async () => {
+    const { handlePendingProfileInput } =
+      await import('../src/features/profiles/commands/playerProfile');
+
+    jest.mocked(playerProfiles.get).mockResolvedValue({
+      nickname: null,
+      input_message_id: '55',
+      input_expires_at: new Date(Date.now() + 60_000),
+      ai_review: null,
+    });
+    jest.mocked(playerProfiles.submit).mockResolvedValue(true);
+
+    const fixture = context({
+      update_id: 901,
+      message: {
+        message_id: 56,
+        date: 0,
+        chat: { id: 123, type: 'private', first_name: 'Test' },
+        from: user,
+        text: 'Vesper',
+      },
+    });
+
+    fixture.ctx.adminSession = {
+      actor_id: '123',
+      chat_id: '123',
+      organisation_id: 1,
+      token: 'abcd1234abcd1234',
+      revision: 1,
+      form: { kind: 'event', field: null, values: { venue: 'Hall' }, dirty: true },
+      form_expires_at: null,
+      panel_message_id: 55,
+    };
+
+    const handled = await handlePendingProfileInput(fixture.ctx);
+
+    expect(handled).toBe(true);
+    expect(playerProfiles.submit).toHaveBeenCalledWith(123, 55, 'Vesper');
+  });
+
+  it('answers stale AI profile review callback once with error toast instead of double-answering', async () => {
+    const { profileCallback } = await import('../src/features/profiles/commands/playerProfile');
+
+    jest.mocked(playerProfiles.resolveAiReview).mockResolvedValue(false);
+
+    const fixture = context({
+      update_id: 902,
+      callback_query: {
+        id: 'cb-stale-prof',
+        from: user,
+        chat_instance: 'test',
+        data: 'profile:yes:00000000-0000-4000-8000-000000000001',
+        message: {
+          message_id: 10,
+          date: 0,
+          chat: { id: 123, type: 'private', first_name: 'Test' },
+          text: 'preview',
+        },
+      },
+    });
+
+    await profileCallback(fixture.ctx);
+
+    const ackCalls = (fixture.telegram.mock.calls as unknown[][]).filter(
+      (c) => c[1] === 'answerCallbackQuery',
+    );
+
+    expect(ackCalls).toHaveLength(1);
+    expect(String((ackCalls[0][2] as { text?: string }).text)).toContain('устарел');
+  });
+
+  it('recovers gracefully with toast + list when player taps refresh or opens an ended event card', async () => {
+    jest.mocked(playerEvents.event).mockResolvedValue(null);
+    jest.mocked(playerEvents.upcoming).mockResolvedValue({ items: [], hasNext: false });
+
+    const refresh = context({
+      update_id: 903,
+      callback_query: {
+        id: 'cb-ended',
+        from: user,
+        chat_instance: 'test',
+        data: 'p:a:f:99:ev:0',
+        message: {
+          message_id: 10,
+          date: 0,
+          chat: { id: 123, type: 'private', first_name: 'Test' },
+          text: 'old card',
+        },
+      },
+    });
+
+    await playerCallback(refresh.ctx);
+
+    const ackCalls = (refresh.telegram.mock.calls as unknown[][]).filter(
+      (c) => c[1] === 'answerCallbackQuery',
+    );
+
+    expect(ackCalls).toHaveLength(1);
+    expect((ackCalls[0][2] as { text?: string }).text).toBe('Игра недоступна или уже завершилась.');
+    expect(refresh.telegram).toHaveBeenCalledWith(
+      expect.anything(),
+      'editMessageText',
+      expect.objectContaining({ text: expect.stringContaining('Ближайшие игры') }),
+      undefined,
+    );
+  });
+});

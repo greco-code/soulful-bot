@@ -27,22 +27,35 @@ export async function profileMenu(ctx: BotContext, editMessageId?: number): Prom
 }
 
 export async function profileCallback(ctx: BotContext): Promise<void> {
+  let answered = false;
+
+  const answer = async (text?: string) => {
+    if (answered) {
+      return;
+    }
+
+    answered = true;
+    await ctx.answerCallbackQuery(text ? { text } : undefined).catch(() => {});
+  };
+
   try {
     const userId = privateActor(ctx);
     const action = ctx.callbackQuery?.data;
-
-    await ctx.answerCallbackQuery();
 
     if (action && /^profile:(yes|no):[a-f0-9-]{36}$/.test(action)) {
       const [, choice, id] = action.split(':');
 
       await resolveProfileReview(ctx, id, ctx.callbackQuery!.message!.message_id, choice === 'yes');
+      await answer();
       await profileMenu(ctx);
     } else if (action === 'profile:edit') {
+      await answer();
       const messageId = await showPlayerNicknamePrompt(ctx);
 
       await playerProfiles.prompt(userId, messageId);
     } else {
+      await answer();
+
       if (action === 'profile:clear') {
         await playerProfiles.save(userId, null);
         ctx.resultNotice = '✅ Ник удалён';
@@ -57,7 +70,7 @@ export async function profileCallback(ctx: BotContext): Promise<void> {
       throw error;
     }
 
-    await ctx.answerCallbackQuery({ text: error.message });
+    await answer(error.message);
   }
 }
 
@@ -108,7 +121,7 @@ export async function handlePendingProfileInput(ctx: BotContext): Promise<boolea
       profile.input_expires_at &&
       profile.input_expires_at.getTime() > Date.now();
 
-    if (!pending || !(matchingReply || (!reply && !ctx.adminSession?.form))) {
+    if (!pending || !(matchingReply || (!reply && !ctx.adminSession?.form?.field))) {
       return false;
     }
 

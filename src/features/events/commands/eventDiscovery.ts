@@ -320,7 +320,11 @@ export async function executeRemovePlayer(
     );
   }
 
-  await showEvent(ctx, id, '✅ Участник удалён');
+  await showEvent(
+    ctx,
+    id,
+    result.status === 'changed' ? '✅ Участник удалён' : '⚠️ Участник уже был удалён',
+  );
 }
 
 export async function showHistory(

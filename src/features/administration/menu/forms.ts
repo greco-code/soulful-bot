@@ -213,7 +213,11 @@ async function showEventBasicForm(
   ].filter(Boolean);
 
   const keyboard = new InlineKeyboard();
-  const chips = quickDateChips();
+
+  const chips = quickDateChips(new Date(Date.now()), {
+    startTime: hours.startTime,
+    requireFuture: form.kind === 'event',
+  });
 
   for (let index = 0; index < chips.length; index++) {
     const chip = chips[index];

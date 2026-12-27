@@ -12,6 +12,10 @@ import { publications } from '../src/features/delivery/publications';
 import { notifications } from '../src/features/delivery/notifications';
 import { playerProfiles } from '../src/features/profiles/playerProfiles';
 import {
+  applyFormInput,
+  applyQuickDate,
+} from '../src/features/administration/commands/adminFormValues';
+import {
   quickDateChips,
   QUICK_TIME_PRESETS,
 } from '../src/features/administration/commands/quickSchedule';
@@ -854,6 +858,119 @@ describe('6 Clean Commands, Removed 26 Legacy Commands, Legacy Callbacks & Text 
 
     for (const item of allData) {
       expect(Buffer.byteLength(item, 'utf8')).toBeLessThanOrEqual(64);
+    }
+  });
+
+  it('auto-adjusts time when clicking Сегодня at 18:15 Toronto and omits Сегодня once all presets pass', () => {
+    // 2026-10-07 18:15 Toronto (EDT = UTC-4 -> 22:15Z)
+    const evening = new Date('2026-10-07T22:15:00Z');
+    const chipsAt1815 = quickDateChips(evening, { startTime: '17:00', requireFuture: true });
+
+    expect(chipsAt1815[0]).toEqual({ date: '2026-10-07', label: 'Сегодня' });
+
+    const updated = applyQuickDate(
+      { kind: 'event', field: null, values: { venue: 'Hall' } },
+      '2026-10-07',
+      { startTime: '17:00', endTime: '22:00' },
+      evening,
+    );
+
+    expect(updated.values.date).toBe('2026-10-07');
+    expect(updated.values.settings).toEqual({ startTime: '19:00', endTime: '23:00' });
+
+    // 2026-10-07 19:15 Toronto (23:15Z) -> default 17:00 and all presets (up to 19:00) have passed
+    const late = new Date('2026-10-07T23:15:00Z');
+    const chipsAt1915 = quickDateChips(late, { startTime: '17:00', requireFuture: true });
+
+    expect(chipsAt1915.some((c) => c.date === '2026-10-07')).toBe(false);
+    expect(chipsAt1915[0]).toEqual({ date: '2026-10-08', label: 'Завтра' });
+
+    // Custom later default (20:00) keeps Сегодня usable at 19:15
+    const chipsCustom = quickDateChips(late, { startTime: '20:00', requireFuture: true });
+
+    expect(chipsCustom[0]).toEqual({ date: '2026-10-07', label: 'Сегодня' });
+
+    // Saturday 20:00 Toronto (2026-10-11T00:00:00Z) omits today AND advances Saturday chip to next week
+    const satNight = new Date('2026-10-11T00:00:00Z');
+    const satChips = quickDateChips(satNight, { startTime: '17:00', requireFuture: true });
+
+    expect(satChips.some((c) => c.date === '2026-10-10')).toBe(false);
+    expect(satChips[0]).toEqual({ date: '2026-10-11', label: 'Завтра' });
+    expect(satChips.some((c) => c.date === '2026-10-17')).toBe(true);
+  });
+
+  it('recovers stale panel when concurrent form mutation fails after callback ack', async () => {
+    const { DraftInputError } = await import('../src/utils/input');
+
+    jest
+      .mocked(adminSessions.change)
+      .mockRejectedValueOnce(
+        new DraftInputError('Форма изменена. Откройте /menu и повторите действие.'),
+      );
+
+    const fixture = dmCallback(`ui:${TOKEN}:new`);
+
+    await personalCallback(fixture.ctx);
+
+    const calls = fixture.telegram.mock.calls as unknown[][];
+    const ackCalls = calls.filter((c) => c[1] === 'answerCallbackQuery');
+    const sent = calls.filter((c) => c[1] === 'sendMessage');
+
+    expect(ackCalls).toHaveLength(1);
+    expect(sent).toHaveLength(1);
+    expect(JSON.stringify(sent[0][2])).toContain('nav:home');
+  });
+
+  it('ignores unknown slash commands explicitly addressed to a different bot in groups', async () => {
+    const { bot, calls } = createTestBot();
+
+    await bot.handleUpdate({
+      update_id: 450,
+      message: {
+        ...message,
+        text: '/something@OtherBot',
+        entities: [{ type: 'bot_command', offset: 0, length: 19 }],
+      },
+    });
+
+    expect(calls.filter((c) => c.method === 'sendMessage')).toHaveLength(0);
+  });
+
+  it('enforces 100-char max length on bind_wizard name immediately during form input', () => {
+    expect(() =>
+      applyFormInput({ kind: 'bind_wizard', field: 'name', values: {} }, 'x'.repeat(101)),
+    ).toThrow(/100/);
+  });
+
+  it('guarantees worst-case callback_data builders stay strictly <= 64 UTF-8 bytes', () => {
+    const maxEventId = 2147483647;
+    const maxDestId = 2147483647;
+    const maxTelegramId = '9007199254740991';
+    const uuid = '00000000-0000-4000-8000-000000000001';
+
+    const worstCaseCallbacks = [
+      `ui:${TOKEN}:nd:${maxEventId}:minimum_reached:${maxDestId}`,
+      `ui:${TOKEN}:notifydest:${maxEventId}:minimum_reached`,
+      `ui:${TOKEN}:toggle:${maxEventId}:minimum_reached`,
+      `ui:${TOKEN}:fnd:minimum_reached:${maxDestId}`,
+      `ui:${TOKEN}:field:announcementTemplate`,
+      `ui:${TOKEN}:askremove:${maxTelegramId}`,
+      `ui:${TOKEN}:askadd:${maxTelegramId}`,
+      `ui:${TOKEN}:pin:${maxEventId}:announcement`,
+      `ui:${TOKEN}:bt:notifications`,
+      `ui:${TOKEN}:defvenueset:${maxDestId}`,
+      `ev:history:${maxEventId}:1:99999`,
+      `ev:rmok:${maxEventId}:${maxEventId}`,
+      `ev:notifications:${maxEventId}`,
+      `p:a:g:${maxEventId}:ev:10000`,
+      `p:c:${maxEventId}:ev:10000`,
+      `profile:yes:${uuid}`,
+      `aiatt:y:${uuid}`,
+      `removeGuest:${maxEventId}`,
+    ];
+
+    for (const cb of worstCaseCallbacks) {
+      expect(Buffer.byteLength(cb, 'utf8')).toBeLessThanOrEqual(64);
     }
   });
 });

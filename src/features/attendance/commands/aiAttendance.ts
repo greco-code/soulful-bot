@@ -322,6 +322,11 @@ export function aiAttendance(config: AppConfig['ai'], mode: 'all' | 'review' | '
       if (responding && (yes.test(input) || no.test(input))) {
         if (no.test(input)) {
           await attendanceReviews.cancel(actor, review.id);
+          await ctx.api
+            .editMessageReplyMarkup(actor.chatId, reply.message_id, {
+              reply_markup: { inline_keyboard: [] },
+            })
+            .catch(() => {});
           await ctx.reply('Действие отменено.', { message_thread_id: actor.topicId || undefined });
 
           return;
@@ -354,6 +359,12 @@ export function aiAttendance(config: AppConfig['ai'], mode: 'all' | 'review' | '
           action: review.action,
           review: { id: review.id, actor, messageId: reply.message_id },
         });
+
+        await ctx.api
+          .editMessageReplyMarkup(actor.chatId, reply.message_id, {
+            reply_markup: { inline_keyboard: [] },
+          })
+          .catch(() => {});
 
         if (result.status === 'changed') {
           await updateAttendeeList(

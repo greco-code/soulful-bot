@@ -203,8 +203,8 @@ export async function personalCallback(ctx: BotContext): Promise<void> {
       await dispatch(ctx, session, action, value, extra);
     }
   } catch (error) {
-    if (!answered && isStaleMenuError(error)) {
-      await recoverStalePanel(ctx);
+    if (!claimed && isStaleMenuError(error)) {
+      await recoverStalePanel(ctx, answered);
 
       return;
     }
@@ -300,8 +300,8 @@ export async function personalEventCallback(ctx: BotContext): Promise<void> {
       await showNotifications(ctx, session, Number(id));
     }
   } catch (error) {
-    if (!answered && isStaleMenuError(error)) {
-      await recoverStalePanel(ctx);
+    if (!claimed && isStaleMenuError(error)) {
+      await recoverStalePanel(ctx, answered);
 
       return;
     }

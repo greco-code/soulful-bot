@@ -1,4 +1,4 @@
-import { torontoDate } from '../../events/eventDraftValues';
+import { torontoDate, torontoInstant } from '../../events/eventDraftValues';
 import type { AdminForm, AdminFormKind } from '../adminSessionService';
 
 const SHORT_MONTHS = [
@@ -53,17 +53,61 @@ function formatShortWeekend(isoDate: string, weekdayLabel: 'Сб' | 'Вс'): str
   return `${weekdayLabel} ${day} ${SHORT_MONTHS[month]}`;
 }
 
-export function quickDateChips(now = new Date(Date.now())): QuickDateChip[] {
+export interface QuickDateOptions {
+  startTime?: string;
+  requireFuture?: boolean;
+}
+
+export function nextFutureTimePreset(
+  isoDate: string,
+  now = new Date(Date.now()),
+): QuickTimePreset | undefined {
+  const cutoff = now.getTime();
+
+  return QUICK_TIME_PRESETS.find((preset) => {
+    try {
+      return Date.parse(torontoInstant(isoDate, preset.startTime)) > cutoff;
+    } catch {
+      return false;
+    }
+  });
+}
+
+function isDateSchedulable(isoDate: string, now: Date, startTime?: string): boolean {
+  if (!startTime) {
+    return true;
+  }
+
+  try {
+    if (Date.parse(torontoInstant(isoDate, startTime)) > now.getTime()) {
+      return true;
+    }
+  } catch {
+    // Fall back to preset check if startTime lands on a DST transition.
+  }
+
+  return Boolean(nextFutureTimePreset(isoDate, now));
+}
+
+export function quickDateChips(
+  now = new Date(Date.now()),
+  options?: QuickDateOptions,
+): QuickDateChip[] {
   const today = torontoDate(now);
   const tomorrow = addCalendarDays(today, 1);
   const dow = dayOfWeekUtc(today);
+  const allowToday = !options?.requireFuture || isDateSchedulable(today, now, options.startTime);
+
   const saturdayOffset = (6 - dow + 7) % 7;
   const sundayOffset = (0 - dow + 7) % 7;
-  const saturday = addCalendarDays(today, saturdayOffset);
-  const sunday = addCalendarDays(today, sundayOffset);
+  const effectiveSaturdayOffset = !allowToday && saturdayOffset === 0 ? 7 : saturdayOffset;
+  const effectiveSundayOffset = !allowToday && sundayOffset === 0 ? 7 : sundayOffset;
+
+  const saturday = addCalendarDays(today, effectiveSaturdayOffset);
+  const sunday = addCalendarDays(today, effectiveSundayOffset);
 
   const candidates: QuickDateChip[] = [
-    { date: today, label: 'Сегодня' },
+    ...(allowToday ? [{ date: today, label: 'Сегодня' }] : []),
     { date: tomorrow, label: 'Завтра' },
     { date: saturday, label: formatShortWeekend(saturday, 'Сб') },
     { date: sunday, label: formatShortWeekend(sunday, 'Вс') },

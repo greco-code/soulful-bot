@@ -23,18 +23,20 @@ export function isStaleMenuError(error: unknown): boolean {
   );
 }
 
-export async function recoverStalePanel(ctx: BotContext): Promise<void> {
+export async function recoverStalePanel(ctx: BotContext, alreadyAnswered = false): Promise<void> {
   const topic =
     ctx.chat?.type === 'private'
       ? undefined
       : (ctx.adminActor?.topicId ?? ctx.destination?.topic_id);
 
-  await ctx.answerCallbackQuery({ text: STALE_MENU_NOTICE }).catch((error) =>
-    logger.warn('Stale panel acknowledgement failed', {
-      error,
-      operation: 'stale_panel_acknowledgement',
-    }),
-  );
+  if (!alreadyAnswered) {
+    await ctx.answerCallbackQuery({ text: STALE_MENU_NOTICE }).catch((error) =>
+      logger.warn('Stale panel acknowledgement failed', {
+        error,
+        operation: 'stale_panel_acknowledgement',
+      }),
+    );
+  }
 
   await ctx.reply('Меню обновилось. Нажмите кнопку ниже, чтобы открыть актуальное меню.', {
     message_thread_id: topic || undefined,

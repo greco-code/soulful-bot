@@ -211,9 +211,22 @@ export async function dispatch(
       const hours = formHours(form, config.defaults, config.venues);
       const updated = applyQuickDate(form, value, hours);
 
+      const updatedSettings =
+        typeof updated.values.settings === 'object' && updated.values.settings !== null
+          ? (updated.values.settings as Record<string, unknown>)
+          : {};
+
+      const adjustedNotice =
+        typeof updatedSettings.startTime === 'string' &&
+        typeof updatedSettings.endTime === 'string' &&
+        hours.startTime &&
+        updatedSettings.startTime !== hours.startTime
+          ? `🕐 Время сдвинуто на ${updatedSettings.startTime}–${updatedSettings.endTime}, так как ${hours.startTime} сегодня уже прошло.`
+          : '';
+
       session = await adminSessions.change(session, { form: updated });
       useSession(ctx, session);
-      await showForm(ctx, session);
+      await showForm(ctx, session, adjustedNotice);
 
       return;
     }

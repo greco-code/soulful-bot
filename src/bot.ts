@@ -133,19 +133,33 @@ const eventsEntryCommand = async (ctx: BotContext) => {
       return;
     }
 
-    if (ctx.adminSession && ctx.adminSession.organisation_id === null) {
-      const list = await organisations.list(userId);
-
-      if (list.length === 1) {
-        const selected = await adminSessions.change(ctx.adminSession, {
-          organisationId: list[0].id,
+    if (ctx.adminSession) {
+      if (
+        ctx.adminSession.organisation_id !== null &&
+        !(await organisations.canManage(userId, ctx.adminSession.organisation_id))
+      ) {
+        const cleared = await adminSessions.change(ctx.adminSession, {
+          organisationId: null,
+          form: null,
         });
 
-        useSession(ctx, selected);
-      } else {
-        await personalMenu(ctx);
+        useSession(ctx, cleared);
+      }
 
-        return;
+      if (ctx.adminSession.organisation_id === null) {
+        const list = await organisations.list(userId);
+
+        if (list.length === 1) {
+          const selected = await adminSessions.change(ctx.adminSession, {
+            organisationId: list[0].id,
+          });
+
+          useSession(ctx, selected);
+        } else {
+          await personalMenu(ctx);
+
+          return;
+        }
       }
     }
 
@@ -257,7 +271,18 @@ function createTextDispatcher(aiConfig?: AppConfig['ai']) {
     const isCommand = ctx.message?.entities?.some((entity) => entity.type === 'bot_command');
 
     if (isCommand && text.startsWith('/')) {
-      const commandName = text.split(/[\s@]/)[0].substring(1);
+      const commandToken = text.split(/\s/)[0];
+      const [rawCommand, targetBot] = commandToken.split('@');
+
+      if (
+        targetBot &&
+        ctx.me?.username &&
+        targetBot.toLowerCase() !== ctx.me.username.toLowerCase()
+      ) {
+        return;
+      }
+
+      const commandName = rawCommand.substring(1);
 
       if (!REGISTERED_COMMANDS.includes(commandName)) {
         logger.warn('Unknown bot command received', {
