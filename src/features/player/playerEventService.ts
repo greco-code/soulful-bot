@@ -97,8 +97,8 @@ const upcomingEventFilter = `
       AND 'registrations' = ANY(d.purposes)
   )
   AND (
-    e.ends_at > CURRENT_TIMESTAMP
-    OR (e.ends_at IS NULL AND (e.starts_at IS NULL OR e.starts_at >= CURRENT_TIMESTAMP))
+    COALESCE(e.ends_at, e.starts_at) IS NULL
+    OR COALESCE(e.ends_at, e.starts_at) > CURRENT_TIMESTAMP
   )
 `;
 

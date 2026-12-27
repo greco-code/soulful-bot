@@ -13,7 +13,7 @@ import { eventScope } from '../../organisations/organisation';
 import { organisations } from '../../organisations/organisations';
 import { eventDiscovery } from '../eventDiscovery';
 import { eventDrafts } from '../eventDrafts';
-import { eventLabel, historyText } from '../eventDiscoveryValues';
+import { eventLabel, historyText, isEventEnded } from '../eventDiscoveryValues';
 import { attendance } from '../../attendance/attendance';
 import { updateAttendeeList } from '../../../utils/updateList';
 import { escapeHtml } from '../../../utils/escapeHtml';
@@ -140,7 +140,7 @@ export async function showEvent(ctx: BotContext, id: number, result?: string): P
     : RECOVERY_HOME_CALLBACK;
 
   const cancelled = Boolean(row.cancelled);
-  const ended = Boolean(!cancelled && row.ends_at && row.ends_at.getTime() <= Date.now());
+  const ended = !cancelled && isEventEnded(row);
   const keyboard = new InlineKeyboard();
 
   if (cancelled || ended) {
@@ -218,6 +218,10 @@ export async function showCancelEventConfirm(ctx: BotContext, id: number): Promi
 
   if (event.cancelled) {
     throw new DraftInputError('Эта игра уже отменена.');
+  }
+
+  if (isEventEnded(event)) {
+    throw new DraftInputError('Эта игра уже завершилась.');
   }
 
   const registeredCount = event.registered ?? 0;

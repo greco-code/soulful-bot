@@ -111,7 +111,7 @@ export class AttendanceReviewService {
             `SELECT id,revision,snapshot->'snapshot'->'venue'->>'name' AS venue,starts_at,ends_at,chat_id,topic_id,message_id
        FROM events WHERE organisation_id=$1 AND message_id IS NOT NULL AND NOT registration_deleted
        AND ($4::BOOLEAN OR (chat_id=$2 AND topic_id=$3))
-       AND (ends_at IS NULL OR ends_at>CURRENT_TIMESTAMP OR id=$6 OR (chat_id=$2 AND topic_id=$3 AND message_id=$5))
+       AND (COALESCE(ends_at, starts_at) IS NULL OR COALESCE(ends_at, starts_at) > CURRENT_TIMESTAMP OR id=$6 OR (chat_id=$2 AND topic_id=$3 AND message_id=$5))
        ORDER BY (id=$6) DESC NULLS LAST,(chat_id=$2 AND topic_id=$3 AND message_id=$5) DESC NULLS LAST,starts_at NULLS LAST,id DESC LIMIT 10`,
             [
               actor.organisationId,

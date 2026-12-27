@@ -2,6 +2,7 @@ import AbortController from 'abort-controller';
 import type { Api } from 'grammy';
 import type { PoolClient } from 'pg';
 import { renderRoster } from './rosterPresentation';
+import { isEventEnded } from '../events/eventDiscoveryValues';
 import { logger } from '../../utils/logger';
 import {
   classifySendError,
@@ -32,13 +33,14 @@ export async function refreshRoster(
       await db.query<{
         description: string;
         max_attendees?: number;
+        starts_at?: Date | null;
         ends_at?: Date | null;
         registration_deleted: boolean;
         roster_attempts: number;
         roster_dirty: boolean;
         roster_retry_at: Date | null;
       }>(
-        'SELECT description, max_attendees, ends_at, registration_deleted, roster_attempts, roster_dirty, roster_retry_at FROM events WHERE id=$1 AND organisation_id=$2 AND chat_id=$3 AND message_id=$4 FOR UPDATE',
+        'SELECT description, max_attendees, starts_at, ends_at, registration_deleted, roster_attempts, roster_dirty, roster_retry_at FROM events WHERE id=$1 AND organisation_id=$2 AND chat_id=$3 AND message_id=$4 FOR UPDATE',
         [eventId, organisationId, chatId, messageId],
       )
     ).rows[0];
@@ -101,7 +103,7 @@ export async function refreshRoster(
         guest: Boolean(row.guest_of_user_id),
       }));
 
-      const ended = Boolean(event.ends_at && event.ends_at.getTime() <= Date.now());
+      const ended = isEventEnded(event);
       const body = renderRoster(event.description, names, event.max_attendees, ended);
 
       if (signal.aborted) {

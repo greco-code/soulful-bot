@@ -8,7 +8,7 @@ import { organisations } from '../../organisations/organisations';
 import { adminSessions } from '../adminSessions';
 import { eventDiscovery } from '../../events/eventDiscovery';
 import {
-  extractReplyMessageText,
+  buildReplyMessageRef,
   matchDirectCancelEventRequest,
 } from '../../events/replyEventResolver';
 import { DraftInputError } from '../../../utils/input';
@@ -132,10 +132,11 @@ export function aiEvents(config: AppConfig['ai'], mode: 'all' | 'review' | 'inte
         reply &&
         reply.from?.id === ctx.me.id &&
         !responding &&
-        (await eventDiscovery.lookup(owner, reply.message_id, {
-          text: extractReplyMessageText(reply),
-          fromBot: true,
-        })),
+        (await eventDiscovery.lookup(
+          owner,
+          reply.message_id,
+          buildReplyMessageRef(reply, ctx.me.id),
+        )),
       );
 
       if (

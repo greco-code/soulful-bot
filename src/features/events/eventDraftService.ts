@@ -134,7 +134,7 @@ export class EventDraftService {
            AND NOT registration_deleted
            AND COALESCE((snapshot->>'cancelled')::boolean, false) = false
            AND snapshot->'snapshot'->'venue'->>'name' = $2
-           AND (ends_at > CURRENT_TIMESTAMP OR (ends_at IS NULL AND (starts_at IS NULL OR starts_at >= CURRENT_TIMESTAMP)))`,
+           AND (COALESCE(ends_at, starts_at) IS NULL OR COALESCE(ends_at, starts_at) > CURRENT_TIMESTAMP)`,
         [actor.organisationId, found.name],
       );
 

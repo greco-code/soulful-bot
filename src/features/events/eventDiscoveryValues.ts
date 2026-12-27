@@ -1,10 +1,26 @@
 import type { EventCard, HistoryOperation } from './eventDiscoveryService';
 
+export function eventCutoff(event: {
+  starts_at?: Date | null;
+  ends_at?: Date | null;
+}): Date | null {
+  return event.ends_at ?? event.starts_at ?? null;
+}
+
+export function isEventEnded(
+  event: { starts_at?: Date | null; ends_at?: Date | null },
+  now = Date.now(),
+): boolean {
+  const cutoff = eventCutoff(event);
+
+  return cutoff !== null && cutoff.getTime() <= now;
+}
+
 export function eventLabel(
   event: Pick<EventCard, 'starts_at' | 'ends_at' | 'venue' | 'description' | 'cancelled'>,
   multiline = false,
 ): string {
-  const ended = !event.cancelled && Boolean(event.ends_at && event.ends_at.getTime() <= Date.now());
+  const ended = !event.cancelled && isEventEnded(event);
 
   const prefix = event.cancelled
     ? multiline

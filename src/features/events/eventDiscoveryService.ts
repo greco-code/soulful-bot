@@ -5,7 +5,7 @@ import { requireAdminSource } from '../organisations/adminAccess';
 import type { Pool, PoolClient } from 'pg';
 
 import type { EventListPosition } from '../administration/adminSessionService';
-import { resolveRepliedEventId } from './replyEventResolver';
+import { resolveRepliedEventId, type ReplyMessageRef } from './replyEventResolver';
 
 export interface EventCard {
   chat_id?: string | null;
@@ -110,10 +110,10 @@ export class EventDiscoveryService {
           `SELECT ${eventColumns} FROM events e
         WHERE e.organisation_id=$1
         AND ($4::TEXT <> '' OR CASE
-          WHEN $2::BOOLEAN THEN e.starts_at < CURRENT_TIMESTAMP OR e.ends_at <= CURRENT_TIMESTAMP OR COALESCE((e.snapshot->>'cancelled')::boolean, false)
+          WHEN $2::BOOLEAN THEN COALESCE((e.snapshot->>'cancelled')::boolean, false)
+            OR COALESCE(e.ends_at, e.starts_at) <= CURRENT_TIMESTAMP
           ELSE NOT COALESCE((e.snapshot->>'cancelled')::boolean, false)
-            AND (e.starts_at >= CURRENT_TIMESTAMP OR e.starts_at IS NULL)
-            AND (e.ends_at > CURRENT_TIMESTAMP OR e.ends_at IS NULL)
+            AND (COALESCE(e.ends_at, e.starts_at) IS NULL OR COALESCE(e.ends_at, e.starts_at) > CURRENT_TIMESTAMP)
         END)
         AND ($4::TEXT='' OR ($5::TEXT IS NOT NULL AND to_char(e.starts_at AT TIME ZONE 'America/Toronto', 'YYYY-MM-DD')=$5)
           OR ($5::TEXT IS NULL AND (
@@ -294,7 +294,7 @@ export class EventDiscoveryService {
   async lookup(
     actor: DraftActor,
     messageId: number,
-    reply?: { text?: string | null; fromBot?: boolean },
+    reply?: Partial<Omit<ReplyMessageRef, 'messageId'>>,
   ): Promise<number | null> {
     return this.authorised(
       actor,
@@ -309,6 +309,8 @@ export class EventDiscoveryService {
           {
             messageId,
             text: reply?.text ?? null,
+            entities: reply?.entities,
+            replyMarkup: reply?.replyMarkup ?? null,
             fromBot: reply?.fromBot ?? false,
           },
         );

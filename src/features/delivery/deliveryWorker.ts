@@ -127,9 +127,9 @@ export class DeliveryWorker {
       const nextEnd =
         (
           await this.pool.query<{ retry_at: Date | null }>(`
-        SELECT MIN(ends_at) AS retry_at
+        SELECT MIN(COALESCE(ends_at, starts_at)) AS retry_at
         FROM events
-        WHERE ends_at IS NOT NULL AND ends_at > CURRENT_TIMESTAMP
+        WHERE COALESCE(ends_at, starts_at) > CURRENT_TIMESTAMP
           AND NOT registration_deleted AND message_id IS NOT NULL
           AND COALESCE((snapshot->>'buttons_closed')::boolean, false) = false`)
         ).rows[0]?.retry_at ?? null;
@@ -178,8 +178,7 @@ export class DeliveryWorker {
     }>(`
       SELECT id, organisation_id, chat_id, message_id, description, max_attendees
       FROM events
-      WHERE ends_at IS NOT NULL
-        AND ends_at <= CURRENT_TIMESTAMP
+      WHERE COALESCE(ends_at, starts_at) <= CURRENT_TIMESTAMP
         AND NOT registration_deleted
         AND message_id IS NOT NULL
         AND chat_id IS NOT NULL

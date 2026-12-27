@@ -11,7 +11,7 @@ import type { AttendanceActor, AttendanceEvent } from '../attendanceReviewServic
 import { attendance } from '../attendance';
 import { attendanceMessage } from './attendance';
 import { torontoDate } from '../../events/eventDraftValues';
-import { extractReplyMessageText } from '../../events/replyEventResolver';
+import { buildReplyMessageRef } from '../../events/replyEventResolver';
 import { mentionsBot } from '../../../utils/botMention';
 import { chatTopic } from '../../organisations/organisation';
 import { adminSessions } from '../../administration/adminSessions';
@@ -428,11 +428,7 @@ export function aiAttendance(config: AppConfig['ai'], mode: 'all' | 'review' | '
 
       const resolvedReplyId =
         reply && typeof attendanceReviews.resolveReplyEvent === 'function'
-          ? await attendanceReviews.resolveReplyEvent(actor, {
-              messageId: reply.message_id,
-              text: extractReplyMessageText(reply),
-              fromBot: reply.from?.id === ctx.me.id,
-            })
+          ? await attendanceReviews.resolveReplyEvent(actor, buildReplyMessageRef(reply, ctx.me.id))
           : null;
 
       const events = await attendanceReviews.events(

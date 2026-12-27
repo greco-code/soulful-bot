@@ -11,7 +11,7 @@ import { venueSummary } from '../../events/eventPresentation';
 import { attendanceReviews } from '../../attendance/attendanceReviews';
 import { eventDrafts } from '../../events/eventDrafts';
 import { eventDiscovery } from '../../events/eventDiscovery';
-import { eventLabel } from '../../events/eventDiscoveryValues';
+import { eventLabel, isEventEnded } from '../../events/eventDiscoveryValues';
 import { adminSessions } from '../adminSessions';
 import { useSession, button } from '../menu/context';
 import { showForm } from '../menu/forms';
@@ -212,7 +212,7 @@ export async function dispatchAiAction(
       throw new DraftInputError('Эта игра уже отменена.');
     }
 
-    if (full.ends_at && full.ends_at.getTime() <= Date.now()) {
+    if (isEventEnded(full)) {
       throw new DraftInputError('Эта игра уже завершилась.');
     }
 

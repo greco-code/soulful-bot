@@ -6,6 +6,7 @@ import { createHash } from 'node:crypto';
 import type { Pool, PoolClient } from 'pg';
 
 import { requireAttendanceSource, type AttendanceActor } from './attendanceReviewService';
+import { isEventEnded } from '../events/eventDiscoveryValues';
 
 export type AttendanceAction =
   | { kind: 'register' | 'add_guest' | 'manual_add'; name: string }
@@ -113,9 +114,10 @@ export class AttendanceService {
     const event = await client.query<{
       max_attendees: number;
       revision: number;
+      starts_at: Date | null;
       ends_at: Date | null;
     }>(
-      `SELECT max_attendees, revision, ends_at FROM events WHERE id = $1
+      `SELECT max_attendees, revision, starts_at, ends_at FROM events WHERE id = $1
       AND organisation_id = $2 AND chat_id = $3 AND topic_id = $4 AND message_id = $5 AND NOT registration_deleted FOR UPDATE`,
       [request.eventId, request.organisationId, chatId, topicId, messageId],
     );
@@ -124,7 +126,7 @@ export class AttendanceService {
       throw new Error('Event unavailable');
     }
 
-    if (!admin && event.rows[0].ends_at !== null && event.rows[0].ends_at.getTime() <= Date.now()) {
+    if (!admin && isEventEnded(event.rows[0])) {
       throw new DraftInputError('Игра уже прошла, запись закрыта.');
     }
 
@@ -146,11 +148,12 @@ export class AttendanceService {
   ): Promise<{ ended: boolean; cancelled: boolean; deleted: boolean } | null> {
     const row = (
       await this.pool.query<{
+        starts_at: Date | null;
         ends_at: Date | null;
         registration_deleted: boolean;
         cancelled: boolean;
       }>(
-        `SELECT ends_at, registration_deleted,
+        `SELECT starts_at, ends_at, registration_deleted,
                 COALESCE((snapshot->>'cancelled')::boolean, false) AS cancelled
          FROM events WHERE organisation_id = $1 AND id = $2`,
         [organisationId, eventId],
@@ -162,7 +165,7 @@ export class AttendanceService {
     }
 
     return {
-      ended: row.ends_at !== null && row.ends_at.getTime() <= Date.now(),
+      ended: isEventEnded(row),
       cancelled: row.cancelled,
       deleted: row.registration_deleted,
     };
