@@ -1,6 +1,6 @@
 import { Bot, GrammyError, type Transformer } from 'grammy';
 import type { Update } from 'grammy/types';
-import { startPolling } from '../src/polling';
+import { orderUpdates, startPolling } from '../src/polling';
 import { setupBotCommands } from '../src/bot';
 import { botInfo, message } from './fixtures';
 import { organisations } from '../src/features/organisations/organisations';
@@ -327,5 +327,56 @@ it('keeps a same-actor burst from occupying every polling slot', async () => {
   } finally {
     slow.release();
     await runner.stop();
+  }
+});
+
+it('queues up to 4 rapid sequential callbacks for one actor and answers overflow with a Russian toast', async () => {
+  const slow = gate();
+  const started: number[] = [];
+  const answered: unknown[] = [];
+
+  const cbUpdate = (id: number): Update => ({
+    update_id: id,
+    callback_query: {
+      id: `cb-${id}`,
+      from: { id: 10, is_bot: false, first_name: 'Synthetic' },
+      chat_instance: 'ci',
+      data: `p:a:g:7:ev:0`,
+      message: { ...message, chat: { id: 10, type: 'private', first_name: 'Synthetic' } },
+    },
+  });
+
+  const bot = new Bot('999:synthetic', { botInfo });
+
+  bot.api.config.use((async (_previous, method, payload) => {
+    if (method === 'answerCallbackQuery') {
+      answered.push(payload);
+    }
+
+    return { ok: true, result: true };
+  }) as Transformer);
+
+  bot.use(orderUpdates());
+  bot.use(async (ctx) => {
+    started.push(ctx.update.update_id);
+
+    if (ctx.update.update_id === 1) {
+      await slow.promise;
+    }
+  });
+
+  const tasks = [1, 2, 3, 4, 5].map((id) => bot.handleUpdate(cbUpdate(id)));
+
+  try {
+    await flush();
+    expect(started).toEqual([1]);
+    expect(answered).toHaveLength(1);
+    expect(JSON.stringify(answered[0])).toContain('Предыдущий запрос ещё обрабатывается');
+    slow.release();
+    await Promise.all(tasks);
+    expect(started).toEqual([1, 2, 3, 4]);
+  } finally {
+    slow.release();
+    await Promise.allSettled(tasks);
   }
 });

@@ -30,6 +30,7 @@ import {
   renderAnnouncement,
   renderEvent,
   resolveEventDate,
+  torontoInstant,
   type EventSnapshot,
 } from '../src/features/events/eventDraftValues';
 import {
@@ -54,8 +55,11 @@ import {
 import { publications } from '../src/features/delivery/publications';
 import { broadcasts } from '../src/features/delivery/broadcasts';
 import { playerProfiles } from '../src/features/profiles/playerProfiles';
+import { updateAttendeeList } from '../src/utils/updateList';
 import { botInfo, callback, context, user } from './fixtures';
 import { aiGenerate } from './setup';
+
+jest.mock('../src/utils/updateList', () => ({ updateAttendeeList: jest.fn() }));
 
 const TOKEN = 'abcd1234abcd1234';
 
@@ -943,5 +947,199 @@ describe('QA Pass 1 UX regressions (UX-01..UX-16)', () => {
         endsAt: '2099-10-11T03:00:00.000Z',
       }),
     ).toContain('(по Торонто)');
+  });
+});
+
+describe('QA Pass 2 regressions (P2-BUG-01..02, P2-UX-01..03)', () => {
+  it('P2-BUG-01: supports {{address}} end-to-end in announcementTemplate validation, prompt, and rendering', () => {
+    const custom = '📣 {{date}} в {{startTime}} — {{venue}} ({{address}})';
+
+    expect(parseSettings({ announcementTemplate: custom })).toEqual({
+      announcementTemplate: custom,
+    });
+    expect(() => parseSettings({ announcementTemplate: '📣 {{unknown}}' })).toThrow('{{address}}');
+    expect(formFieldHint('announcementTemplate')).toContain('{{address}}');
+    expect(formFieldHint('announcementTemplate')).toContain('{{date}}');
+    expect(formFieldHint('announcementTemplate')).toContain('{{startTime}}');
+    expect(formFieldHint('announcementTemplate')).toContain('{{venue}}');
+
+    const rendered = renderAnnouncement({
+      presentationVersion: 3,
+      venue: { ...sampleConfig.venues[0], name: 'Soulful Hall', address: '50 High Park Ave' },
+      settings: {
+        ...sampleConfig.defaults,
+        template: defaultEventTemplate,
+        announcementTemplate: custom,
+      },
+      date: '2026-12-30',
+      endDate: '2026-12-30',
+      startsAt: '2026-12-30T23:00:00.000Z',
+      endsAt: '2026-12-31T03:00:00.000Z',
+    });
+
+    expect(rendered).toContain('Среда, 30 декабря 2026');
+    expect(rendered).toContain('18:00');
+    expect(rendered).toContain('Soulful Hall');
+    expect(rendered).toContain('50 High Park Ave');
+
+    const noAddressRendered = renderAnnouncement({
+      presentationVersion: 3,
+      venue: { ...sampleConfig.venues[0], name: 'Soulful Hall', address: '' },
+      settings: {
+        ...sampleConfig.defaults,
+        template: defaultEventTemplate,
+        announcementTemplate: '📍 {{venue}} {{address}}',
+      },
+      date: '2026-12-30',
+      endDate: '2026-12-30',
+      startsAt: '2026-12-30T23:00:00.000Z',
+      endsAt: '2026-12-31T03:00:00.000Z',
+    });
+
+    expect(noAddressRendered).toBe('📍 Soulful Hall ');
+  });
+
+  it('P2-BUG-02: immediately displays built-in default on resetfield:announcementTemplate instead of stale DB custom value', async () => {
+    const staleCustom = 'CUSTOM [QA-TEST] STALE ANNOUNCEMENT';
+
+    jest.mocked(eventDrafts.configuration).mockResolvedValue({
+      ...sampleConfig,
+      defaults: { ...sampleConfig.defaults, announcementTemplate: staleCustom },
+    });
+
+    const sessionWithCustom: AdminSession = {
+      ...baseSession,
+      form: {
+        kind: 'defaults',
+        field: null,
+        advanced: true,
+        values: { ...sampleConfig.defaults, announcementTemplate: staleCustom },
+      },
+    };
+
+    jest.mocked(adminSessions.load).mockResolvedValue(sessionWithCustom);
+    const resetFix = dmCallback(`ui:${TOKEN}:resetfield:announcementTemplate`, sessionWithCustom);
+
+    await personalCallback(resetFix.ctx);
+    const out = JSON.stringify(resetFix.telegram.mock.calls);
+
+    expect(out).toContain('Значение сброшено по умолчанию');
+    expect(out).toContain('Регистрация открыта!');
+    expect(out).toContain('(по умолчанию)');
+    expect(out).not.toContain(staleCustom);
+    expect(out).not.toContain('Сбросить текст анонса');
+    expect(out).toContain('Проверить и сохранить');
+  });
+
+  it('P2-UX-01: DM player actions update card immediately without blocking on slow group refresh or redundant panel saves', async () => {
+    let releaseGroupRefresh!: () => void;
+
+    jest.mocked(updateAttendeeList).mockImplementationOnce(
+      () =>
+        new Promise<void>((resolve) => {
+          releaseGroupRefresh = resolve;
+        }),
+    );
+
+    jest.mocked(playerEvents.event).mockResolvedValue({
+      id: 7,
+      organisationId: 1,
+      organisationName: 'Soulful Mafia',
+      title: 'Пятничная мафия',
+      startsAt: new Date('2099-10-10T22:00:00.000Z'),
+      endsAt: new Date('2099-10-11T03:00:00.000Z'),
+      venueName: '50 High Park Ave',
+      address: '50 High Park Ave',
+      parking: '',
+      contact: '',
+      price: 20,
+      currency: 'CAD',
+      payment: '',
+      date: '2099-10-10',
+      endDate: '2099-10-10',
+      startTime: '18:00',
+      endTime: '23:00',
+      description: 'Пятничная мафия',
+      attendance: 1,
+      maxAttendees: 4,
+      registered: true,
+      guestCount: 0,
+      roster: [{ name: 'Дон Тест', guest: false }],
+      chatId: '-100123',
+      topicId: 0,
+      messageId: '42',
+      postLink: null,
+    });
+
+    jest.mocked(attendance.change).mockResolvedValue({
+      status: 'changed',
+      before: 0,
+      after: 1,
+      maxAttendees: 4,
+      replayed: false,
+    });
+
+    const tap1 = dmCallback('p:a:r:7:ev:0');
+
+    tap1.ctx.adminSession = { ...baseSession, panel_message_id: 10 };
+    const tap1Promise = playerCallback(tap1.ctx);
+
+    await new Promise<void>((resolve) => setTimeout(resolve, 20));
+    const out1 = JSON.stringify(tap1.telegram.mock.calls);
+
+    expect(out1).toContain('answerCallbackQuery');
+    expect(out1).toContain('editMessageText');
+    expect(adminSessions.rememberPanel).not.toHaveBeenCalled();
+
+    releaseGroupRefresh();
+    await tap1Promise;
+
+    const tap2 = dmCallback('p:a:g:7:ev:0');
+
+    tap2.ctx.adminSession = { ...baseSession, panel_message_id: 10 };
+    await playerCallback(tap2.ctx);
+
+    expect(attendance.change).toHaveBeenCalledTimes(2);
+    expect(JSON.stringify(tap2.telegram.mock.calls)).toContain('+1 добавлен.');
+  });
+
+  it('P2-UX-02: template prompt accurately describes optional intro variables without calling them mandatory', () => {
+    const hint = formFieldHint('template');
+
+    expect(hint).not.toContain('Обязательные');
+    expect(hint).not.toContain('{{hours}}');
+    expect(hint).toContain('{{date}}');
+    expect(hint).toContain('{{venue}}');
+    expect(parseSettings({ template: 'Записываемся!' })).toEqual({ template: 'Записываемся!' });
+  });
+
+  it('P2-UX-03: hides preview/cancel on untouched club templates screen and rejects impossible dates without DST wording', async () => {
+    const untouchedSession: AdminSession = {
+      ...baseSession,
+      form: {
+        kind: 'defaults',
+        field: null,
+        advanced: false,
+        dirty: false,
+        values: { ...sampleConfig.defaults },
+      },
+    };
+
+    jest.mocked(adminSessions.load).mockResolvedValue(untouchedSession);
+    const openTemplates = dmCallback(`ui:${TOKEN}:advanced`, untouchedSession);
+
+    await personalCallback(openTemplates.ctx);
+    const untouchedOut = JSON.stringify(openTemplates.telegram.mock.calls);
+
+    expect(untouchedOut).toContain('Шаблоны постов и анонсов');
+    expect(untouchedOut).toContain('← Назад');
+    expect(untouchedOut).not.toContain('Предпросмотр');
+    expect(untouchedOut).not.toContain('Отмена');
+
+    expect(() => resolveEventDate('99.99.2099', '2026-12-26')).toThrow('Некорректная дата');
+    expect(() => resolveEventDate('99.99.2099', '2026-12-26')).not.toThrow('переводе часов');
+    expect(() => resolveEventDate('31.04.2027', '2026-12-26')).toThrow('Некорректная дата');
+    expect(() => resolveEventDate('31.04.2027', '2026-12-26')).not.toThrow('переводе часов');
+    expect(() => torontoInstant('2027-03-14', '02:30')).toThrow('переводе часов');
   });
 });

@@ -153,8 +153,10 @@ export function parseSettings(input: unknown): Partial<Settings> {
   if (data.announcementTemplate !== undefined) {
     const template = text(data.announcementTemplate, 'текст анонса', 1500);
 
-    if (template.replace(/\{\{(venue|date|startTime)\}\}/g, '').match(/[{}]/)) {
-      throw new DraftInputError('Текст анонса поддерживает {{venue}}, {{date}} и {{startTime}}.');
+    if (template.replace(/\{\{(venue|address|date|startTime)\}\}/g, '').match(/[{}]/)) {
+      throw new DraftInputError(
+        'Текст анонса поддерживает только переменные {{date}}, {{startTime}}, {{venue}} и {{address}}.',
+      );
     }
 
     result.announcementTemplate = template;
@@ -364,11 +366,39 @@ export function validateSchedule(
   }
 }
 
+function isValidCalendarDate(date: string): boolean {
+  const match = /^(20\d{2}|2100)-(\d{2})-(\d{2})$/.exec(date);
+
+  if (!match) {
+    return false;
+  }
+
+  const year = Number(match[1]);
+  const month = Number(match[2]);
+  const day = Number(match[3]);
+
+  if (month < 1 || month > 12 || day < 1 || day > 31) {
+    return false;
+  }
+
+  const calendar = new Date(Date.UTC(year, month - 1, day, 12, 0, 0));
+
+  return (
+    calendar.getUTCFullYear() === year &&
+    calendar.getUTCMonth() + 1 === month &&
+    calendar.getUTCDate() === day
+  );
+}
+
 export function torontoInstant(date: string, time: string): string {
   if (!/^(20\d{2}|2100)-\d{2}-\d{2}$/.test(date) || !/^([01]\d|2[0-3]):[0-5]\d$/.test(time)) {
     throw new DraftInputError(
       'Укажите корректную дату (ДД.ММ.ГГГГ или ГГГГ-ММ-ДД) и время (ЧЧ:ММ по Торонто).',
     );
+  }
+
+  if (!isValidCalendarDate(date)) {
+    throw new DraftInputError('Некорректная дата. Проверьте день и месяц (например, 29.12.2026).');
   }
 
   const matches = [4, 5]
@@ -430,6 +460,7 @@ export function renderEvent(snapshot: EventSnapshot): string {
 export function renderAnnouncement(snapshot: EventSnapshot): string {
   const values = {
     venue: snapshot.venue.name,
+    address: snapshot.venue.address ?? '',
     date:
       snapshot.presentationVersion === 3
         ? friendlyDate(snapshot.date, true, true)
@@ -443,8 +474,8 @@ export function renderAnnouncement(snapshot: EventSnapshot): string {
   return (
     snapshot.settings.announcementTemplate ?? 'Регистрация открыта на {{date}}! {{venue}}'
   ).replace(
-    /\{\{(venue|date|startTime)\}\}/g,
-    (_, field: 'venue' | 'date' | 'startTime') => values[field],
+    /\{\{(venue|address|date|startTime)\}\}/g,
+    (_, field: 'venue' | 'address' | 'date' | 'startTime') => values[field],
   );
 }
 

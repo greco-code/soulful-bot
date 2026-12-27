@@ -24,12 +24,13 @@ export function orderUpdates(): MiddlewareFn<Context> {
     }
 
     const count = pending.get(actor) ?? 0;
+    const limit = ctx.callbackQuery ? 4 : 2;
 
-    if (count >= 2) {
-      const text = 'Предыдущий запрос ещё обрабатывается. Подождите и повторите это действие.';
+    if (count >= limit) {
+      const text = 'Предыдущий запрос ещё обрабатывается. Подождите секунду и повторите действие.';
 
       if (ctx.callbackQuery) {
-        await ctx.answerCallbackQuery({ text });
+        await ctx.answerCallbackQuery({ text }).catch(() => {});
       } else if (ctx.chat) {
         await ctx.reply(text, { message_thread_id: ctx.message?.message_thread_id });
       }

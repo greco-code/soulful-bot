@@ -94,7 +94,7 @@ async function renderPlayerPanel(
     }
   }
 
-  if (ctx.adminSession) {
+  if (ctx.adminSession && ctx.adminSession.panel_message_id !== messageId) {
     await adminSessions.rememberPanel(ctx.adminSession, messageId);
     ctx.adminSession.panel_message_id = messageId;
   }
@@ -372,26 +372,23 @@ export async function playerCallback(ctx: BotContext): Promise<void> {
       });
 
       const toast = attendanceMessage(result, action.kind);
-
-      await answer(toast);
-
-      if (result.status === 'changed') {
-        await updateAttendeeList(
-          ctx,
-          event.id,
-          Number(event.chatId),
-          Number(event.messageId),
-          event.organisationId,
-        );
-      }
-
       const refreshed = await playerEvents.event(userId, eventId);
 
-      if (refreshed) {
-        await renderPlayerPanel(ctx, renderPlayerEventCard(refreshed, from, page));
-      } else {
-        await showPlayerUpcoming(ctx, 0);
-      }
+      await Promise.all([
+        answer(toast),
+        refreshed
+          ? renderPlayerPanel(ctx, renderPlayerEventCard(refreshed, from, page))
+          : showPlayerUpcoming(ctx, 0),
+        result.status === 'changed'
+          ? updateAttendeeList(
+              ctx,
+              event.id,
+              Number(event.chatId),
+              Number(event.messageId),
+              event.organisationId,
+            )
+          : Promise.resolve(),
+      ]);
 
       return;
     }

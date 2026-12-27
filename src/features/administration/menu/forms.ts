@@ -429,10 +429,14 @@ export async function showForm(ctx: BotContext, session: AdminSession, notice = 
     : { defaults: {}, venues: [], destinations: [], defaultVenueId: undefined };
   const hours = formHours(form, config.defaults, config.venues);
 
-  const shared: Partial<Settings> = {
+  const systemDefaults: Partial<Settings> = {
     template: defaultEventTemplate,
     announcementTemplate: defaultAnnouncementTemplate,
     announcementLink: true,
+  };
+
+  const shared: Partial<Settings> = {
+    ...systemDefaults,
     ...config.defaults,
   };
 
@@ -514,7 +518,9 @@ export async function showForm(ctx: BotContext, session: AdminSession, notice = 
     const inheritedHours = field === 'startTime' || field === 'endTime' ? hours[field] : undefined;
 
     const inheritedSetting = Object.prototype.hasOwnProperty.call(settingLabels, field)
-      ? shared[field as keyof Settings]
+      ? form.kind === 'defaults'
+        ? systemDefaults[field as keyof Settings]
+        : shared[field as keyof Settings]
       : undefined;
 
     const isUnset = value === undefined || value === null;
@@ -564,23 +570,38 @@ export async function showForm(ctx: BotContext, session: AdminSession, notice = 
     }
   }
 
-  keyboard.text('👁 Предпросмотр', button(session, 'preview')).row();
+  const isDefaultsTemplates = form.kind === 'defaults' && Boolean(form.advanced);
+  const dirty = isFormDirty(form);
 
-  const backAction =
-    form.advanced && (form.kind === 'event' || form.kind === 'edit')
-      ? 'adv:menu'
-      : form.advanced
-        ? 'basic'
-        : isFormDirty(form)
-          ? 'formparent'
-          : 'cancel';
-
-  if (isFormDirty(form) || form.advanced) {
-    keyboard
-      .text('← Назад', button(session, backAction))
-      .text('✖ Отмена', button(session, 'cancel'));
+  if (isDefaultsTemplates) {
+    if (dirty) {
+      keyboard
+        .text('✅ Проверить и сохранить', button(session, 'preview'))
+        .row()
+        .text('← Назад', button(session, 'basic'))
+        .text('✖ Отменить изменения', button(session, 'cancel'));
+    } else {
+      keyboard.text('← Назад', button(session, 'basic'));
+    }
   } else {
-    keyboard.text('← Назад', button(session, backAction));
+    keyboard.text('👁 Предпросмотр', button(session, 'preview')).row();
+
+    const backAction =
+      form.advanced && (form.kind === 'event' || form.kind === 'edit')
+        ? 'adv:menu'
+        : form.advanced
+          ? 'basic'
+          : dirty
+            ? 'formparent'
+            : 'cancel';
+
+    if (dirty || form.advanced) {
+      keyboard
+        .text('← Назад', button(session, backAction))
+        .text('✖ Отмена', button(session, 'cancel'));
+    } else {
+      keyboard.text('← Назад', button(session, backAction));
+    }
   }
 
   const groupTitles: Record<'pricing' | 'limits' | 'delivery', string> = {
