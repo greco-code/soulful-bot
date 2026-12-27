@@ -1489,6 +1489,18 @@ export function isDraftRefinement(
   return responding || REFINEMENT_FIELD_RE.test(cleaned);
 }
 
+export function hasExplicitRegistrationTextCue(text: string): boolean {
+  return /(?:^|[^\p{L}])(?:текст\p{L}*\s+(?:поста|регистраци\p{L}*|объявлени\p{L}*|событи\p{L}*|игр\p{L}*)|(?:с|со)\s+текстом|полн\p{L}*\s+текст|кастомн\p{L}*\s+текст|свой\s+текст|описани\p{L}*\s+(?:игр\p{L}*|событи\p{L}*|регистр\p{L}*|поста)|шаблон\p{L}*\s+регистр\p{L}*|текст\s*:|registration\s+text|post\s+text|custom\s+(?:post\s+|registration\s+)?text|custom\s+registration|change\s+(?:my\s+|the\s+)?registration|registration\s*:)(?=$|[^\p{L}])/iu.test(
+    text,
+  );
+}
+
+export function hasExplicitPaymentInstructionsCue(text: string): boolean {
+  return /(?:^|[^\p{L}])(?:реквизит\p{L}*|e-?transfer|инструкци\p{L}*|перевод\p{L}*|карт\p{L}*|оплат\p{L}*\s+(?:на|через|по|:)|(?:поменя\p{L}*|измен\p{L}*|обнов\p{L}*|укаж\p{L}*|добав\p{L}*|сдела\p{L}*)\s+(?:\p{L}+\s+)?оплат\p{L}*|payment(?:\s+instructions?)?)(?=$|[^\p{L}])/iu.test(
+    text,
+  );
+}
+
 export function assertValidScheduleDates(text: string, referenceDate: string): void {
   const dates = extractExplicitDates(text, referenceDate, 'future');
 

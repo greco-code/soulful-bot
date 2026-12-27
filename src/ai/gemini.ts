@@ -32,7 +32,7 @@ For event creation with no mentioned location, choices.defaultVenueRef supplies 
 Leave unspecified hours null: the application uses saved defaults. For edits leave unchanged values null.
 Resolve relative dates in America/Toronto using supplied today; output YYYY-MM-DD and HH:mm.
 Use choices.now as the trusted request clock. ONLY use eventPatch.startInMinutes for relative start phrases like 'in an hour' / 'через час' (startInMinutes=60). NEVER set startInMinutes or durationMinutes when explicit calendar dates or clock times (such as '31 декабря 2026', 'с 19:00 до 23:00', '19:00–23:00') are given — put those in date, startTime, endTime directly.
-Event actions may include eventPatch price/currency (free means price=0), payment, min/max, template, announcementTemplate, announcementLink and registrationText. These affect only this event, never organisation defaults. Bare '$' (such as '15$', '$15', '$25') MUST NOT set currency to 'USD'; leave currency omitted/null so the club's default currency (e.g. CAD) is inherited unless the user explicitly writes USD, US$, EUR, €, CAD, GBP, RUB, etc. When the user supplies a custom game title in create_event (e.g. 'Создай игру [QA-TEST] AI Game на 31 декабря...'), copy that exact title verbatim into eventPatch.template. For payment/template/announcementTemplate/registrationText copy the exact new text explicitly supplied in the request; never invent, paraphrase or insert links. Empty template/registrationText restores automatic rendering only when explicitly requested. Event max maps to updateMax; registrationText maps to updateDescription. Requests for event ID use show_event.
+Event actions may include eventPatch price/currency (free means price=0), payment, min/max, template, announcementTemplate, announcementLink and registrationText. These affect only this event, never organisation defaults. Bare '$' (such as '15$', '$15', '$25') MUST NOT set currency to 'USD'; leave currency omitted/null so the club's default currency (e.g. CAD) is inherited unless the user explicitly writes USD, US$, EUR, €, CAD, GBP, RUB, etc. When the user supplies a custom game title in create_event (e.g. 'Создай игру [QA-TEST] AI Game на 31 декабря...'), copy that exact title verbatim into eventPatch.template. For create_event, NEVER set eventPatch.registrationText unless the user explicitly requests a custom full registration post body (e.g. 'текст поста: ...', 'с текстом ...', 'registration text: ...'), and NEVER set eventPatch.payment from a bare price like 'цена 15$' — set payment ONLY when the user explicitly provides payment/e-transfer instructions (e.g. 'реквизиты', 'e-transfer', 'оплата на ...'). Never copy a price, date, or venue fragment into registrationText or payment. For payment/template/announcementTemplate/registrationText copy the exact new text explicitly supplied in the request; never invent, paraphrase or insert links. Empty template/registrationText restores automatic rendering only when explicitly requested. Event max maps to updateMax; registrationText maps to updateDescription. Requests for event ID use show_event.
 Before choosing a one-off location, match supplied venue names/aliases to clear translations/transliterations. Ignore an omitted building number when the street name uniquely identifies a supplied venue.
 Example: supplied V1='90 Stadium Road', request='стадиум роуд' means venueRef='V1', eventPatch.location omitted, not a new one-off venue. If several supplied venues match ask; never invent V references.
 For an explicitly named unsaved event location, use create_event with eventPatch.location copied exactly from the request, optional exact address. No separate save_venue action or street address is required for a one-off location.
@@ -186,6 +186,25 @@ function sanitizeProviderOutput(raw: unknown): unknown {
   const copy = { ...(raw as Record<string, unknown>) };
   const action = typeof copy.action === 'string' ? copy.action : '';
 
+  if (action === 'create_event' && copy.eventPatch && typeof copy.eventPatch === 'object') {
+    const patch = { ...(copy.eventPatch as Record<string, unknown>) };
+
+    for (const key of [
+      'template',
+      'registrationText',
+      'payment',
+      'announcementTemplate',
+      'location',
+      'address',
+    ]) {
+      if (patch[key] === '') {
+        delete patch[key];
+      }
+    }
+
+    copy.eventPatch = Object.keys(patch).length ? patch : undefined;
+  }
+
   if (!DATE_ECHO_SAFE_ACTIONS.has(action)) {
     return copy;
   }
@@ -213,25 +232,6 @@ function sanitizeProviderOutput(raw: unknown): unknown {
 
   if (action !== 'delete_venue') {
     copy.venueRef = null;
-  }
-
-  if (action === 'create_event' && copy.eventPatch && typeof copy.eventPatch === 'object') {
-    const patch = { ...(copy.eventPatch as Record<string, unknown>) };
-
-    for (const key of [
-      'template',
-      'registrationText',
-      'payment',
-      'announcementTemplate',
-      'location',
-      'address',
-    ]) {
-      if (patch[key] === '') {
-        delete patch[key];
-      }
-    }
-
-    copy.eventPatch = Object.keys(patch).length ? patch : undefined;
   }
 
   return copy;

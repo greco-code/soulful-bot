@@ -9,11 +9,14 @@ import { organisations } from '../src/features/organisations/organisations';
 import { broadcasts } from '../src/features/delivery/broadcasts';
 import { attendanceReviews } from '../src/features/attendance/attendanceReviews';
 import { isManualGuestOf } from '../src/features/attendance/attendanceService';
+import { formattedClubEvent } from '../src/features/events/eventPresentation';
 import { eventRequestValues } from '../src/features/events/eventRequest';
 import {
   extractCreateDate,
   extractExplicitTimeRange,
   extractExplicitEventTitle,
+  hasExplicitPaymentInstructionsCue,
+  hasExplicitRegistrationTextCue,
   normalizeCurrencyPatch,
   resolveNlEventTarget,
   matchDirectCancelRequest,
@@ -836,5 +839,119 @@ describe('P7-BUG-02: Manual guest helper links (+1) and (+1 #N) rows to their ma
         'Тест Игрок',
       ),
     ).toBe(false);
+  });
+});
+
+describe('P8-BUG-01: Verbatim fragments like "15$" never hijack registrationText or payment on create_event', () => {
+  const prompt =
+    'Создай игру [QA-TEST] AI Game на 31 декабря 2026 с 19:00 до 23:00, площадка 50 High Park Ave, минимум 2 максимум 6, цена 15$';
+
+  it('strips verbatim substring registrationText="15$" and payment="15$" so full registration post renders intact', () => {
+    expect(hasExplicitRegistrationTextCue(prompt)).toBe(false);
+    expect(hasExplicitPaymentInstructionsCue(prompt)).toBe(false);
+
+    const hijackIntent: EventIntent = {
+      action: 'create_event',
+      venueRef: 'V1',
+      eventRef: null,
+      date: '2026-12-31',
+      endDate: null,
+      startTime: '19:00',
+      endTime: '23:00',
+      missing: null,
+      eventPatch: {
+        min: 2,
+        max: 6,
+        price: 15,
+        registrationText: '15$',
+        payment: '15$',
+      },
+    };
+
+    const values = eventRequestValues(
+      hijackIntent,
+      { venueId: 1, venue: '50 High Park Ave' },
+      '2026-12-27T17:00:00Z',
+      prompt,
+      clubConfig.venues.map((v) => v.name),
+      {
+        savedTextDefaults: {
+          template: 'Записываемся!',
+          payment: 'E-transfer ${{price}} {{currency}} на soulful@example.com',
+        },
+      },
+    );
+
+    const settings = values.settings as Record<string, unknown>;
+
+    expect(values.registrationText).toBeUndefined();
+    expect(settings.payment).toBeUndefined();
+    expect(settings.template).toBe('[QA-TEST] AI Game');
+
+    const rendered = formattedClubEvent({
+      date: String(values.date),
+      endDate: String(values.endDate),
+      startsAt: '2027-01-01T00:00:00.000Z',
+      endsAt: '2027-01-01T04:00:00.000Z',
+      venue: {
+        name: '50 High Park Ave',
+        address: '50 High Park Ave, Toronto',
+        aliases: [],
+        parking: 'Подземный паркинг',
+        contact: '',
+        defaults: {},
+      },
+      settings: {
+        startTime: String(settings.startTime),
+        endTime: String(settings.endTime),
+        price: Number(settings.price),
+        currency: 'CAD',
+        payment: 'E-transfer ${{price}} {{currency}} на soulful@example.com',
+        min: Number(settings.min),
+        max: Number(settings.max),
+        template: String(settings.template),
+        announcementTemplate: '',
+        announcementLink: true,
+      },
+    });
+
+    expect(rendered).toContain('[QA-TEST] AI Game');
+    expect(rendered).toContain('31 декабря 2026');
+    expect(rendered).toContain('19:00–23:00');
+    expect(rendered).toContain('50 High Park Ave');
+    expect(rendered).toContain('$15 CAD');
+    expect(rendered).toContain('E-transfer $15 CAD на soulful@example.com');
+  });
+
+  it('preserves explicit custom registrationText and explicit payment instructions when requested on create_event', () => {
+    const customPrompt =
+      'Создай игру на 31 декабря 2026 в 50 High Park Ave, реквизиты: e-transfer на pay@club.ca, текст поста: Особый вечер мафии 31 декабря';
+
+    expect(hasExplicitRegistrationTextCue(customPrompt)).toBe(true);
+    expect(hasExplicitPaymentInstructionsCue(customPrompt)).toBe(true);
+
+    const values = eventRequestValues(
+      {
+        action: 'create_event',
+        venueRef: 'V1',
+        eventRef: null,
+        date: '2026-12-31',
+        endDate: null,
+        startTime: null,
+        endTime: null,
+        missing: null,
+        eventPatch: {
+          payment: 'e-transfer на pay@club.ca',
+          registrationText: 'Особый вечер мафии 31 декабря',
+        },
+      },
+      { venueId: 1, venue: '50 High Park Ave' },
+      '2026-12-27T17:00:00Z',
+      customPrompt,
+      clubConfig.venues.map((v) => v.name),
+    );
+
+    expect(values.registrationText).toBe('Особый вечер мафии 31 декабря');
+    expect((values.settings as Record<string, unknown>).payment).toBe('e-transfer на pay@club.ca');
   });
 });

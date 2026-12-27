@@ -9,18 +9,14 @@ import {
   extractExplicitEventTitle,
   extractExplicitPrice,
   extractExplicitTimeRange,
+  hasExplicitPaymentInstructionsCue,
+  hasExplicitRegistrationTextCue,
   hasRelativeStartPhrase,
   nextCalendarDate,
   normalizeCurrencyPatch,
 } from './nlEventParser';
 
 const CLEAR_TEXT_RE = /(?:clear|remove|empty|очист|убер|удал|пуст)/i;
-
-const EXPLICIT_PAYMENT_EDIT_RE =
-  /(?:^|[^\p{L}])(?:payment|e-?transfer|оплат\p{L}*|реквизит\p{L}*|перевод\p{L}*|карт\p{L}*)(?=$|[^\p{L}])/iu;
-
-const EXPLICIT_REGISTRATION_TEXT_EDIT_RE =
-  /(?:^|[^\p{L}])(?:registration|текст\p{L}*\s+регистр\p{L}*|описани\p{L}*\s+(?:игр\p{L}*|событи\p{L}*|регистр\p{L}*)|шаблон\p{L}*\s+регистр\p{L}*)(?=$|[^\p{L}])/iu;
 
 const EXPLICIT_TEMPLATE_EDIT_RE =
   /(?:^|[^\p{L}])(?:template|шаблон\p{L}*|заголов\p{L}*)(?=$|[^\p{L}])/iu;
@@ -126,22 +122,22 @@ export function eventRequestValues(
     );
 
   // On create_event, prefer the verbatim extracted title over a Gemini-reformatted template,
-  // and drop hallucinated non-requested text fields while keeping strict exactText checks for real text edits.
+  // always drop unrequested registrationText/payment overrides (even if the LLM copied a fragment like "15$"),
+  // and keep strict exactText checks when the user explicitly requests text edits.
   if (isCreate) {
-    if (typeof settingChanges.template === 'string' && !request.includes(settingChanges.template)) {
-      if (explicitTitle !== undefined) {
+    if (typeof settingChanges.template === 'string') {
+      if (explicitTitle !== undefined && !EXPLICIT_TEMPLATE_EDIT_RE.test(request)) {
         settingChanges.template = explicitTitle;
-      } else if (hasStructuredCreateFields && !EXPLICIT_TEMPLATE_EDIT_RE.test(request)) {
+      } else if (
+        !request.includes(settingChanges.template) &&
+        hasStructuredCreateFields &&
+        !EXPLICIT_TEMPLATE_EDIT_RE.test(request)
+      ) {
         delete settingChanges.template;
       }
     }
 
-    if (
-      typeof settingChanges.payment === 'string' &&
-      !request.includes(settingChanges.payment) &&
-      hasStructuredCreateFields &&
-      !EXPLICIT_PAYMENT_EDIT_RE.test(request)
-    ) {
+    if (typeof settingChanges.payment === 'string' && !hasExplicitPaymentInstructionsCue(request)) {
       delete settingChanges.payment;
     }
 
@@ -156,12 +152,7 @@ export function eventRequestValues(
 
     if (registrationText === '' && !CLEAR_TEXT_RE.test(request)) {
       registrationText = undefined;
-    } else if (
-      typeof registrationText === 'string' &&
-      !request.includes(registrationText) &&
-      hasStructuredCreateFields &&
-      !EXPLICIT_REGISTRATION_TEXT_EDIT_RE.test(request)
-    ) {
+    } else if (typeof registrationText === 'string' && !hasExplicitRegistrationTextCue(request)) {
       registrationText = undefined;
     }
   }
