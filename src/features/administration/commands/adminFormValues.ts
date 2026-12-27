@@ -2,6 +2,7 @@ import { DraftInputError, object, text } from '../../../utils/input';
 import {
   parseSettings,
   resolveEventDate,
+  russianFieldName,
   torontoDate,
   torontoInstant,
   validateSchedule,
@@ -16,8 +17,8 @@ export { settingLabels } from '../../events/eventPresentation';
 
 export const eventLabels: Record<string, string> = {
   venue: '📍 Площадка',
-  date: '🗓 Дата (ДД.ММ)',
-  endDate: '🗓 Дата окончания (ДД.ММ)',
+  date: '🗓 Дата',
+  endDate: '🗓 Дата окончания',
   registrationId: 'Чат регистрации',
   registrationText: 'Полный текст регистрации',
   ...settingLabels,
@@ -35,22 +36,37 @@ export const venueLabels: Record<string, string> = {
 
 export function formFieldHint(field: string): string {
   const hints: Record<string, string> = {
-    date: 'Например, 18.10 или 2026-10-18. Без года выбирается ближайшая дата; год будет показан перед публикацией.',
+    date: 'Форматы: 18.10, 18.10.2026 или 2026-10-18. Без года выбирается ближайшая дата; год будет показан перед публикацией.',
     endDate:
-      'Например, 19.10. Обычно событие заканчивается в день начала; другую дату укажите для ночного события.',
-    startTime: 'Время в Торонто, например 18:00.',
-    endTime: 'Время в Торонто, например 23:00.',
-    currency: 'Трёхбуквенный код, например CAD.',
-    price: 'Сумма без символа валюты, например 20.',
-    min: 'Количество участников, необходимое для проведения события.',
-    max: 'Максимальное количество участников, включая гостей.',
+      'Например, 19.10 или 19.10.2026. Обычно игра заканчивается в день начала; другую дату укажите для ночной игры.',
+    startTime:
+      'Время по Торонто (ЧЧ:ММ), например 18:00. Можно сразу ввести интервал, например 23:30–23:59.',
+    endTime: 'Время по Торонто (ЧЧ:ММ), например 23:00.',
+    currency: 'Трёхбуквенный код валюты, например CAD или USD.',
+    price: 'Сумма без символа валюты, например 20 (или 0 для бесплатной игры).',
+    min: 'Минимальное число участников для проведения игры (от 1 до 500, не больше максимума).',
+    max: 'Максимальное число участников, включая гостей (от 1 до 500, не меньше минимума).',
+    payment:
+      'Например: перевод на email@example.com. Поддерживаются переменные {{price}} и {{currency}}.',
+    template:
+      'Обязательные переменные: {{date}}, {{hours}}, {{venue}}, {{address}}, {{price}}, {{currency}}.\nДополнительные: {{parking}}, {{contact}}, {{payment}}.\nОтправьте «-» или нажмите кнопку ниже, чтобы вернуть стандартный шаблон.',
+    announcementTemplate:
+      'Поддерживаемые переменные: {{date}}, {{startTime}}, {{venue}}, {{address}}.\nОтправьте «-» или нажмите кнопку ниже, чтобы вернуть стандартный текст анонса.',
     parking: 'Отправьте «-», чтобы убрать инструкции парковки.',
     contact: 'Отправьте «-», чтобы убрать контакт.',
     registrationText: 'Отправьте «-», чтобы использовать автоматический текст регистрации.',
     aliases: 'Названия через запятую. Отправьте «-», чтобы убрать альтернативные названия.',
+    userId: 'Числовой Telegram ID пользователя (узнать можно, например, через @userinfobot).',
+    playerName: 'Имя или ник игрока, который будет добавлен в список участников вручную.',
+    query:
+      'Введите дату (18.10, 18.10.2026, 2026-10-18), название площадки или слово из описания игры.',
   };
 
   return hints[field] ?? '';
+}
+
+export function requiresFutureSchedule(form: AdminForm): boolean {
+  return form.requireFuture ?? form.kind === 'event';
 }
 
 export function formLabels(form: AdminForm): Record<string, string> {
@@ -77,7 +93,7 @@ export function formLabels(form: AdminForm): Record<string, string> {
   }
 
   if (form.kind === 'event_search') {
-    return { query: 'Дата (ДД.ММ или ГГГГ-ММ-ДД) или название площадки' };
+    return { query: 'Дата, площадка или текст описания' };
   }
 
   if (form.kind === 'player_add') {
@@ -85,7 +101,7 @@ export function formLabels(form: AdminForm): Record<string, string> {
   }
 
   if (form.kind === 'broadcast') {
-    return { body: 'Текст сообщения участникам' };
+    return { body: 'Текст сообщения в общий чат' };
   }
 
   if (form.kind === 'bind_wizard') {
@@ -174,6 +190,7 @@ export function applyFormInput(
   raw: string,
   hours: Hours = {},
   now = new Date(Date.now()),
+  defaults: Partial<Settings> = {},
 ): AdminForm {
   const field = form.field;
 
@@ -181,6 +198,7 @@ export function applyFormInput(
     throw new DraftInputError('Выберите поле кнопкой.');
   }
 
+  const trimmed = raw.trim();
   const values = { ...form.values };
 
   if (Object.prototype.hasOwnProperty.call(settingLabels, field)) {
@@ -188,34 +206,80 @@ export function applyFormInput(
       throw new DraftInputError('Используйте переключатель.');
     }
 
-    const value = ['price', 'min', 'max'].includes(field) ? Number(raw) : raw;
-    const patch = parseSettings({ [field]: value });
+    if (trimmed === '-' && ['template', 'announcementTemplate'].includes(field)) {
+      if (form.kind === 'defaults') {
+        values[field] = null;
+      } else {
+        const holder = form.kind === 'venue' ? 'defaults' : 'settings';
+        const nextHolder = { ...object(values[holder] ?? {}) };
 
-    if (form.kind === 'defaults') {
-      Object.assign(values, patch);
+        delete nextHolder[field];
+        values[holder] = nextHolder;
+      }
     } else {
-      const holder = form.kind === 'venue' ? 'defaults' : 'settings';
+      let patch: Partial<Settings>;
 
-      values[holder] = {
-        ...(typeof values[holder] === 'object' && values[holder] !== null ? values[holder] : {}),
-        ...patch,
-      };
+      const intervalMatch =
+        field === 'startTime' ? /^(\d{2}:\d{2})\s*[-–—]\s*(\d{2}:\d{2})$/.exec(trimmed) : null;
+
+      if (intervalMatch) {
+        patch = parseSettings({ startTime: intervalMatch[1], endTime: intervalMatch[2] });
+      } else {
+        const value = ['price', 'min', 'max'].includes(field) ? Number(trimmed) : raw;
+
+        patch = parseSettings({ [field]: value });
+      }
+
+      if (form.kind === 'defaults') {
+        Object.assign(values, patch);
+      } else {
+        const holder = form.kind === 'venue' ? 'defaults' : 'settings';
+
+        values[holder] = {
+          ...(typeof values[holder] === 'object' && values[holder] !== null ? values[holder] : {}),
+          ...patch,
+        };
+      }
+
+      if (field === 'min' || field === 'max') {
+        const merged =
+          form.kind === 'defaults'
+            ? { ...defaults, ...values }
+            : {
+                ...defaults,
+                ...object(values[form.kind === 'venue' ? 'defaults' : 'settings'] ?? {}),
+              };
+
+        const effectiveMin = typeof merged.min === 'number' ? merged.min : undefined;
+        const effectiveMax = typeof merged.max === 'number' ? merged.max : undefined;
+
+        if (
+          effectiveMin !== undefined &&
+          effectiveMax !== undefined &&
+          effectiveMin > effectiveMax
+        ) {
+          throw new DraftInputError(
+            `Минимум (${effectiveMin}) не может превышать максимум (${effectiveMax}).`,
+          );
+        }
+      }
     }
   } else if (['adminId', 'userId'].includes(field)) {
-    if (!/^[1-9]\d*$/.test(raw) || !Number.isSafeInteger(Number(raw))) {
+    if (!/^[1-9]\d*$/.test(trimmed) || !Number.isSafeInteger(Number(trimmed))) {
       throw new DraftInputError('Нужен числовой Telegram ID.');
     }
 
-    values[field] = Number(raw);
+    values[field] = Number(trimmed);
   } else if (field === 'aliases') {
-    values.aliases = raw === '-' ? [] : raw.split(',').map((name) => text(name, 'название', 100));
+    values.aliases =
+      trimmed === '-' ? [] : raw.split(',').map((name) => text(name, 'название', 100));
   } else if (field === 'date' || field === 'endDate') {
     if (field === 'endDate' && typeof values.date !== 'string') {
       throw new DraftInputError('Сначала укажите дату начала.');
     }
 
     values[field] = resolveEventDate(
-      raw.trim(),
+      trimmed,
       field === 'endDate' ? String(values.date) : torontoDate(now),
     );
 
@@ -224,8 +288,8 @@ export function applyFormInput(
     }
   } else {
     values[field] = text(
-      raw === '-' ? '' : raw,
-      field,
+      trimmed === '-' ? '' : raw,
+      russianFieldName(field),
       field === 'registrationText' ? 2500 : field === 'name' ? 100 : 500,
       ['parking', 'contact', 'registrationText'].includes(field),
     );
@@ -236,6 +300,7 @@ export function applyFormInput(
     ['date', 'endDate', 'startTime', 'endTime'].includes(field)
   ) {
     const settings = object(values.settings ?? {});
+    const requireFuture = requiresFutureSchedule(form);
 
     const { startTime, endTime } = parseSettings({
       startTime: settings.startTime ?? hours.startTime,
@@ -250,8 +315,8 @@ export function applyFormInput(
         : undefined;
 
       if (endsAt) {
-        validateSchedule(startsAt, endsAt, form.kind === 'event', now.getTime());
-      } else if (form.kind === 'event' && Date.parse(startsAt) <= now.getTime()) {
+        validateSchedule(startsAt, endsAt, requireFuture, now.getTime());
+      } else if (requireFuture && Date.parse(startsAt) <= now.getTime()) {
         throw new DraftInputError(
           'Начало должно быть в будущем. Укажите другую дату или время начала.',
         );
@@ -272,6 +337,7 @@ export function applyQuickDate(
     throw new DraftInputError('Выбор даты доступен только для игры.');
   }
 
+  const requireFuture = requiresFutureSchedule(form);
   const validated = resolveEventDate(isoDate, torontoDate(now));
   const values: Record<string, unknown> = { ...form.values, date: validated, endDate: validated };
   const settings = { ...object(values.settings ?? {}) };
@@ -281,7 +347,7 @@ export function applyQuickDate(
     endTime: settings.endTime ?? hours.endTime,
   });
 
-  if (form.kind === 'event' && startTime) {
+  if (requireFuture && startTime) {
     let startsAtMs = Number.NaN;
 
     try {
@@ -308,8 +374,8 @@ export function applyQuickDate(
     const endsAt = endTime ? torontoInstant(validated, endTime) : undefined;
 
     if (endsAt) {
-      validateSchedule(startsAt, endsAt, form.kind === 'event', now.getTime());
-    } else if (form.kind === 'event' && Date.parse(startsAt) <= now.getTime()) {
+      validateSchedule(startsAt, endsAt, requireFuture, now.getTime());
+    } else if (requireFuture && Date.parse(startsAt) <= now.getTime()) {
       throw new DraftInputError(
         'Начало должно быть в будущем. Выберите другую дату или измените время начала.',
       );
@@ -347,7 +413,7 @@ export function applyQuickTime(
       endTime,
     );
 
-    validateSchedule(startsAt, endsAt, form.kind === 'event', now.getTime());
+    validateSchedule(startsAt, endsAt, requiresFutureSchedule(form), now.getTime());
   }
 
   return { ...form, field: null, values, draftId: undefined, reviewed: false, dirty: true };

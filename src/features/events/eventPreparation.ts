@@ -50,17 +50,36 @@ export function currentRegistrationText(
   return description === previous ? saved.registrationText : description;
 }
 
+const RESETTABLE_DEFAULTS = new Set(['template', 'announcementTemplate', 'announcementLink']);
+
 export function prepareSettingsDraft(input: unknown, defaults: Partial<Settings>): PreparedDraft {
-  const settings = parseSettings(input);
+  const raw = object(input);
+  const cleaned: Record<string, unknown> = {};
+  const resetKeys: string[] = [];
+
+  for (const [key, value] of Object.entries(raw)) {
+    if (value === null && RESETTABLE_DEFAULTS.has(key)) {
+      resetKeys.push(key);
+    } else {
+      cleaned[key] = value;
+    }
+  }
+
+  const settings = parseSettings(cleaned);
+  const merged: Record<string, unknown> = { ...defaults, ...settings };
+
+  for (const key of resetKeys) {
+    delete merged[key];
+  }
 
   const payload = {
     kind: 'defaults' as const,
-    settings: parseSettings({ ...defaults, ...settings }),
+    settings: parseSettings(merged),
   };
 
   return {
     payload,
-    preview: `Новые настройки организации (полностью):\n${settingsSummary(payload.settings)}`,
+    preview: `Новые параметры клуба:\n${settingsSummary(payload.settings)}`,
     targetEventId: null,
     eventRevision: null,
   };
@@ -107,7 +126,7 @@ async function resolveVenue(
       ? ''
       : data.venue === undefined && existing
         ? existing.snapshot.venue.name.toLocaleLowerCase('en-CA')
-        : text(data.venue, 'venue', 100).toLocaleLowerCase('en-CA');
+        : text(data.venue, 'площадку', 100).toLocaleLowerCase('en-CA');
 
   const venues = (
     await client.query<Venue & { id: number }>(
@@ -174,14 +193,14 @@ function prepareSnapshot(input: {
       ...object(data.settings ?? {}),
     }),
   );
-  const date = resolveEventDate(text(data.date ?? existing?.snapshot.date, 'date'));
+  const date = resolveEventDate(text(data.date ?? existing?.snapshot.date, 'дату начала'));
 
   const endDate =
     data.endDate === undefined
       ? data.date === undefined
         ? (existing?.snapshot.endDate ?? date)
         : date
-      : resolveEventDate(text(data.endDate, 'endDate'), date);
+      : resolveEventDate(text(data.endDate, 'дату окончания'), date);
   const startsAt = torontoInstant(date, settings.startTime);
   const endsAt = torontoInstant(endDate, settings.endTime);
 
@@ -230,9 +249,7 @@ async function resolveDestinations(
       : candidates.find((d) => d.id === integer(data.registrationId, 'registrationId'));
 
   if (!registration) {
-    throw new DraftInputError(
-      'Укажите registrationId из назначений регистрации вашей организации.',
-    );
+    throw new DraftInputError('Выберите чат регистрации для этой игры.');
   }
 
   if (kind === 'edit' && data.pins !== undefined) {
@@ -371,7 +388,7 @@ export async function prepareEventDraft(
       ? savedEvent && existing
         ? currentRegistrationText(savedEvent.description, existing)
         : undefined
-      : text(data.registrationText, 'registrationText', 2500, true) || undefined;
+      : text(data.registrationText, 'полный текст регистрации', 2500, true) || undefined;
 
   const payload = {
     kind,
@@ -414,7 +431,7 @@ export async function prepareEventDraft(
     !registrationLink(registration.chat_id, registration.topic_id, 1)
   ) {
     throw new DraftInputError(
-      'Ссылка доступна только для супергруппы. Укажите announcementLink: false или выберите супергруппу.',
+      'Ссылка в анонсе доступна только для супергруппы. Отключите «Ссылка в анонсе» или выберите супергруппу.',
     );
   }
 
@@ -440,6 +457,8 @@ export async function prepareEventDraft(
     notifications,
     notificationOverrides,
     destinations,
+    registration,
+    announcements,
   });
 
   return { payload, preview, targetEventId, eventRevision };

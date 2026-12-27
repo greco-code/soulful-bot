@@ -285,7 +285,7 @@ describe('Single-Club Auto-Select & Safe Draft Switching', () => {
     );
     expect(out).toContain('Soulful');
     expect(out).toContain('Создать игру');
-    expect(out).toContain('Мой профиль');
+    expect(out).toContain('Режим игрока');
     expect(out).not.toContain('Сменить клуб');
   });
 
@@ -372,9 +372,10 @@ describe('Admin Event Card Parity', () => {
     expect(out).toContain('минимум 8 ✅');
     expect(out).toContain('➕ Игрок');
     expect(out).toContain('➖ Игрок');
-    expect(out).toContain('Написать участникам');
+    expect(out).toContain('Сообщение в чат');
     expect(out).toContain('Публикации');
     expect(out).toContain('Кто вышел');
+    expect(out).toContain('Отменить игру');
   });
 
   it('adds a player manually from Event Card and refreshes live roster', async () => {
@@ -543,7 +544,8 @@ describe('Admin Event Card Parity', () => {
     const out = JSON.stringify(fixture.telegram.mock.calls);
 
     expect(out).toContain('Упоминаний: 5');
-    expect(out).toContain('Отправить');
+    expect(out).toContain('Опубликовать в чат');
+    expect(out).toContain('ПУБЛИЧНО');
   });
 
   it.each([0, 1, 7, 40])(

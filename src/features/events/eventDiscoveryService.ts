@@ -19,6 +19,8 @@ export interface EventCard {
   max_attendees: number;
   attendance: number;
   registration_deleted: boolean;
+  cancelled?: boolean;
+  destination_name?: string | null;
   minimum?: number | null;
   registered?: number;
   guests?: number;
@@ -63,6 +65,7 @@ export interface CardMapping {
 
 const eventColumns = `e.chat_id,e.topic_id,e.message_id,e.id, e.revision, e.starts_at, e.ends_at, e.snapshot->'snapshot'->'venue'->>'name' AS venue,
   e.description, e.max_attendees, e.registration_deleted,
+  COALESCE((e.snapshot->>'cancelled')::boolean, false) AS cancelled,
   (SELECT count(*)::INTEGER FROM attendees a WHERE a.event_id=e.id) AS attendance`;
 
 export class EventDiscoveryService {
@@ -105,9 +108,16 @@ export class EventDiscoveryService {
         await client.query<EventCard>(
           `SELECT ${eventColumns} FROM events e
         WHERE e.organisation_id=$1
-        AND ($4::TEXT <> '' OR CASE WHEN $2::BOOLEAN THEN e.starts_at < CURRENT_TIMESTAMP ELSE e.starts_at >= CURRENT_TIMESTAMP OR e.starts_at IS NULL END)
+        AND ($4::TEXT <> '' OR CASE
+          WHEN $2::BOOLEAN THEN e.starts_at < CURRENT_TIMESTAMP OR COALESCE((e.snapshot->>'cancelled')::boolean, false)
+          ELSE NOT COALESCE((e.snapshot->>'cancelled')::boolean, false) AND (e.starts_at >= CURRENT_TIMESTAMP OR e.starts_at IS NULL)
+        END)
         AND ($4::TEXT='' OR ($5::TEXT IS NOT NULL AND to_char(e.starts_at AT TIME ZONE 'America/Toronto', 'YYYY-MM-DD')=$5)
-          OR ($5::TEXT IS NULL AND e.snapshot->'snapshot'->'venue'->>'name' ILIKE '%' || $4 || '%' ESCAPE '\\'))
+          OR ($5::TEXT IS NULL AND (
+            e.snapshot->'snapshot'->'venue'->>'name' ILIKE '%' || $4 || '%' ESCAPE '\\'
+            OR e.description ILIKE '%' || $4 || '%' ESCAPE '\\'
+            OR COALESCE(e.snapshot->'snapshot'->'settings'->>'template', '') ILIKE '%' || $4 || '%' ESCAPE '\\'
+          )))
         ORDER BY CASE WHEN NOT $2::BOOLEAN THEN e.starts_at END ASC NULLS LAST,
           CASE WHEN $2::BOOLEAN THEN e.starts_at END DESC NULLS LAST, e.id DESC LIMIT 11 OFFSET $3`,
           [actor.organisationId, past, page * 10, needle, date],
@@ -122,6 +132,8 @@ export class EventDiscoveryService {
         await client.query<EventCard>(
           `SELECT ${eventColumns},
            (e.snapshot->'snapshot'->'settings'->>'min')::INTEGER AS minimum,
+           (SELECT COALESCE(d.chat_title || ' — ', '') || d.name FROM destinations d
+            WHERE d.organisation_id = e.organisation_id AND d.chat_id = e.chat_id AND d.topic_id = e.topic_id LIMIT 1) AS destination_name,
            stats.registered, stats.guests, stats.manual
            FROM events e
            CROSS JOIN LATERAL (

@@ -78,8 +78,10 @@ export function renderPlayerHome(
     ? `Игровой ник: ${nickname}`
     : 'Игровой ник: не задан (используется имя Telegram)';
 
+  const header = isAdmin ? `🎭 ${summary.clubTitle} · Режим игрока` : `🎭 ${summary.clubTitle}`;
+
   const text = [
-    `🎭 ${summary.clubTitle}`,
+    header,
     `Здравствуйте, ${firstName}!`,
     `${nicknameLine}\n${nextEventLine(summary.nextEvent)}`,
     'Выберите раздел:',
@@ -193,7 +195,7 @@ function formatEventSchedule(event: PlayerEventDetails): string {
         ? `${startDate} — ${friendlyDate(event.endDate, true, false)}`
         : startDate;
 
-    return `🗓 ${dateLine}\n🕐 ${event.startTime}–${event.endTime} (Toronto)`;
+    return `🗓 ${dateLine}\n🕐 ${event.startTime}–${event.endTime} (по Торонто)`;
   }
 
   if (event.startsAt) {
@@ -221,10 +223,29 @@ function formatEventSchedule(event: PlayerEventDetails): string {
         })
       : null;
 
-    return `🗓 ${date}\n🕐 ${endTime ? `${startTime}–${endTime}` : startTime} (Toronto)`;
+    return `🗓 ${date}\n🕐 ${endTime ? `${startTime}–${endTime}` : startTime} (по Торонто)`;
   }
 
   return event.description.split('\n')[0]?.trim() || 'Дата уточняется';
+}
+
+function formatPlayerRoster(roster: NonNullable<PlayerEventDetails['roster']>): string {
+  if (!roster.length) {
+    return 'Пока никого нет';
+  }
+
+  const maxVisible = 25;
+  let index = 0;
+
+  const lines = roster
+    .slice(0, maxVisible)
+    .map((entry) => (entry.guest ? `   └─ ${entry.name}` : `${++index}. ${entry.name}`));
+
+  if (roster.length > maxVisible) {
+    lines.push(`… и ещё ${roster.length - maxVisible}`);
+  }
+
+  return lines.join('\n');
 }
 
 export function renderPlayerEventCard(
@@ -240,11 +261,20 @@ export function renderPlayerEventCard(
   }
 
   lines.push(`🎲 ${event.organisationName}`);
+
+  if (event.title && event.title.toLowerCase() !== event.organisationName.toLowerCase()) {
+    lines.push(`📝 ${event.title}`);
+  }
+
   lines.push(formatEventSchedule(event));
+
+  const sameAddress =
+    Boolean(event.venueName && event.address) &&
+    event.venueName!.trim().toLowerCase() === event.address!.trim().toLowerCase();
 
   const venueParts = [
     event.venueName ? `📍 ${event.venueName}` : '',
-    event.address ? `Адрес: ${event.address}` : '',
+    event.address && !sameAddress ? `Адрес: ${event.address}` : '',
   ].filter(Boolean);
 
   if (venueParts.length) {
@@ -280,11 +310,21 @@ export function renderPlayerEventCard(
     }
   }
 
+  const isFull = event.attendance >= event.maxAttendees;
+
   const statusLine = event.registered
     ? `✅ Вы записаны · гостей: ${event.guestCount}`
-    : 'Вы не записаны';
+    : isFull
+      ? '🔴 Мест нет'
+      : 'Вы не записаны';
 
-  lines.push(`👥 Участников: ${event.attendance}/${event.maxAttendees}\n${statusLine}`);
+  const occupancyHeader = `👥 Участников: ${event.attendance}/${event.maxAttendees}${isFull ? ' (мест нет)' : ''}`;
+
+  if (event.roster !== undefined) {
+    lines.push(`${occupancyHeader}\n${formatPlayerRoster(event.roster)}\n\n${statusLine}`);
+  } else {
+    lines.push(`${occupancyHeader}\n${statusLine}`);
+  }
 
   if (event.postLink) {
     lines.push(`🔗 Пост в чате:\n${event.postLink}`);
@@ -294,13 +334,23 @@ export function renderPlayerEventCard(
   const suffix = `${event.id}:${from}:${page}`;
 
   if (event.registered) {
-    keyboard
-      .text('➕ Добавить +1', `p:a:g:${suffix}`)
-      .text('➖ Убрать +1', `p:a:d:${suffix}`)
-      .row()
-      .text('🚫 Отменить запись', `p:a:u:${suffix}`)
-      .row();
-  } else {
+    const canAddGuest = !isFull;
+    const canRemoveGuest = event.guestCount > 0;
+
+    if (canAddGuest) {
+      keyboard.text('➕ +1', `p:a:g:${suffix}`);
+    }
+
+    if (canRemoveGuest) {
+      keyboard.text('➖ -1', `p:a:d:${suffix}`);
+    }
+
+    if (canAddGuest || canRemoveGuest) {
+      keyboard.row();
+    }
+
+    keyboard.text('🚫 Отменить запись', `p:a:u:${suffix}`).row();
+  } else if (!isFull) {
     keyboard.text('👍 Записаться', `p:a:r:${suffix}`).row();
   }
 
@@ -314,11 +364,42 @@ export function renderPlayerEventCard(
   };
 }
 
-export function renderNicknameScreen(nickname: string | null, notice?: string): RenderedPanel {
+export function renderCancelRegistrationConfirm(
+  event: PlayerEventDetails,
+  from: PlayerEventBackSource,
+  page: number,
+): RenderedPanel {
+  const suffix = `${event.id}:${from}:${page}`;
+  const venueLine = event.venueName ? `📍 ${event.venueName}` : '';
+
+  const guestWarning =
+    event.guestCount > 0
+      ? `⚠️ Вместе с вашей записью будут отменены ваши гости (+${event.guestCount}). Всего освободится мест: ${1 + event.guestCount}.`
+      : 'Вы всегда сможете записаться снова, пока есть свободные места.';
+
+  const text = [
+    '🚫 Отменить запись на игру?',
+    [formatEventSchedule(event), venueLine].filter(Boolean).join('\n'),
+    guestWarning,
+  ].join('\n\n');
+
+  const keyboard = new InlineKeyboard()
+    .text('🚫 Да, отменить', `p:a:uk:${suffix}`)
+    .text('← Назад', `p:c:${suffix}`);
+
+  return { text, keyboard };
+}
+
+export function renderNicknameScreen(
+  nickname: string | null,
+  notice?: string,
+  registeredCount?: number,
+): RenderedPanel {
   const sections = [
     notice ?? '',
     '🎭 Игровой ник',
-    `Текущий ник: ${nickname ?? 'Не задан (используется имя Telegram)'}`,
+    `Текущий ник: ${nickname ?? 'не задан (используется имя Telegram)'}`,
+    registeredCount !== undefined ? `Активных записей на игры: ${registeredCount}` : '',
     'Используется для новых записей. Прошлые списки не меняются.',
   ].filter(Boolean);
 
@@ -328,7 +409,11 @@ export function renderNicknameScreen(nickname: string | null, notice?: string): 
     keyboard.row().text('🗑 Удалить ник', 'p:nick:del');
   }
 
-  keyboard.row().text('← Назад', 'p:home');
+  if (registeredCount !== undefined) {
+    keyboard.row().text(`✅ Мои записи (${registeredCount})`, 'p:my:0');
+  }
+
+  keyboard.row().text('← Меню игрока', 'p:home');
 
   return {
     text: sections.join('\n\n'),

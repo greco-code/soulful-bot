@@ -110,8 +110,12 @@ export class AttendanceService {
       throw new Error('Event unavailable');
     }
 
-    const event = await client.query<{ max_attendees: number; revision: number }>(
-      `SELECT max_attendees,revision FROM events WHERE id = $1
+    const event = await client.query<{
+      max_attendees: number;
+      revision: number;
+      ends_at: Date | null;
+    }>(
+      `SELECT max_attendees, revision, ends_at FROM events WHERE id = $1
       AND organisation_id = $2 AND chat_id = $3 AND topic_id = $4 AND message_id = $5 AND NOT registration_deleted FOR UPDATE`,
       [request.eventId, request.organisationId, chatId, topicId, messageId],
     );
@@ -120,7 +124,48 @@ export class AttendanceService {
       throw new Error('Event unavailable');
     }
 
+    if (!admin && event.rows[0].ends_at !== null && event.rows[0].ends_at.getTime() <= Date.now()) {
+      throw new DraftInputError('Регистрация на эту игру уже закрыта.');
+    }
+
     return event.rows[0];
+  }
+
+  async guestCount(eventId: number, actorId: number): Promise<number> {
+    const result = await this.pool.query<{ count: number }>(
+      'SELECT count(*)::INTEGER AS count FROM attendees WHERE event_id = $1 AND guest_of_user_id = $2',
+      [eventId, actorId],
+    );
+
+    return result.rows[0]?.count ?? 0;
+  }
+
+  async eventState(
+    organisationId: number,
+    eventId: number,
+  ): Promise<{ ended: boolean; cancelled: boolean; deleted: boolean } | null> {
+    const row = (
+      await this.pool.query<{
+        ends_at: Date | null;
+        registration_deleted: boolean;
+        cancelled: boolean;
+      }>(
+        `SELECT ends_at, registration_deleted,
+                COALESCE((snapshot->>'cancelled')::boolean, false) AS cancelled
+         FROM events WHERE organisation_id = $1 AND id = $2`,
+        [organisationId, eventId],
+      )
+    ).rows[0];
+
+    if (!row) {
+      return null;
+    }
+
+    return {
+      ended: row.ends_at !== null && row.ends_at.getTime() <= Date.now(),
+      cancelled: row.cancelled,
+      deleted: row.registration_deleted,
+    };
   }
 
   async change(request: AttendanceRequest): Promise<AttendanceResult> {
@@ -330,7 +375,7 @@ export class AttendanceService {
             : undefined;
         const userId = action.kind === 'register' ? request.actorId : null;
         const guestOf = action.kind === 'add_guest' ? request.actorId : null;
-        const displayName = action.kind === 'add_guest' ? `${own!.name}'s +1` : (nickname ?? name);
+        const displayName = action.kind === 'add_guest' ? `${own!.name} (+1)` : (nickname ?? name);
 
         added = (
           await client.query<Attendee>(

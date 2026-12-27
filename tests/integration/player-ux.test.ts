@@ -336,9 +336,14 @@ it('runs full Player DM self-service: Home, Upcoming, Event Card, signup + roste
   await press('p:my:0', panel(), player);
   expect(JSON.stringify(calls)).toContain('(+1)');
 
-  // 8. Cancel registration with guest from DM -> gets guest-cancel toast & updates group post
+  // 8. Cancel registration with guest from DM -> shows confirmation, then confirms & updates group post
   calls = [];
   await press(`p:a:u:${eventId}:my:0`, panel(), player);
+  expect(panel().text).toContain('Отменить запись на игру?');
+  expect(panel().text).toContain('гости (+1)');
+
+  calls = [];
+  await press(`p:a:uk:${eventId}:my:0`, panel(), player);
   expect(calls).toContainEqual(
     expect.objectContaining({
       method: 'answerCallbackQuery',

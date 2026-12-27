@@ -25,6 +25,7 @@ import { notifications } from '../../delivery/notifications';
 import { home, showPins, showNotifications } from '../menu/screens';
 import { showForm, startForm } from '../menu/forms';
 import { dispatch } from '../menu/actions';
+import { previewOrganisationForm } from '../../organisations/commands/organisationMenu';
 
 async function failure(
   ctx: BotContext,
@@ -87,7 +88,11 @@ async function failure(
   }
 
   if (correction && error instanceof DraftInputError && ctx.adminSession?.form?.field) {
-    await showForm(ctx, ctx.adminSession, error.message);
+    if (ctx.chat?.type === 'private' && ctx.adminSession.panel_message_id) {
+      ctx.replacedMenuIds = [ctx.adminSession.panel_message_id];
+    }
+
+    await showForm(ctx, ctx.adminSession, `⚠️ ${error.message}`);
 
     return;
   }
@@ -264,6 +269,62 @@ export async function personalEventCallback(ctx: BotContext): Promise<void> {
       return;
     }
 
+    if (action === 'addp') {
+      const event = await eventDiscovery.event(actor(session), Number(id));
+
+      if (event.cancelled || event.registration_deleted || !event.chat_id || !event.message_id) {
+        await ctx
+          .answerCallbackQuery({
+            text: event.cancelled ? 'Игра отменена.' : 'Пост регистрации недоступен или удалён.',
+            show_alert: true,
+          })
+          .catch(() => {});
+        answered = true;
+
+        return;
+      }
+
+      if (event.attendance >= event.max_attendees) {
+        await ctx
+          .answerCallbackQuery({
+            text: `Места закончились (${event.attendance}/${event.max_attendees}). Увеличьте максимум или удалите участника.`,
+            show_alert: true,
+          })
+          .catch(() => {});
+        answered = true;
+
+        return;
+      }
+    }
+
+    if (action === 'bcast') {
+      const event = await eventDiscovery.event(actor(session), Number(id));
+
+      if (event.cancelled || event.registration_deleted || !event.chat_id || !event.message_id) {
+        await ctx
+          .answerCallbackQuery({
+            text: event.cancelled ? 'Игра отменена.' : 'Пост регистрации недоступен или удалён.',
+            show_alert: true,
+          })
+          .catch(() => {});
+        answered = true;
+
+        return;
+      }
+
+      if ((event.registered ?? 0) === 0) {
+        await ctx
+          .answerCallbackQuery({
+            text: 'В этой игре пока нет записанных игроков Telegram — упоминать некого.',
+            show_alert: true,
+          })
+          .catch(() => {});
+        answered = true;
+
+        return;
+      }
+    }
+
     await ctx.answerCallbackQuery().catch((error) =>
       logger.warn('Personal menu acknowledgement failed', {
         error,
@@ -283,19 +344,31 @@ export async function personalEventCallback(ctx: BotContext): Promise<void> {
 
       await startForm(ctx, session, 'event_search', { past }, 'query');
     } else if (action === 'addp') {
-      const event = await eventDiscovery.event(actor(session), Number(id));
-
-      if (event.registration_deleted || !event.chat_id || !event.message_id) {
-        throw new DraftInputError('Пост регистрации недоступен или удалён.');
-      }
-
       await startForm(ctx, session, 'player_add', { eventId: Number(id) }, 'playerName');
     } else if (action === 'bcast') {
-      await startForm(ctx, session, 'broadcast', { eventId: Number(id) }, 'body');
+      const event = await eventDiscovery.event(actor(session), Number(id));
+
+      await startForm(
+        ctx,
+        session,
+        'broadcast',
+        {
+          eventId: Number(id),
+          destinationName: event.destination_name ?? '',
+          recipientCount: event.registered ?? 0,
+        },
+        'body',
+      );
     } else if (action === 'pins') {
       await showPins(ctx, session, Number(id));
     } else if (action === 'edit') {
-      await startForm(ctx, session, 'edit', await eventDrafts.editable(actor(session), Number(id)));
+      const [event, editable] = await Promise.all([
+        Promise.resolve(eventDiscovery.event(actor(session), Number(id))).catch(() => null),
+        eventDrafts.editable(actor(session), Number(id)),
+      ]);
+      const requireFuture = event?.starts_at ? event.starts_at.getTime() > Date.now() : true;
+
+      await startForm(ctx, session, 'edit', editable, null, { requireFuture });
     } else {
       await showNotifications(ctx, session, Number(id));
     }
@@ -352,7 +425,9 @@ export async function personalText(ctx: BotContext, next: () => Promise<void>): 
       correction = true;
       const raw = text(ctx.message.text, 'поиск', 100);
 
-      const query = /^(\d{1,2}[./-]\d{1,2}|(20\d{2}|2100)-\d{2}-\d{2})$/.test(raw)
+      const query = /^(\d{1,2}[./-]\d{1,2}([./-](20\d{2}|2100))?|(20\d{2}|2100)-\d{2}-\d{2})$/.test(
+        raw,
+      )
         ? resolveEventDate(raw)
         : raw;
       const past = Boolean(activeForm.values.past);
@@ -429,7 +504,7 @@ export async function personalText(ctx: BotContext, next: () => Promise<void>): 
       const user = actor(ctx.adminSession);
       const prepared = await broadcasts.prepare(user, eventId, body);
 
-      const previewText = `📣 Предпросмотр сообщения участникам\n\nКуда: ${prepared.destination}\nУпоминаний: ${prepared.count}\n\n${body}`;
+      const previewText = `📣 Предпросмотр сообщения в общий чат\n\n⚠️ Будет опубликовано ПУБЛИЧНО в чат (не в ЛС) с упоминанием участников.\nКуда: ${prepared.destination}\nУпоминаний: ${prepared.count}\n\n${body}`;
 
       const updated = await adminSessions.change(ctx.adminSession, {
         form: {
@@ -456,17 +531,24 @@ export async function personalText(ctx: BotContext, next: () => Promise<void>): 
     }
 
     const config =
-      activeForm.kind === 'event' || activeForm.kind === 'edit'
+      activeForm.kind === 'event' || activeForm.kind === 'edit' || activeForm.kind === 'defaults'
         ? await eventDrafts.configuration(actor(ctx.adminSession))
         : { defaults: {}, venues: [] };
 
     const hours = formHours(activeForm, config.defaults, config.venues);
 
     correction = true;
-    const form = applyFormInput(activeForm, ctx.message.text, hours);
+    const form = applyFormInput(activeForm, ctx.message.text, hours, undefined, config.defaults);
     const session = await adminSessions.change(ctx.adminSession, { form });
 
     useSession(ctx, session);
+
+    if (form.kind === 'admin_add' && typeof form.values.userId === 'number') {
+      await previewOrganisationForm(ctx, session, form);
+
+      return;
+    }
+
     await showForm(ctx, session);
   } catch (error) {
     await failure(ctx, error, correction);

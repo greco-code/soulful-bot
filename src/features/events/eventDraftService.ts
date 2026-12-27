@@ -109,6 +109,139 @@ export class EventDraftService {
     });
   }
 
+  async deleteVenue(actor: DraftActor, venueId: number): Promise<{ name: string }> {
+    return this.authorised(actor, async (client, _revision, _defaults, defaultVenueId) => {
+      const found = (
+        await client.query<{ id: number; name: string }>(
+          'SELECT id, name FROM venues WHERE id = $1 AND organisation_id = $2 FOR UPDATE',
+          [venueId, actor.organisationId],
+        )
+      ).rows[0];
+
+      if (!found) {
+        throw new DraftInputError('Площадка не найдена.');
+      }
+
+      if (defaultVenueId === venueId) {
+        throw new DraftInputError(
+          'Нельзя удалить площадку по умолчанию. Сначала выберите другую площадку по умолчанию.',
+        );
+      }
+
+      const activeEvents = await client.query<{ count: number }>(
+        `SELECT count(*)::INTEGER AS count FROM events
+         WHERE organisation_id = $1
+           AND NOT registration_deleted
+           AND COALESCE((snapshot->>'cancelled')::boolean, false) = false
+           AND snapshot->'snapshot'->'venue'->>'name' = $2
+           AND (ends_at > CURRENT_TIMESTAMP OR (ends_at IS NULL AND (starts_at IS NULL OR starts_at >= CURRENT_TIMESTAMP)))`,
+        [actor.organisationId, found.name],
+      );
+
+      if ((activeEvents.rows[0]?.count ?? 0) > 0) {
+        throw new DraftInputError(
+          'Нельзя удалить площадку: она используется в предстоящих играх. Сначала измените площадку в этих играх или отмените их.',
+        );
+      }
+
+      await client.query('DELETE FROM venues WHERE id = $1 AND organisation_id = $2', [
+        venueId,
+        actor.organisationId,
+      ]);
+
+      await client.query(
+        'UPDATE organisations SET settings_revision = settings_revision + 1 WHERE id = $1',
+        [actor.organisationId],
+      );
+
+      return { name: found.name };
+    });
+  }
+
+  async cancelEvent(
+    actor: DraftActor,
+    eventId: number,
+  ): Promise<{
+    eventId: number;
+    chatId: string | null;
+    topicId: number;
+    messageId: string | null;
+    wasDeleted: boolean;
+    description: string;
+    startsAt: Date | null;
+    endsAt: Date | null;
+    venue: string | null;
+    attendeeUserIds: number[];
+  }> {
+    return this.authorised(actor, async (client) => {
+      const event = (
+        await client.query<{
+          id: number;
+          chat_id: string | null;
+          topic_id: number;
+          message_id: string | null;
+          description: string;
+          starts_at: Date | null;
+          ends_at: Date | null;
+          registration_deleted: boolean;
+          snapshot: EventPayload | null;
+        }>(
+          'SELECT id, chat_id, topic_id, message_id, description, starts_at, ends_at, registration_deleted, snapshot FROM events WHERE id = $1 AND organisation_id = $2 FOR UPDATE',
+          [eventId, actor.organisationId],
+        )
+      ).rows[0];
+
+      if (!event) {
+        throw new DraftInputError('Игра не найдена.');
+      }
+
+      if (event.snapshot?.cancelled) {
+        throw new DraftInputError('Игра уже отменена.');
+      }
+
+      const attendees = await client.query<{ user_id: string }>(
+        'SELECT DISTINCT user_id::TEXT AS user_id FROM attendees WHERE event_id = $1 AND user_id IS NOT NULL ORDER BY user_id',
+        [eventId],
+      );
+
+      const cancelledAt = new Date().toISOString();
+
+      await client.query(
+        `UPDATE events
+         SET registration_deleted = TRUE,
+             roster_dirty = FALSE,
+             roster_retry_at = NULL,
+             revision = revision + 1,
+             snapshot = COALESCE(snapshot, '{}'::jsonb) || jsonb_build_object('cancelled', true, 'cancelledAt', $3::text)
+         WHERE id = $1 AND organisation_id = $2`,
+        [eventId, actor.organisationId, cancelledAt],
+      );
+
+      await client.query(
+        `UPDATE event_publications
+         SET state = CASE WHEN state IN ('pending', 'failed') THEN 'cancelled' ELSE state END,
+             retry_at = NULL,
+             pin_state = CASE WHEN pin_state IN ('pending', 'failed') THEN 'cancelled' ELSE pin_state END,
+             updated_at = CURRENT_TIMESTAMP
+         WHERE event_id = $1 AND organisation_id = $2`,
+        [eventId, actor.organisationId],
+      );
+
+      return {
+        eventId: event.id,
+        chatId: event.chat_id,
+        topicId: event.topic_id ?? 0,
+        messageId: event.message_id,
+        wasDeleted: event.registration_deleted,
+        description: event.description,
+        startsAt: event.starts_at,
+        endsAt: event.ends_at,
+        venue: event.snapshot?.snapshot?.venue?.name ?? null,
+        attendeeUserIds: attendees.rows.map((row) => Number(row.user_id)),
+      };
+    });
+  }
+
   async editable(actor: DraftActor, eventId: number): Promise<Record<string, unknown>> {
     return this.authorised(actor, async (client) => {
       const event = (
@@ -125,6 +258,10 @@ export class EventDraftService {
 
       if (!event) {
         throw unavailable();
+      }
+
+      if (event.snapshot?.cancelled) {
+        throw new DraftInputError('Отменённую игру нельзя редактировать.');
       }
 
       const saved = event.snapshot;
@@ -152,7 +289,7 @@ export class EventDraftService {
         [actor.organisationId],
       );
 
-      return `Настройки организации:\n${settingsSummary(defaults)}\n\nПлощадки:\n${venues.rows.map(venueSummary).join('\n\n') || 'Площадок нет.'}`;
+      return `Настройки клуба:\n${settingsSummary(defaults)}\n\nПлощадки:\n${venues.rows.map(venueSummary).join('\n\n') || 'Площадок нет.'}`;
     });
   }
 
@@ -205,6 +342,7 @@ export class EventDraftService {
   async confirm(
     actor: DraftActor,
     id: string,
+    wake = true,
   ): Promise<{ eventId: number | null; edited?: boolean }> {
     if (!/^[a-f0-9-]{36}$/.test(id)) {
       throw unavailable();
@@ -244,7 +382,7 @@ export class EventDraftService {
       return { eventId, ...(payload.kind === 'edit' ? { edited: true } : {}) };
     });
 
-    if (confirmed.eventId !== null) {
+    if (wake && confirmed.eventId !== null) {
       wakeDeliveries();
     }
 

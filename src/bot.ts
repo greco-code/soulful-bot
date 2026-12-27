@@ -40,8 +40,9 @@ export const REGISTERED_COMMANDS: readonly string[] = Object.values(Commands);
 
 export const privateChatCommands = [
   { command: Commands.Start, description: 'Открыть меню бота' },
-  { command: Commands.Events, description: 'Ближайшие игры' },
-  { command: Commands.Profile, description: 'Мой игровой ник' },
+  { command: Commands.Menu, description: 'Открыть главное меню' },
+  { command: Commands.Events, description: 'Список игр' },
+  { command: Commands.Profile, description: 'Игровой ник и мои записи' },
   { command: Commands.Help, description: 'Как пользоваться ботом' },
 ];
 
@@ -197,6 +198,7 @@ const helpCommand = async (ctx: BotContext) => {
     if (await isBotAdmin(userId)) {
       await ctx.reply(MessageText.HelpAdmin, {
         parse_mode: 'HTML',
+        reply_markup: new InlineKeyboard().text('🏠 Открыть меню', RECOVERY_HOME_CALLBACK),
       });
 
       return;
@@ -267,7 +269,7 @@ function createTextDispatcher(aiConfig?: AppConfig['ai']) {
       return;
     }
 
-    // Reject unregistered slash commands (including all removed legacy/JSON commands).
+    // Handle slash commands case-insensitively and reject unregistered commands.
     const isCommand = ctx.message?.entities?.some((entity) => entity.type === 'bot_command');
 
     if (isCommand && text.startsWith('/')) {
@@ -282,20 +284,42 @@ function createTextDispatcher(aiConfig?: AppConfig['ai']) {
         return;
       }
 
-      const commandName = rawCommand.substring(1);
+      const commandName = rawCommand.substring(1).toLowerCase();
 
-      if (!REGISTERED_COMMANDS.includes(commandName)) {
-        logger.warn('Unknown bot command received', {
-          userId: ctx.from?.id,
-          updateId: ctx.update.update_id,
-          operation: 'command_dispatch',
-        });
-        await ctx.reply(MessageText.UnknownCommand, {
-          message_thread_id: ctx.message?.message_thread_id,
-        });
+      switch (commandName) {
+        case Commands.Start:
+        case Commands.Menu:
+          await startMenuCommand(ctx);
+
+          return;
+        case Commands.Events:
+          await eventsEntryCommand(ctx);
+
+          return;
+        case Commands.Profile:
+          await profileCommand(ctx);
+
+          return;
+        case Commands.Help:
+          await helpCommand(ctx);
+
+          return;
+        case Commands.Bind:
+          await bindCommand(ctx);
+
+          return;
+        default:
+          logger.warn('Unknown bot command received', {
+            userId: ctx.from?.id,
+            updateId: ctx.update.update_id,
+            operation: 'command_dispatch',
+          });
+          await ctx.reply(MessageText.UnknownCommand, {
+            message_thread_id: ctx.message?.message_thread_id,
+          });
+
+          return;
       }
-
-      return;
     }
 
     // Stage 1: Active profile nickname input (DM).
@@ -305,6 +329,13 @@ function createTextDispatcher(aiConfig?: AppConfig['ai']) {
 
     // Stage 2: Active admin form / search / add-player / broadcast / bind-label text input.
     if (await runStage(ctx, personalText)) {
+      return;
+    }
+
+    // Handle legacy pinned Reply Keyboard "Меню" button directly in private chat.
+    if (ctx.chat?.type === 'private' && /^(?:🏠\s*)?меню$/iu.test(text.trim())) {
+      await startMenuCommand(ctx);
+
       return;
     }
 
@@ -321,8 +352,8 @@ function createTextDispatcher(aiConfig?: AppConfig['ai']) {
       return;
     }
 
-    // Stage 4: Natural-language AI intent (when aiConfig is present & addressed).
-    if (aiConfig) {
+    // Stage 4: Natural-language AI intent (skip symbol/emoji-only messages without letters/digits).
+    if (aiConfig && /[\p{L}\p{N}]/u.test(text)) {
       if (await runStage(ctx, connectIntent)) {
         return;
       }

@@ -36,6 +36,7 @@ export interface AdminForm {
   advanced?: boolean;
   advancedGroup?: AdvancedGroup;
   dirty?: boolean;
+  requireFuture?: boolean;
   pendingSwitch?: { kind: AdminFormKind; values: Record<string, unknown> };
   returnTo?: 'home' | 'settings' | 'venues' | 'admins' | 'orgs' | 'event' | 'events' | 'chats';
   id?: string;

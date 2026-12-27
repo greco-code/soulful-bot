@@ -1,11 +1,13 @@
 import type { EventCard, HistoryOperation } from './eventDiscoveryService';
 
 export function eventLabel(
-  event: Pick<EventCard, 'starts_at' | 'ends_at' | 'venue' | 'description'>,
+  event: Pick<EventCard, 'starts_at' | 'ends_at' | 'venue' | 'description' | 'cancelled'>,
   multiline = false,
 ): string {
+  const prefix = event.cancelled ? (multiline ? '🚫 Отменена\n' : '🚫 [Отменена] ') : '';
+
   if (!event.starts_at || !event.ends_at) {
-    return `Дата не указана — ${event.description.split('\n')[0].slice(0, 80)}`;
+    return `${prefix}Дата не указана — ${event.description.split('\n')[0].slice(0, 80)}`;
   }
 
   const date = event.starts_at.toLocaleDateString('ru-RU', {
@@ -31,8 +33,8 @@ export function eventLabel(
     : `${event.ends_at.toLocaleDateString('ru-RU', { timeZone: 'America/Toronto', day: 'numeric', month: 'long' })}, ${time(event.ends_at)}`;
 
   return multiline
-    ? `🗓 ${date}\n📍 ${event.venue || 'Площадка не указана'}\n🕐 ${time(event.starts_at)}–${end}`
-    : `${date} — ${event.venue || 'Площадка не указана'} — ${time(event.starts_at)}–${end}`;
+    ? `${prefix}🗓 ${date}\n📍 ${event.venue || 'Площадка не указана'}\n🕐 ${time(event.starts_at)}–${end}`
+    : `${prefix}${date} — ${event.venue || 'Площадка не указана'} — ${time(event.starts_at)}–${end}`;
 }
 
 export function historyText(rows: HistoryOperation[]): string {

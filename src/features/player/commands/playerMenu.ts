@@ -11,6 +11,7 @@ import { organisations } from '../../organisations/organisations';
 import { playerProfiles } from '../../profiles/playerProfiles';
 import { playerEvents } from '../playerEvents';
 import {
+  renderCancelRegistrationConfirm,
   renderMyRegistrations,
   renderNicknameDeleteConfirm,
   renderNicknamePrompt,
@@ -161,9 +162,17 @@ export async function showPlayerNickname(
   editMessageId?: number,
 ): Promise<void> {
   const userId = requirePrivatePlayer(ctx);
-  const profile = await playerProfiles.get(userId);
 
-  await renderPlayerPanel(ctx, renderNicknameScreen(profile.nickname, notice), editMessageId);
+  const [profile, summary] = await Promise.all([
+    playerProfiles.get(userId),
+    playerEvents.homeSummary(userId).catch(() => null),
+  ]);
+
+  await renderPlayerPanel(
+    ctx,
+    renderNicknameScreen(profile.nickname, notice, summary?.registeredCount),
+    editMessageId,
+  );
 }
 
 export async function showPlayerNicknamePrompt(
@@ -313,6 +322,20 @@ export async function playerCallback(ctx: BotContext): Promise<void> {
         return;
       }
 
+      if (op === 'u') {
+        if (!event.registered) {
+          await answer('Вы ещё не записаны.');
+          await renderPlayerPanel(ctx, renderPlayerEventCard(event, from, page));
+
+          return;
+        }
+
+        await answer();
+        await renderPlayerPanel(ctx, renderCancelRegistrationConfirm(event, from, page));
+
+        return;
+      }
+
       const actorName = `${ctx.from!.first_name} ${ctx.from!.last_name || ''}`.trim();
       let action: AttendanceAction;
 
@@ -320,7 +343,7 @@ export async function playerCallback(ctx: BotContext): Promise<void> {
         case 'r':
           action = { kind: 'register', name: actorName };
           break;
-        case 'u':
+        case 'uk':
           action = { kind: 'unregister' };
           break;
         case 'g':

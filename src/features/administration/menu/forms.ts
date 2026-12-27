@@ -21,6 +21,7 @@ import {
   settingLabels,
   formHours,
   formFieldHint,
+  requiresFutureSchedule,
 } from '../commands/adminFormValues';
 import {
   QUICK_TIME_PRESETS,
@@ -95,14 +96,14 @@ export async function showTimePicker(
 
   const current =
     hours.startTime && hours.endTime
-      ? `${hours.startTime}–${hours.endTime} (Toronto)`
+      ? `${hours.startTime}–${hours.endTime} (по Торонто)`
       : 'не задано';
   const keyboard = new InlineKeyboard();
 
   if (manual) {
     keyboard
-      .text('🕐 Начало (HH:mm)', button(session, 'field:startTime'))
-      .text('🕐 Конец (HH:mm)', button(session, 'field:endTime'))
+      .text('🕐 Начало (ЧЧ:ММ)', button(session, 'field:startTime'))
+      .text('🕐 Конец (ЧЧ:ММ)', button(session, 'field:endTime'))
       .row();
 
     if (form.kind === 'event' || form.kind === 'edit') {
@@ -204,8 +205,8 @@ async function showEventBasicForm(
   const summaryLines = [
     `📍 Площадка: ${venueName}`,
     `🗓 Дата: ${dateDisplay}`,
-    `🕐 Начало (HH:mm): ${startText}`,
-    `🕐 Конец (HH:mm): ${endText}`,
+    `🕐 Начало: ${startText}`,
+    `🕐 Конец: ${endText}`,
     `${priceLine} · ${limitsLine}`,
     multipleDestinations
       ? `💬 Чат регистрации: ${selectedRegistration ? `${selectedRegistration.chat_title ? `${selectedRegistration.chat_title} — ` : ''}${selectedRegistration.name}` : 'не выбран'}`
@@ -216,7 +217,7 @@ async function showEventBasicForm(
 
   const chips = quickDateChips(new Date(Date.now()), {
     startTime: hours.startTime,
-    requireFuture: form.kind === 'event',
+    requireFuture: requiresFutureSchedule(form),
   });
 
   for (let index = 0; index < chips.length; index++) {
@@ -244,9 +245,19 @@ async function showEventBasicForm(
   keyboard
     .text('⚙️ Дополнительно', button(session, 'advanced'))
     .text('👁 Предпросмотр', button(session, 'preview'))
-    .row()
-    .text('← Назад', button(session, 'formparent'))
-    .text('✖ Отмена', button(session, 'cancel'));
+    .row();
+
+  if (isFormDirty(form)) {
+    if (form.kind === 'event') {
+      keyboard.text('💾 Черновик', button(session, 'savedraft'));
+    } else {
+      keyboard.text('← Назад', button(session, 'formparent'));
+    }
+
+    keyboard.text('✖ Отмена', button(session, 'cancel'));
+  } else {
+    keyboard.text('← Назад', button(session, 'cancel'));
+  }
 
   const header =
     form.kind === 'edit' ? '✏️ Редактирование игры · Основное' : '➕ Новая игра · Основное';
@@ -298,7 +309,7 @@ export async function showForm(ctx: BotContext, session: AdminSession, notice = 
 
     if (isBroadcast) {
       keyboard
-        .text('📨 Отправить', button(session, 'confirm'))
+        .text('📨 Опубликовать в чат', button(session, 'confirm'))
         .row()
         .text('✏️ Изменить', button(session, 'field:body'))
         .text('✖ Отмена', button(session, 'cancel'));
@@ -343,15 +354,41 @@ export async function showForm(ctx: BotContext, session: AdminSession, notice = 
     const isGroup = ctx.chat?.type !== 'private';
     const isQuickSingleField = ['event_search', 'player_add', 'broadcast'].includes(form.kind);
 
+    if (['template', 'announcementTemplate'].includes(form.field)) {
+      keyboard.text('↩️ Сбросить по умолчанию', button(session, `resetfield:${form.field}`)).row();
+    }
+
     if (!isQuickSingleField) {
       keyboard.text('← Назад', button(session, 'back'));
     }
 
     keyboard.text('✖ Отмена', button(session, 'cancel'));
 
-    const promptBody = isGroup
-      ? `${notice ? `${notice}\n\n` : ''}Ответьте (Reply) на это сообщение, чтобы ввести «${label}».${hint ? `\n\n${hint}` : ''}`
-      : `${notice ? `${notice}\n\n` : ''}Введите: ${label}.${hint ? `\n\n${hint}` : ''}`;
+    let promptBody: string;
+
+    if (form.kind === 'broadcast' && form.field === 'body') {
+      const destName =
+        typeof form.values.destinationName === 'string' && form.values.destinationName
+          ? `«${form.values.destinationName}»`
+          : 'чат регистрации';
+
+      const count =
+        typeof form.values.recipientCount === 'number' ? form.values.recipientCount : undefined;
+      const countPart = count !== undefined ? ` (${count} чел.)` : '';
+
+      promptBody = [
+        notice,
+        '📣 Сообщение в общий чат с упоминанием участников',
+        `⚠️ Внимание: сообщение будет опубликовано ПУБЛИЧНО в ${destName} с упоминанием записанных участников${countPart}, а не отправлено в личные сообщения.`,
+        'Введите текст сообщения (перед отправкой вы увидите предпросмотр):',
+      ]
+        .filter(Boolean)
+        .join('\n\n');
+    } else {
+      promptBody = isGroup
+        ? `${notice ? `${notice}\n\n` : ''}Ответьте (Reply) на это сообщение, чтобы ввести «${label}».${hint ? `\n\n${hint}` : ''}`
+        : `${notice ? `${notice}\n\n` : ''}Введите: ${label}.${hint ? `\n\n${hint}` : ''}`;
+    }
 
     await panel(ctx, promptBody, keyboard);
 
@@ -412,15 +449,17 @@ export async function showForm(ctx: BotContext, session: AdminSession, notice = 
     const startValue = values.startTime ?? shared.startTime;
     const endValue = values.endTime ?? shared.endTime;
 
+    const rawPayment = paymentValue ? String(paymentValue).replace(/\s*\n\s*/g, ' ') : '';
+
+    const formattedPayment = !rawPayment
+      ? 'не задан'
+      : rawPayment.length > 100
+        ? `${rawPayment.slice(0, 99)}…`
+        : rawPayment;
+
     const defaultsSummary = [
       `💰 Стоимость: ${priceValue !== undefined ? `$${priceValue} ${currencyValue}` : 'не задана'}`,
-      `💳 Текст оплаты: ${
-        paymentValue
-          ? String(paymentValue)
-              .replace(/\s*\n\s*/g, ' ')
-              .slice(0, 100)
-          : 'не задан'
-      }`,
+      `💳 Текст оплаты: ${formattedPayment}`,
       `👥 Минимум / Максимум: ${minValue ?? '—'} / ${maxValue ?? '—'}`,
       `📍 Площадка по умолчанию: ${defaultVenue ? defaultVenue.name : 'не выбрана'}`,
       `🕐 Часы по умолчанию: ${startValue && endValue ? `${startValue}–${endValue}` : 'не заданы'}`,
@@ -438,11 +477,16 @@ export async function showForm(ctx: BotContext, session: AdminSession, notice = 
       .text('🕐 Часы по умолчанию', button(session, 'timepick'))
       .row()
       .text('📝 Шаблоны постов и анонсов', button(session, 'advanced'))
-      .row()
-      .text('👁 Предпросмотр', button(session, 'preview'))
-      .row()
-      .text('← Назад', button(session, 'formparent'))
-      .text('✖ Отмена', button(session, 'cancel'));
+      .row();
+
+    if (isFormDirty(form)) {
+      keyboard
+        .text('✅ Проверить и сохранить', button(session, 'preview'))
+        .row()
+        .text('✖ Отменить изменения', button(session, 'cancel'));
+    } else {
+      keyboard.text('← Назад', button(session, 'cancel'));
+    }
 
     await panel(
       ctx,
@@ -452,6 +496,14 @@ export async function showForm(ctx: BotContext, session: AdminSession, notice = 
 
     return;
   }
+
+  const formatScalar = (raw: unknown): string => {
+    if (typeof raw === 'boolean') {
+      return raw ? 'вкл' : 'выкл';
+    }
+
+    return String(raw);
+  };
 
   for (const [field, label] of Object.entries(visibleFormLabels(form, multipleDestinations))) {
     const value =
@@ -465,29 +517,51 @@ export async function showForm(ctx: BotContext, session: AdminSession, notice = 
       ? shared[field as keyof Settings]
       : undefined;
 
+    const isUnset = value === undefined || value === null;
+
+    const isInheritableField =
+      form.kind !== 'venue' &&
+      form.kind !== 'admin_add' &&
+      form.kind !== 'org_create' &&
+      Object.prototype.hasOwnProperty.call(settingLabels, field);
+
     const displayed =
-      value === undefined && (inheritedHours !== undefined || inheritedSetting !== undefined)
-        ? `${inheritedHours ?? inheritedSetting} (наследуется)`
-        : value === undefined && field === 'endDate' && typeof values.date === 'string'
+      isUnset && (inheritedHours !== undefined || inheritedSetting !== undefined)
+        ? `${formatScalar(inheritedHours ?? inheritedSetting)} (${form.kind === 'defaults' ? 'по умолчанию' : 'наследуется'})`
+        : isUnset && field === 'endDate' && typeof values.date === 'string'
           ? `${values.date} (тот же день)`
-          : value === undefined
-            ? 'не задано / наследуется'
+          : isUnset
+            ? isInheritableField
+              ? 'не задано'
+              : 'не задано'
             : Array.isArray(value)
-              ? value.join(', ')
+              ? value.length
+                ? value.join(', ')
+                : 'не задано'
               : typeof value === 'object'
                 ? 'настроено'
-                : String(value);
+                : formatScalar(value);
 
     const compact = displayed.replace(/\s*\n\s*/g, ' ');
     const summary = compact.length > 100 ? `${compact.slice(0, 99)}…` : compact;
 
     const priceDisplay =
-      field === 'price' && (value !== undefined || inheritedSetting !== undefined)
-        ? `$${summary}`
-        : summary;
+      field === 'price' && (!isUnset || inheritedSetting !== undefined) ? `$${summary}` : summary;
 
     lines.push(`${label}: ${priceDisplay}`);
     keyboard.text(label, button(session, `field:${field}`)).row();
+  }
+
+  if (form.kind === 'defaults' && form.advanced) {
+    if (typeof values.template === 'string') {
+      keyboard.text('↩️ Сбросить шаблон игры', button(session, 'resetfield:template')).row();
+    }
+
+    if (typeof values.announcementTemplate === 'string') {
+      keyboard
+        .text('↩️ Сбросить текст анонса', button(session, 'resetfield:announcementTemplate'))
+        .row();
+    }
   }
 
   keyboard.text('👁 Предпросмотр', button(session, 'preview')).row();
@@ -497,9 +571,17 @@ export async function showForm(ctx: BotContext, session: AdminSession, notice = 
       ? 'adv:menu'
       : form.advanced
         ? 'basic'
-        : 'formparent';
+        : isFormDirty(form)
+          ? 'formparent'
+          : 'cancel';
 
-  keyboard.text('← Назад', button(session, backAction)).text('✖ Отмена', button(session, 'cancel'));
+  if (isFormDirty(form) || form.advanced) {
+    keyboard
+      .text('← Назад', button(session, backAction))
+      .text('✖ Отмена', button(session, 'cancel'));
+  } else {
+    keyboard.text('← Назад', button(session, backAction));
+  }
 
   const groupTitles: Record<'pricing' | 'limits' | 'delivery', string> = {
     pricing: '💰 Цена и оплата',
@@ -531,6 +613,7 @@ export async function replaceForm(
   kind: AdminFormKind,
   values: Record<string, unknown> = {},
   initialField: string | null = null,
+  options?: { requireFuture?: boolean },
 ): Promise<void> {
   if (
     kind === 'event' &&
@@ -554,6 +637,7 @@ export async function replaceForm(
       values,
       returnTo: formReturnTo(kind),
       dirty: false,
+      ...(options?.requireFuture !== undefined ? { requireFuture: options.requireFuture } : {}),
     },
     newForm: true,
   });
@@ -568,6 +652,7 @@ export async function startForm(
   kind: AdminFormKind,
   values: Record<string, unknown> = {},
   initialField: string | null = null,
+  options?: { requireFuture?: boolean },
 ): Promise<void> {
   if (session.form) {
     if (isFormDirty(session.form)) {
@@ -585,5 +670,5 @@ export async function startForm(
     }
   }
 
-  await replaceForm(ctx, session, kind, values, initialField);
+  await replaceForm(ctx, session, kind, values, initialField, options);
 }

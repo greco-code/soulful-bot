@@ -101,8 +101,27 @@ export function publicationReport(
         )
       : null;
 
+  const hasFailure =
+    status.deleted ||
+    status.roster === 'failed' ||
+    status.destinations.some(
+      (d) => d.state === 'failed' || d.state === 'uncertain' || d.pin_state === 'failed',
+    );
+
+  const inProgress =
+    !hasFailure &&
+    !published &&
+    posts.length > 0 &&
+    posts.some((row) => row.state === 'pending' || row.state === 'sending');
+
+  const headline = published
+    ? '✅ Опубликовано'
+    : inProgress
+      ? '⏳ Публикация отправляется…'
+      : '⚠️ Публикация не завершена';
+
   return [
-    published ? '✅ Опубликовано' : '⚠️ Публикация не завершена',
+    headline,
     status.deleted ? 'Пост регистрации удалён. Повторная публикация отключена.' : '',
     !status.deleted && status.roster === 'failed'
       ? 'Список участников не обновлён. Нажмите «Повторить отправку» после устранения ошибки.'
@@ -122,7 +141,7 @@ export function publicationReport(
       ),
     ...(details ? status.destinations : status.destinations.filter((d) => d.state !== 'sent')).map(
       (destination) =>
-        `${destination.kind === 'registration' ? 'Регистрация' : destination.kind === 'announcement' ? 'Анонс' : 'Уведомление'} — ${destination.destination_name}: ${labels[destination.state]}${destination.retry_at && destination.retry_at.getTime() > Date.now() ? `; повтор после ${destination.retry_at.toLocaleString('ru-RU', { timeZone: 'America/Toronto' })} (Toronto)` : ''}${destination.error_code ? ` [${destination.error_code}]` : ''}`,
+        `${destination.kind === 'registration' ? 'Регистрация' : destination.kind === 'announcement' ? 'Анонс' : 'Уведомление'} — ${destination.destination_name}: ${labels[destination.state]}${destination.retry_at && destination.retry_at.getTime() > Date.now() ? `; повтор после ${destination.retry_at.toLocaleString('ru-RU', { timeZone: 'America/Toronto' })} (по Торонто)` : ''}${destination.error_code ? ` [${destination.error_code}]` : ''}`,
     ),
     !status.destinations.length ? 'Публикации не настроены.' : '',
     link ? `🔗 Пост регистрации\n${link}` : '',

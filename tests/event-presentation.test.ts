@@ -43,7 +43,7 @@ it('renders example-like Russian sections from saved facts, with no invented pay
 
   expect(result).toContain('Следующий игровой вечер состоится 11 октября 2026!');
   expect(result).toContain('🗓 воскресенье, 11 октября 2026');
-  expect(result).toContain('🕐 17:00–22:00 (Toronto)');
+  expect(result).toContain('🕐 17:00–22:00 (по Торонто)');
   expect(result).toContain('📍 Локация: Test Hall\nАдрес: 1 Test Road');
   expect(result).toContain('💰 Стоимость: 20 CAD');
   expect(result).toContain('🚗 Паркинг: Visitor parking');
@@ -74,7 +74,7 @@ it('shows both full dates for an overnight interval including the year boundary'
 
   expect(result).toContain('31 декабря 2026');
   expect(result).toContain('1 января 2027');
-  expect(result).toContain('22:00–02:00 (Toronto)');
+  expect(result).toContain('22:00–02:00 (по Торонто)');
 });
 
 it('preserves old snapshot rendering and custom template placeholder semantics', () => {
@@ -121,9 +121,9 @@ it('provides neutral defaults only when templates are omitted and labels setting
   expect(resolveSettings(settings, {}, {}).template).toBe(defaultEventTemplate);
   expect(resolveSettings(settings, {}, { template: '' }).template).toBe('');
   expect(settingsSummary({ startTime: '17:00', announcementLink: false, price: 0 })).toContain(
-    '🕐 Начало (HH:mm): 17:00',
+    '🕐 Начало: 17:00',
   );
-  expect(settingsSummary({ announcementLink: false })).toContain('Ссылка в анонсе: нет');
+  expect(settingsSummary({ announcementLink: false })).toContain('Ссылка в анонсе: выкл');
   expect(
     venueSummary({ ...snapshot.venue, aliases: ['hall'], defaults: { startTime: '18:00' } }),
   ).toContain('Альтернативные названия: hall');
@@ -146,7 +146,7 @@ it('uses the approved layout with dynamic dollar fees and capitalised weekdays f
   const result = renderEvent(current);
 
   expect(result).toBe(
-    'Записываемся!\n\n🕐 Воскресенье, 11 октября 2026, 5.00 pm - 10.00 pm\n\n📍Адрес: 1 Test Road\n\n💰Стоимость $25 CAD\n\n🚗 Паркинг в билдинге (пишите @synthetic )\n\nНу и friendly reminder: игровой номерок за столом можно получить только после оплаты игрового вечера в размере $25 CAD (e-transfer)\n\nEmail для перевода:\n\npayment@example.test',
+    'Записываемся!\n\n🕐 Воскресенье, 11 октября 2026, 17:00–22:00 (по Торонто)\n\n📍 Адрес: 1 Test Road\n\n💰 Стоимость: $25 CAD\n\n🚗 Паркинг в билдинге (пишите @synthetic )\n\nНу и friendly reminder: игровой номерок за столом можно получить только после оплаты игрового вечера в размере $25 CAD (e-transfer)\n\nEmail для перевода:\n\npayment@example.test',
   );
   expect(result).not.toMatch(/Минимум|Максимум|пятниц|Предварительный состав/);
   expect(renderEvent(snapshot)).toContain('💰 Стоимость: 20 CAD');
@@ -167,8 +167,9 @@ it('handles noon, midnight, overnight dates and literal untrusted payment text w
     },
   });
 
-  expect(result).toContain('Четверг, 31 декабря 2026, 12.00 pm');
-  expect(result).toContain('Пятница, 1 января 2027, 12.00 am');
+  expect(result).toContain('Четверг, 31 декабря 2026, 12:00');
+  expect(result).toContain('Пятница, 1 января 2027, 00:00');
+  expect(result).toContain('(по Торонто)');
   expect(result).toContain('<b>20</b> {{secret}}');
   expect(renderAnnouncement({ ...snapshot, presentationVersion: 3 })).toContain('Воскресенье');
   expect(renderAnnouncement(snapshot)).toContain('воскресенье');
@@ -181,7 +182,7 @@ it('omits payment instructions from free club events without changing paid event
     settings: { ...snapshot.settings, price: 0 },
   });
 
-  expect(free).toContain('💰Стоимость $0 CAD');
+  expect(free).toContain('💰 Стоимость: $0 CAD');
   expect(free).not.toContain('Synthetic payment instructions');
   expect(renderEvent({ ...snapshot, presentationVersion: 3 })).toContain(
     'Synthetic payment instructions',

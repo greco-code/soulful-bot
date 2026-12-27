@@ -77,6 +77,8 @@ jest.mock('../src/features/attendance/attendance', () => ({
     change: jest.fn(),
     setCapacity: jest.fn(),
     history: jest.fn(),
+    guestCount: jest.fn(async () => 0),
+    eventState: jest.fn(async () => null),
   },
 }));
 
@@ -87,6 +89,8 @@ jest.mock('../src/features/events/eventDrafts', () => ({
     settings: jest.fn(),
     configuration: jest.fn(),
     setDefaultVenue: jest.fn(),
+    deleteVenue: jest.fn(),
+    cancelEvent: jest.fn(),
     editable: jest.fn(),
   },
 }));

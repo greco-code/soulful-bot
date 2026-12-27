@@ -25,10 +25,20 @@ function shorten(value: string, limit: number): string {
   return `${result}…`;
 }
 
-export function renderRoster(description: string, rows: RosterName[]): string {
+export function renderRoster(
+  description: string,
+  rows: RosterName[],
+  maxAttendees?: number,
+  closed = false,
+): string {
   const header = `${description.trim()}\n\n${MessageText.AttendeeList}\n`;
-  const total = `Всего участников: ${rows.length}`;
-  const budget = 4000 - header.length - total.length - 2;
+
+  const total =
+    maxAttendees !== undefined
+      ? `Всего участников: ${rows.length}/${maxAttendees}`
+      : `Всего участников: ${rows.length}`;
+  const closedNote = closed ? '\n\n🔒 Регистрация закрыта' : '';
+  const budget = 4000 - header.length - total.length - closedNote.length - 2;
 
   if (budget < 100) {
     throw new Error('Event description leaves insufficient room for the attendee list');
@@ -65,5 +75,7 @@ export function renderRoster(description: string, rows: RosterName[]): string {
     }
   }
 
-  return `${escapeHtml(header)}${lines.map(escapeHtml).join('\n')}\n\n<b>${total}</b>`;
+  const listBody = lines.length ? lines.map(escapeHtml).join('\n') : 'Пока никого нет';
+
+  return `${escapeHtml(header)}${listBody}\n\n<b>${total}</b>${closedNote}`;
 }

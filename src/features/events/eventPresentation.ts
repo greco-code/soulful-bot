@@ -3,11 +3,11 @@ import type { EventSnapshot, Settings, Venue } from './eventDraftValues';
 export const defaultEventTemplate = 'Следующий игровой вечер состоится {{date}}!';
 
 export const defaultAnnouncementTemplate =
-  '📣 Регистрация открыта!\n\n🗓 {{date}}\n🕐 {{startTime}} (Toronto)\n📍 {{venue}}';
+  '📣 Регистрация открыта!\n\n🗓 {{date}}\n🕐 {{startTime}} (по Торонто)\n📍 {{venue}}';
 
 export const settingLabels: Record<string, string> = {
-  startTime: '🕐 Начало (HH:mm)',
-  endTime: '🕐 Конец (HH:mm)',
+  startTime: '🕐 Начало',
+  endTime: '🕐 Конец',
   price: '💰 Стоимость',
   currency: 'Валюта',
   payment: '💳 Оплата',
@@ -44,7 +44,7 @@ export function eventSchedule(snapshot: EventSnapshot): string {
   const dates =
     snapshot.date === snapshot.endDate ? date : `${date} — ${friendlyDate(snapshot.endDate)}`;
 
-  return `🗓 ${dates}\n🕐 ${snapshot.settings.startTime}–${snapshot.settings.endTime} (Toronto)`;
+  return `🗓 ${dates}\n🕐 ${snapshot.settings.startTime}–${snapshot.settings.endTime} (по Торонто)`;
 }
 
 export function settingsSummary(settings: Partial<Settings>): string {
@@ -54,11 +54,11 @@ export function settingsSummary(settings: Partial<Settings>): string {
 
       const displayed =
         value === undefined
-          ? 'не задано / наследуется'
+          ? 'по умолчанию'
           : typeof value === 'boolean'
             ? value
-              ? 'да'
-              : 'нет'
+              ? 'вкл'
+              : 'выкл'
             : value === ''
               ? 'без вступления'
               : String(value);
@@ -74,7 +74,7 @@ export function venueSummary(venue: Venue): string {
     venue.aliases.length ? `Альтернативные названия: ${venue.aliases.join(', ')}` : '',
     venue.parking ? `🚗 Паркинг: ${venue.parking}` : '',
     venue.contact ? `☎️ Контакт: ${venue.contact}` : '',
-    `Обычное время:\n🕐 Начало: ${venue.defaults.startTime ?? 'наследуется от организации'}\n🕐 Конец: ${venue.defaults.endTime ?? 'наследуется от организации'}`,
+    `Обычное время:\n🕐 Начало: ${venue.defaults.startTime ?? 'наследуется от клуба'}\n🕐 Конец: ${venue.defaults.endTime ?? 'наследуется от клуба'}`,
   ]
     .filter(Boolean)
     .join('\n\n');
@@ -96,17 +96,13 @@ export function formattedClubEvent(snapshot: EventSnapshot): string {
   });
 
   const intro = settings.template.replace(/\{\{(venue|date)\}\}/g, (_, field: string) =>
-    field === 'venue'
-      ? venue.name
-      : settings.template === defaultEventTemplate
-        ? friendlyDate(snapshot.date, false)
-        : snapshot.date,
+    field === 'venue' ? venue.name : friendlyDate(snapshot.date, false),
   );
 
-  const end =
+  const scheduleLine =
     snapshot.endDate === snapshot.date
-      ? readableTime(settings.endTime)
-      : `${friendlyDate(snapshot.endDate, true, true)}, ${readableTime(settings.endTime)}`;
+      ? `🕐 ${friendlyDate(snapshot.date, true, true)}, ${settings.startTime}–${settings.endTime} (по Торонто)`
+      : `🕐 ${friendlyDate(snapshot.date, true, true)}, ${settings.startTime} — ${friendlyDate(snapshot.endDate, true, true)}, ${settings.endTime} (по Торонто)`;
 
   const payment = settings.payment.replace(/\{\{(price|currency)\}\}/g, (_, field: string) =>
     field === 'price' ? price : settings.currency,
@@ -114,9 +110,9 @@ export function formattedClubEvent(snapshot: EventSnapshot): string {
 
   return [
     intro,
-    `🕐 ${friendlyDate(snapshot.date, true, true)}, ${readableTime(settings.startTime)} - ${end}`,
-    `📍Адрес: ${venue.address}`,
-    `💰Стоимость $${price} ${settings.currency}`,
+    scheduleLine,
+    `📍 Адрес: ${venue.address}`,
+    `💰 Стоимость: $${price} ${settings.currency}`,
     venue.parking ? `🚗 ${venue.parking}` : '',
     venue.contact ? `☎️ ${venue.contact}` : '',
     settings.price === 0 ? '' : payment,

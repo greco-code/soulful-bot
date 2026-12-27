@@ -65,7 +65,7 @@ class Roster {
         if (!owner) {
           status = 'not_registered';
         } else {
-          addition = { name: `${owner.name}'s +1`, user_id: null, guest_of_user_id: account };
+          addition = { name: `${owner.name} (+1)`, user_id: null, guest_of_user_id: account };
         }
 
         break;

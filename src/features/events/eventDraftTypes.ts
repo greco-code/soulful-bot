@@ -10,6 +10,9 @@ export type EventPayload = {
   notifications?: NotificationSettings;
   pins?: PinSettings;
   registrationText?: string;
+  cancelled?: boolean;
+  cancelledAt?: string;
+  buttons_closed?: boolean;
 };
 
 export type DraftPayload =

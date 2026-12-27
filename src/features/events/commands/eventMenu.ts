@@ -64,6 +64,40 @@ export async function eventMenuAction(
       return;
     }
 
+    case 'venuedel': {
+      const config = await eventDrafts.configuration(actor(session));
+      const venueId = Number(value);
+      const venue = config.venues.find((row) => row.id === venueId);
+
+      if (!venue) {
+        throw new DraftInputError('Площадка недоступна.');
+      }
+
+      if (config.defaultVenueId === venueId) {
+        throw new DraftInputError(
+          'Нельзя удалить площадку по умолчанию. Сначала выберите другую площадку по умолчанию.',
+        );
+      }
+
+      await panel(
+        ctx,
+        `🗑 Удалить площадку «${venue.name}»?\n\nУже опубликованные игры не изменятся, но площадку больше нельзя будет выбрать для новых игр.`,
+        new InlineKeyboard()
+          .text('🗑 Да, удалить', button(session, `venuedelok:${venue.id}`))
+          .text('← Назад', button(session, `venueview:${venue.id}`)),
+      );
+
+      return;
+    }
+
+    case 'venuedelok': {
+      await eventDrafts.deleteVenue(actor(session), Number(value));
+      ctx.resultNotice = '✅ Площадка удалена';
+      await showVenues(ctx, session);
+
+      return;
+    }
+
     case 'defvenuepick': {
       const config = await eventDrafts.configuration(actor(session));
       const keyboard = new InlineKeyboard();
@@ -249,16 +283,18 @@ export async function previewEventForm(
   });
 
   useSession(ctx, next);
-  await panel(
-    ctx,
-    result.text,
-    new InlineKeyboard()
-      .text(form.kind === 'event' ? '🚀 Опубликовать' : '✅ Сохранить', button(next, 'confirm'))
-      .row()
-      .text('✏️ Изменить', button(next, 'back'))
-      .text('✖ Отмена', button(next, 'cancel')),
-    result.id,
-  );
+
+  const keyboard = new InlineKeyboard()
+    .text(form.kind === 'event' ? '🚀 Опубликовать' : '✅ Сохранить', button(next, 'confirm'))
+    .row();
+
+  if (form.kind === 'event') {
+    keyboard.text('💾 Сохранить черновик', button(next, 'savedraft')).row();
+  }
+
+  keyboard.text('✏️ Изменить', button(next, 'back')).text('✖ Отмена', button(next, 'cancel'));
+
+  await panel(ctx, result.text, keyboard, result.id);
 }
 
 // A displayed event card completes navigation; other drafts return their cleared session.
@@ -272,7 +308,7 @@ export async function confirmEventForm(
   }
 
   const user = actor(session);
-  const result = await eventDrafts.confirm(user, form.draftId);
+  const result = await eventDrafts.confirm(user, form.draftId, form.kind !== 'event');
 
   session = await adminSessions.change(session, { form: null });
   useSession(ctx, session);

@@ -10,7 +10,8 @@ import { replaceForm, showForm, showTimePicker } from './forms';
 import { field, preview } from './formActions';
 import { eventDrafts } from '../../events/eventDrafts';
 import { applyQuickDate, applyQuickTime, formHours } from '../commands/adminFormValues';
-import { QUICK_TIME_PRESETS } from '../commands/quickSchedule';
+import { QUICK_TIME_PRESETS, isFormDirty } from '../commands/quickSchedule';
+import { object } from '../../../utils/input';
 import { actor } from './context';
 import type { AdvancedGroup } from '../adminSessionService';
 import { eventMenuAction, confirmEventForm } from '../../events/commands/eventMenu';
@@ -125,6 +126,11 @@ export async function dispatch(
 
   switch (action) {
     case 'home': {
+      if (form && !isFormDirty(form)) {
+        session = await adminSessions.change(session, { form: null });
+        useSession(ctx, session);
+      }
+
       await home(ctx, session);
 
       return;
@@ -138,7 +144,60 @@ export async function dispatch(
       return;
     }
 
+    case 'savedraft': {
+      if (!form) {
+        await home(ctx, session);
+
+        return;
+      }
+
+      session = await adminSessions.change(session, {
+        form: { ...form, field: null, draftId: undefined, reviewed: false, dirty: true },
+      });
+      useSession(ctx, session);
+      ctx.resultNotice =
+        '💾 Черновик сохранён. Вернитесь к нему в любое время через «📝 Продолжить черновик».';
+      await home(ctx, session);
+
+      return;
+    }
+
+    case 'resetfield': {
+      if (
+        !form ||
+        !value ||
+        !['template', 'announcementTemplate', 'announcementLink'].includes(value)
+      ) {
+        throw new DraftInputError('Сброс недоступен для этого поля.');
+      }
+
+      const values = { ...form.values };
+
+      if (form.kind === 'defaults') {
+        values[value] = null;
+      } else {
+        const holder = form.kind === 'venue' ? 'defaults' : 'settings';
+        const nextHolder = { ...object(values[holder] ?? {}) };
+
+        delete nextHolder[value];
+        values[holder] = nextHolder;
+      }
+
+      session = await adminSessions.change(session, {
+        form: { ...form, field: null, values, draftId: undefined, reviewed: false, dirty: true },
+      });
+      useSession(ctx, session);
+      await showForm(ctx, session, '↩️ Значение сброшено по умолчанию');
+
+      return;
+    }
+
     case 'formparent': {
+      if (form && !isFormDirty(form)) {
+        session = await adminSessions.change(session, { form: null });
+        useSession(ctx, session);
+      }
+
       await formParent(ctx, session, form);
 
       return;
@@ -320,6 +379,11 @@ export async function dispatch(
     }
 
     case 'settings': {
+      if (form && !isFormDirty(form)) {
+        session = await adminSessions.change(session, { form: null });
+        useSession(ctx, session);
+      }
+
       await panel(
         ctx,
         '⚙️ Настройки клуба:',
@@ -380,6 +444,8 @@ export async function dispatch(
     case 'venues':
     case 'venueview':
     case 'venuedef':
+    case 'venuedel':
+    case 'venuedelok':
     case 'venueform':
     case 'defvenuepick':
     case 'defvenueset':

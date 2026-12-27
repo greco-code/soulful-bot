@@ -251,10 +251,10 @@ it('retains the new template, escaped participant names, guest nesting and bold 
     db.release();
   }
 
-  expect(editMessageText.mock.calls[0][2]).toContain('💰Стоимость $20 CAD');
+  expect(editMessageText.mock.calls[0][2]).toContain('💰 Стоимость: $20 CAD');
   expect(editMessageText.mock.calls[0][2]).toContain('1. Player 20 (@&lt;synthetic&gt;)');
-  expect(editMessageText.mock.calls[0][2]).toContain("└─ Player 20's +1");
-  expect(editMessageText.mock.calls[0][2]).toContain('<b>Всего участников: 2</b>');
+  expect(editMessageText.mock.calls[0][2]).toContain('└─ Player 20 (+1)');
+  expect(editMessageText.mock.calls[0][2]).toContain('<b>Всего участников: 2/20</b>');
   expect(editMessageText.mock.calls[0][2]).not.toContain('Максимум:');
   expect(getChatMember).not.toHaveBeenCalled();
 });
@@ -318,7 +318,7 @@ it('persists the event and destinations before any send, then publishes registra
     'pending',
     'pending',
   ]);
-  expect(preview.text).toContain('Запись открыта: 2099-10-04 <Test Hall>!');
+  expect(preview.text).toContain('Запись открыта: Воскресенье, 4 октября 2099 <Test Hall>!');
   const result = await service.publish(actor, eventId, api);
 
   expect(result.destinations.map((d) => d.state)).toEqual(['sent', 'sent', 'sent']);
@@ -329,7 +329,7 @@ it('persists the event and destinations before any send, then publishes registra
   });
   expect(sendMessage.mock.calls[1]).toEqual([
     '-1001',
-    'Запись открыта: 2099-10-04 <Test Hall>!\n\nhttps://t.me/c/1/5/71',
+    'Запись открыта: Воскресенье, 4 октября 2099 <Test Hall>!\n\nhttps://t.me/c/1/5/71',
     expect.objectContaining({ message_thread_id: 8 }),
   ]);
   expect(sendMessage.mock.calls[2][2]?.message_thread_id).toBeUndefined();
@@ -564,7 +564,7 @@ it('requires an opt-out of links for basic groups and rejects oversized rendered
   const destinations = await organisations.destinations(10, actor.organisationId);
   const registrationId = destinations.find((d) => d.chat_id === '-123')!.id;
 
-  await expect(prepare({ registrationId })).rejects.toThrow('Ссылка доступна');
+  await expect(prepare({ registrationId })).rejects.toThrow('Ссылка в анонсе доступна');
   const basic = await prepare({ registrationId, settings: { announcementLink: false } });
 
   await service.publish(actor, basic.eventId, api);
@@ -646,7 +646,7 @@ it('queues only minimum crossings atomically, including guests and cancellation 
   expect(queued[0].body).toMatch(/^🟢 Минимум участников набран\n\n/);
   expect(queued[1].body).toMatch(/^🔴 Участников меньше минимума\n\n/);
   expect(queued[1].body).toContain('Участников: 1 / минимум 2');
-  expect(queued[1].body).toContain("Вышел: Player 20's +1");
+  expect(queued[1].body).toContain('Вышел: Player 20 (+1)');
   await new PublicationService(pool).recover(api);
   await new PublicationService(pool).recover(api);
   expect(sendMessage).toHaveBeenCalledTimes(2);

@@ -17,10 +17,16 @@ export interface PlayerEventSummary {
   guestCount: number;
 }
 
+export interface PlayerRosterEntry {
+  name: string;
+  guest: boolean;
+}
+
 export interface PlayerEventDetails extends PlayerEventSummary {
   chatId: string;
   topicId: number;
   messageId: string;
+  title?: string | null;
   address: string | null;
   parking: string | null;
   contact: string | null;
@@ -32,6 +38,7 @@ export interface PlayerEventDetails extends PlayerEventSummary {
   startTime: string | null;
   endTime: string | null;
   postLink: string | null;
+  roster?: PlayerRosterEntry[];
 }
 
 export interface PlayerHomeSummary {
@@ -129,7 +136,17 @@ function toSummary(row: RawEventRow): PlayerEventSummary {
   };
 }
 
-function toDetails(row: RawEventRow): PlayerEventDetails {
+function extractTitle(row: RawEventRow): string | null {
+  const firstLine = row.description.split('\n')[0]?.trim() ?? '';
+
+  if (!firstLine || firstLine.startsWith('🕐') || firstLine.startsWith('🗓')) {
+    return null;
+  }
+
+  return firstLine.length > 140 ? `${firstLine.slice(0, 139)}…` : firstLine;
+}
+
+function toDetails(row: RawEventRow, roster: PlayerRosterEntry[] = []): PlayerEventDetails {
   const snapshot = row.snapshot?.snapshot;
   const venue = snapshot?.venue;
   const settings = snapshot?.settings;
@@ -139,6 +156,7 @@ function toDetails(row: RawEventRow): PlayerEventDetails {
     chatId: row.chat_id,
     topicId: row.topic_id,
     messageId: row.message_id,
+    title: extractTitle(row),
     address: venue?.address ?? null,
     parking: venue?.parking || null,
     contact: venue?.contact || null,
@@ -150,6 +168,7 @@ function toDetails(row: RawEventRow): PlayerEventDetails {
     startTime: settings?.startTime ?? null,
     endTime: settings?.endTime ?? null,
     postLink: registrationLink(row.chat_id, row.topic_id, Number(row.message_id)),
+    roster,
   };
 }
 
@@ -260,6 +279,24 @@ export class PlayerEventService {
       [userId, eventId],
     );
 
-    return result.rows[0] ? toDetails(result.rows[0]) : null;
+    const row = result.rows[0];
+
+    if (!row) {
+      return null;
+    }
+
+    const roster = (
+      await this.pool.query<PlayerRosterEntry>(
+        `SELECT name, guest_of_user_id IS NOT NULL AS guest
+         FROM attendees
+         WHERE event_id = $1
+         ORDER BY COALESCE(guest_of_user_id, user_id),
+                  CASE WHEN guest_of_user_id IS NULL THEN 0 ELSE 1 END,
+                  id`,
+        [eventId],
+      )
+    ).rows;
+
+    return toDetails(row, roster);
   }
 }

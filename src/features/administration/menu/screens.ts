@@ -10,7 +10,7 @@ import { organisations } from '../../organisations/organisations';
 import { eventDrafts } from '../../events/eventDrafts';
 import { eventDiscovery } from '../../events/eventDiscovery';
 import { eventLabel } from '../../events/eventDiscoveryValues';
-import { formTitle } from '../commands/quickSchedule';
+import { formTitle, isFormDirty } from '../commands/quickSchedule';
 
 import { notificationKinds, notificationPolicy } from '../../delivery/notificationSettings';
 
@@ -31,7 +31,7 @@ export async function choices(ctx: BotContext, session: AdminSession): Promise<v
   }
 
   if (await organisations.isAppAdmin(Number(session.actor_id))) {
-    keyboard.text('Создать организацию', button(session, 'neworg')).row();
+    keyboard.text('Создать клуб', button(session, 'neworg')).row();
   }
 
   if (session.organisation_id !== null) {
@@ -40,7 +40,7 @@ export async function choices(ctx: BotContext, session: AdminSession): Promise<v
 
   await panel(
     ctx,
-    list.length ? 'Выберите организацию:' : 'Нет доступных организаций.',
+    list.length ? 'Выберите клуб:' : 'Нет доступных клубов.',
     keyboard,
     undefined,
     session.organisation_id === null,
@@ -98,7 +98,10 @@ export async function home(ctx: BotContext, session: AdminSession): Promise<void
     // Non-fatal: Admin Home still renders if next-game summary is unavailable.
   }
 
-  const draftLine = session.form ? `📝 Незавершённый черновик: ${formTitle(session.form)}` : '';
+  const hasDirtyDraft = Boolean(session.form && isFormDirty(session.form));
+
+  const draftLine =
+    hasDirtyDraft && session.form ? `📝 Незавершённый черновик: ${formTitle(session.form)}` : '';
 
   const keyboard = new InlineKeyboard()
     .text('➕ Создать игру', button(session, 'new'))
@@ -109,14 +112,14 @@ export async function home(ctx: BotContext, session: AdminSession): Promise<void
     .text('⚙️ Настройки', button(session, 'settings'));
 
   if (ctx.chat?.type === 'private') {
-    keyboard.text('🎭 Мой профиль', 'p:home');
+    keyboard.text('🎭 Режим игрока', 'p:home');
   }
 
   if (ctx.chat?.type === 'private' && (list.length > 1 || isAppAdmin)) {
     keyboard.row().text('🔁 Сменить клуб', button(session, 'orgs'));
   }
 
-  if (session.form) {
+  if (hasDirtyDraft) {
     keyboard.row().text('📝 Продолжить черновик', button(session, 'resume'));
   }
 
@@ -174,7 +177,11 @@ export async function showVenueCard(
   );
 
   if (!isDefault) {
-    keyboard.row().text('⭐ Сделать по умолчанию', button(session, `venuedef:${venue.id}`));
+    keyboard
+      .row()
+      .text('⭐ Сделать по умолчанию', button(session, `venuedef:${venue.id}`))
+      .row()
+      .text('🗑 Удалить площадку', button(session, `venuedel:${venue.id}`));
   }
 
   keyboard.row().text('← Назад', button(session, 'venues'));
@@ -188,35 +195,82 @@ export async function showVenueCard(
 
 const ADMIN_PAGE_SIZE = 8;
 
-function formatPersonLabel(
-  id: string,
-  people: { user_id: string; display_name: string; username: string | null }[],
-): string {
-  const person = people.find((row) => row.user_id === id);
+type KnownPerson = { user_id: string; display_name: string; username: string | null };
 
-  if (!person) {
-    return `Telegram ID ${id}`;
+async function resolveUnknownPeople(
+  ctx: BotContext,
+  ids: string[],
+  people: KnownPerson[],
+): Promise<KnownPerson[]> {
+  const known = [...people];
+
+  for (const id of ids) {
+    if (known.some((row) => row.user_id === id)) {
+      continue;
+    }
+
+    if (ctx.from && String(ctx.from.id) === id) {
+      const displayName = `${ctx.from.first_name} ${ctx.from.last_name || ''}`.trim();
+
+      known.push({ user_id: id, display_name: displayName, username: ctx.from.username ?? null });
+      continue;
+    }
+
+    try {
+      const chat = await ctx.api.getChat(Number(id));
+
+      if (chat.type === 'private') {
+        const displayName = `${chat.first_name} ${chat.last_name || ''}`.trim();
+        const username = chat.username ?? null;
+
+        known.push({ user_id: id, display_name: displayName, username });
+        await adminSessions
+          .remember(Number(id), displayName, username ?? undefined)
+          .catch(() => {});
+      }
+    } catch {
+      // User has not opened a chat with the bot or is unreachable; fall back cleanly.
+    }
   }
 
-  return `${person.display_name}${person.username ? ` (@${person.username})` : ''}`;
+  return known;
+}
+
+function formatPersonLabel(id: string, people: KnownPerson[], currentActorId?: number): string {
+  const person = people.find((row) => row.user_id === id);
+  const selfBadge = currentActorId !== undefined && id === String(currentActorId) ? ' (Вы)' : '';
+
+  if (!person) {
+    return `Участник (ID ${id} · не открывал бота)${selfBadge}`;
+  }
+
+  return `${person.display_name}${person.username ? ` (@${person.username})` : ''}${selfBadge}`;
 }
 
 export async function showAdmins(ctx: BotContext, session: AdminSession): Promise<void> {
   const user = actor(session);
 
-  const [people, ids] = await Promise.all([
+  const [rawPeople, ids] = await Promise.all([
     adminSessions.people(user),
     organisations.admins(user.actorId, user.organisationId),
   ]);
 
-  const lines = ids.map((id, index) => `${index + 1}. ${formatPersonLabel(id, people)}`);
+  const people = await resolveUnknownPeople(ctx, ids, rawPeople);
+  const removable = ids.filter((id) => id !== String(user.actorId));
+
+  const lines = ids.map(
+    (id, index) => `${index + 1}. ${formatPersonLabel(id, people, user.actorId)}`,
+  );
 
   const keyboard = new InlineKeyboard()
     .text('➕ Добавить админа', button(session, 'admadd:0'))
-    .row()
-    .text('➖ Удалить админа', button(session, 'admrem:0'))
-    .row()
-    .text('← Назад', button(session, 'settings'));
+    .row();
+
+  if (removable.length > 0) {
+    keyboard.text('➖ Удалить админа', button(session, 'admrem:0')).row();
+  }
+
+  keyboard.text('← Назад', button(session, 'settings'));
 
   await panel(ctx, `👮 Администраторы клуба\n\n${lines.join('\n') || 'Список пуст.'}`, keyboard);
 }
@@ -276,10 +330,13 @@ export async function showAdminRemovePicker(
 ): Promise<void> {
   const user = actor(session);
 
-  const [people, ids] = await Promise.all([
+  const [rawPeople, allIds] = await Promise.all([
     adminSessions.people(user),
     organisations.admins(user.actorId, user.organisationId),
   ]);
+
+  const ids = allIds.filter((id) => id !== String(user.actorId));
+  const people = await resolveUnknownPeople(ctx, ids, rawPeople);
 
   const totalPages = Math.max(1, Math.ceil(ids.length / ADMIN_PAGE_SIZE));
   const safePage = Math.max(0, Math.min(page, totalPages - 1));
@@ -307,7 +364,7 @@ export async function showAdminRemovePicker(
 
   await panel(
     ctx,
-    `➖ Удалить администратора${totalPages > 1 ? ` (стр. ${safePage + 1}/${totalPages})` : ''}\n\nВыберите, кого удалить:`,
+    `➖ Удалить администратора${totalPages > 1 ? ` (стр. ${safePage + 1}/${totalPages})` : ''}\n\n${slice.length ? 'Выберите, кого удалить (удалить самого себя нельзя):' : 'Других администраторов для удаления нет.'}`,
     keyboard,
   );
 }
@@ -420,7 +477,7 @@ export async function showPins(
   }
 
   if (eventId !== null) {
-    keyboard.text('Как в организации', button(session, `pinreset:${eventId}`)).row();
+    keyboard.text('Как в клубе', button(session, `pinreset:${eventId}`)).row();
   }
 
   keyboard.text(
@@ -432,7 +489,7 @@ export async function showPins(
   );
   await panel(
     ctx,
-    `Закрепление ${eventId === null ? 'организации' : 'события'}\n\nТолько новые посты. Старые останутся как есть.`,
+    `📌 Закрепление постов (${eventId === null ? 'клуб' : 'игра'})\n\nТолько новые посты. Старые останутся как есть.`,
     keyboard,
   );
 }

@@ -59,8 +59,8 @@ it('validates same-day intervals, hours and DST at input without preventing star
   const form: AdminForm = { kind: 'event', field: 'startTime', values: { date: '2026-10-09' } };
   const now = new Date('2026-10-08T16:00:00Z');
 
-  expect(() => applyFormInput(form, '22:00', hours, now)).toThrow('endDate');
-  expect(() => applyFormInput(form, '25:00', hours, now)).toThrow('HH:mm');
+  expect(() => applyFormInput(form, '22:00', hours, now)).toThrow('дату окончания');
+  expect(() => applyFormInput(form, '25:00', hours, now)).toThrow('ЧЧ:ММ');
   expect(() =>
     applyFormInput({ ...form, values: { date: '2027-03-14' } }, '02:30', hours, now),
   ).toThrow('переводе часов');

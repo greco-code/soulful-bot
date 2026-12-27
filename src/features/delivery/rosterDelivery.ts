@@ -31,12 +31,14 @@ export async function refreshRoster(
     const event = (
       await db.query<{
         description: string;
+        max_attendees?: number;
+        ends_at?: Date | null;
         registration_deleted: boolean;
         roster_attempts: number;
         roster_dirty: boolean;
         roster_retry_at: Date | null;
       }>(
-        'SELECT description, registration_deleted, roster_attempts, roster_dirty, roster_retry_at FROM events WHERE id=$1 AND organisation_id=$2 AND chat_id=$3 AND message_id=$4 FOR UPDATE',
+        'SELECT description, max_attendees, ends_at, registration_deleted, roster_attempts, roster_dirty, roster_retry_at FROM events WHERE id=$1 AND organisation_id=$2 AND chat_id=$3 AND message_id=$4 FOR UPDATE',
         [eventId, organisationId, chatId, messageId],
       )
     ).rows[0];
@@ -99,7 +101,8 @@ export async function refreshRoster(
         guest: Boolean(row.guest_of_user_id),
       }));
 
-      const body = renderRoster(event.description, names);
+      const ended = Boolean(event.ends_at && event.ends_at.getTime() <= Date.now());
+      const body = renderRoster(event.description, names, event.max_attendees, ended);
 
       if (signal.aborted) {
         throw new Error('Roster refresh timed out');
@@ -110,7 +113,7 @@ export async function refreshRoster(
         messageId,
         body,
         {
-          reply_markup: registrationKeyboard(eventId),
+          reply_markup: ended ? { inline_keyboard: [] } : registrationKeyboard(eventId),
           parse_mode: 'HTML',
         },
         signal,

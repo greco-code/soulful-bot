@@ -352,6 +352,7 @@ it('routes signup, guest addition and host cancellation through transactions and
   for (const [action, expectedCount] of [
     ['add', 1],
     ['addGuest', 2],
+    ['remove', 2],
     ['remove', 0],
   ] as const) {
     await press(`${action}:${event.id}`, post, participant);

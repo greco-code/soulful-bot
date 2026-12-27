@@ -1,3 +1,4 @@
+import { InlineKeyboard } from 'grammy';
 import type { BotContext } from '../../../types/index';
 import type { AppConfig } from '../../../config/config';
 import { interpretEvent } from '../../../ai/gemini';
@@ -6,12 +7,13 @@ import { toAdminAction } from '../adminActions';
 import { organisations } from '../../organisations/organisations';
 import { adminSessions } from '../adminSessions';
 import { DraftInputError } from '../../../utils/input';
-import { source, useSession, actor } from '../menu/context';
+import { source, useSession, actor, button } from '../menu/context';
 import { mentionsBot } from '../../../utils/botMention';
 import { logger } from '../../../utils/logger';
 import { confirmConversation, continuationRequest } from './aiConversation';
 import { loadAiContext } from './aiContext';
 import { dispatchAiAction } from './aiAdminActions';
+import { formTitle, isFormDirty } from './quickSchedule';
 
 export function aiEvents(config: AppConfig['ai'], mode: 'all' | 'review' | 'intent' = 'all') {
   return async (ctx: BotContext, next: () => Promise<void>): Promise<void> => {
@@ -101,9 +103,22 @@ export function aiEvents(config: AppConfig['ai'], mode: 'all' | 'review' | 'inte
       }
 
       if (session.form && !session.form.ai) {
-        throw new DraftInputError(
-          'Есть незавершённая форма. Продолжите её или отмените через /menu.',
-        );
+        if (!isFormDirty(session.form)) {
+          session = await adminSessions.change(session, { form: null });
+          useSession(ctx, session);
+        } else {
+          await ctx.reply(
+            `У вас есть незавершённый черновик «${formTitle(session.form)}». Продолжите его или отмените, чтобы отправить запрос ИИ.`,
+            {
+              message_thread_id: user.topicId || undefined,
+              reply_markup: new InlineKeyboard()
+                .text('📝 Продолжить черновик', button(session, 'resume'))
+                .text('✖ Отменить', button(session, 'cancel')),
+            },
+          );
+
+          return;
+        }
       }
 
       if (

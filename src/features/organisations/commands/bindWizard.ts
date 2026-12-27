@@ -22,8 +22,14 @@ export function formatPurposes(selected: readonly Purpose[]): string {
   return selected.map((purpose) => PURPOSE_LABELS[purpose] ?? purpose).join(', ') || 'не выбраны';
 }
 
-export function formatPrivacyBadge(isPrivate: boolean): string {
-  return isPrivate ? '🔒 Закрытый' : '🌐 Публичный';
+export function formatPrivacyBadge(isPrivate: boolean, verbose = false): string {
+  if (verbose) {
+    return isPrivate
+      ? '🔒 Закрытая группа (без публичного @username)'
+      : '🌐 Публичная группа (с публичным @username)';
+  }
+
+  return isPrivate ? '🔒 Закрытая группа' : '🌐 Публичная группа';
 }
 
 interface BindWizardValues {
@@ -76,7 +82,7 @@ export function renderBindWizardCard(
     notice,
     orgName ? `💬 Подключение чата · ${orgName}` : '💬 Подключение чата или темы',
     `Чат: ${values.title}${values.topicId ? ' · тема' : ''}`,
-    `Приватность: ${formatPrivacyBadge(values.isPrivate)}`,
+    `Тип группы в Telegram: ${formatPrivacyBadge(values.isPrivate, true)}`,
     `Название: ${values.name || 'не задано'}`,
     `Роли: ${formatPurposes(values.purposes)}`,
     !values.isPrivate
@@ -273,7 +279,12 @@ export async function bindCommand(ctx: BotContext): Promise<void> {
       newForm: true,
     });
 
-    const view = renderBindWizardCard(updated, initialValues, selectedOrg.name);
+    const syncNotice =
+      existing && existing.is_private !== isPrivate
+        ? `ℹ️ В настройках клуба ранее был указан статус «${formatPrivacyBadge(existing.is_private)}», но в Telegram сейчас «${formatPrivacyBadge(isPrivate)}». Нажмите «Сохранить», чтобы обновить статус.`
+        : '';
+
+    const view = renderBindWizardCard(updated, initialValues, selectedOrg.name, syncNotice);
 
     try {
       const sent = await ctx.api.sendMessage(actorId, view.text, {

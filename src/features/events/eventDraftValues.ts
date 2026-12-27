@@ -1,12 +1,40 @@
-import { DraftInputError, object, keys, text, integer } from '../../utils/input';
+import { DraftInputError, object, keys, text } from '../../utils/input';
 import {
   defaultEventTemplate,
   defaultAnnouncementTemplate,
   formattedEvent,
   formattedClubEvent,
-  readableTime,
   friendlyDate,
 } from './eventPresentation';
+
+export const MAX_CAPACITY = 500;
+
+export const fieldNames: Record<string, string> = {
+  startTime: 'время начала',
+  endTime: 'время окончания',
+  price: 'стоимость',
+  currency: 'валюта',
+  payment: 'текст оплаты',
+  min: 'минимум участников',
+  max: 'максимум участников',
+  template: 'шаблон события',
+  announcementTemplate: 'текст анонса',
+  announcementLink: 'ссылка в анонсе',
+  date: 'дата начала',
+  endDate: 'дата окончания',
+  venue: 'площадка',
+  name: 'название',
+  alias: 'альтернативное название',
+  aliases: 'альтернативные названия',
+  address: 'адрес',
+  parking: 'паркинг',
+  contact: 'контакт',
+  registrationText: 'полный текст регистрации',
+};
+
+export function russianFieldName(key: string): string {
+  return fieldNames[key] ?? key;
+}
 
 export interface Settings {
   startTime: string;
@@ -60,10 +88,11 @@ export function parseSettings(input: unknown): Partial<Settings> {
 
   for (const key of ['startTime', 'endTime'] as const) {
     if (data[key] !== undefined) {
-      const value = text(data[key], key);
+      const label = key === 'startTime' ? 'Время начала' : 'Время окончания';
+      const value = text(data[key], russianFieldName(key));
 
       if (!/^([01]\d|2[0-3]):[0-5]\d$/.test(value)) {
-        throw new DraftInputError(`${key}: формат HH:mm.`);
+        throw new DraftInputError(`${label}: укажите время в формате ЧЧ:ММ (например, 18:00).`);
       }
 
       result[key] = value;
@@ -72,7 +101,14 @@ export function parseSettings(input: unknown): Partial<Settings> {
 
   for (const key of ['min', 'max'] as const) {
     if (data[key] !== undefined) {
-      result[key] = integer(data[key], key);
+      const raw = data[key];
+      const label = key === 'min' ? 'Минимум участников' : 'Максимум участников';
+
+      if (typeof raw !== 'number' || !Number.isInteger(raw) || raw < 1 || raw > MAX_CAPACITY) {
+        throw new DraftInputError(`${label}: укажите целое число от 1 до ${MAX_CAPACITY}.`);
+      }
+
+      result[key] = raw;
     }
   }
 
@@ -84,41 +120,41 @@ export function parseSettings(input: unknown): Partial<Settings> {
       data.price > 100000 ||
       Math.abs(data.price * 100 - Math.round(data.price * 100)) > 0.000001
     ) {
-      throw new DraftInputError('price: сумма с точностью до цента.');
+      throw new DraftInputError('Стоимость: укажите число от 0 до 100 000 (с точностью до цента).');
     }
 
     result.price = data.price;
   }
 
   if (data.currency !== undefined) {
-    const currency = text(data.currency, 'currency');
+    const currency = text(data.currency, 'валюту');
 
     if (!/^[A-Z]{3}$/.test(currency)) {
-      throw new DraftInputError('currency: трёхбуквенный код, например CAD.');
+      throw new DraftInputError('Валюта: укажите трёхбуквенный код, например CAD.');
     }
 
     result.currency = currency;
   }
 
   if (data.payment !== undefined) {
-    result.payment = text(data.payment, 'payment', 500);
+    result.payment = text(data.payment, 'текст оплаты', 500);
   }
 
   if (data.template !== undefined) {
-    const template = text(data.template, 'template', 500, true);
+    const template = text(data.template, 'шаблон события', 500, true);
 
     if (template.replace(/\{\{(venue|date)\}\}/g, '').match(/[{}]/)) {
-      throw new DraftInputError('Шаблон поддерживает только {{venue}} и {{date}}.');
+      throw new DraftInputError('Шаблон события поддерживает только {{venue}} и {{date}}.');
     }
 
     result.template = template;
   }
 
   if (data.announcementTemplate !== undefined) {
-    const template = text(data.announcementTemplate, 'announcementTemplate', 1500);
+    const template = text(data.announcementTemplate, 'текст анонса', 1500);
 
     if (template.replace(/\{\{(venue|date|startTime)\}\}/g, '').match(/[{}]/)) {
-      throw new DraftInputError('Анонс поддерживает {{venue}}, {{date}} и {{startTime}}.');
+      throw new DraftInputError('Текст анонса поддерживает {{venue}}, {{date}} и {{startTime}}.');
     }
 
     result.announcementTemplate = template;
@@ -126,14 +162,16 @@ export function parseSettings(input: unknown): Partial<Settings> {
 
   if (data.announcementLink !== undefined) {
     if (typeof data.announcementLink !== 'boolean') {
-      throw new DraftInputError('announcementLink: true или false.');
+      throw new DraftInputError('Ссылка в анонсе: выберите «вкл» или «выкл».');
     }
 
     result.announcementLink = data.announcementLink;
   }
 
   if (result.min !== undefined && result.max !== undefined && result.min > result.max) {
-    throw new DraftInputError('min не может превышать max.');
+    throw new DraftInputError(
+      `Минимум участников (${result.min}) не может быть больше максимума (${result.max}).`,
+    );
   }
 
   return result;
@@ -162,7 +200,9 @@ export function resolveSettings(
     'max',
   ] as const) {
     if (merged[key] === undefined) {
-      throw new DraftInputError(`Не хватает ${key}. Укажите в настройках или событии.`);
+      throw new DraftInputError(
+        `Не указано поле «${russianFieldName(key)}». Задайте его в параметрах клуба или в игре.`,
+      );
     }
   }
 
@@ -205,7 +245,7 @@ export function parseVenue(input: unknown, legacyDefaults = false): Venue {
   keys(data, ['name', 'aliases', 'address', 'parking', 'contact', 'defaults']);
 
   if (!Array.isArray(data.aliases) || data.aliases.length > 10) {
-    throw new DraftInputError('aliases: список до 10 названий.');
+    throw new DraftInputError('Альтернативные названия: укажите не более 10 значений.');
   }
 
   if (!legacyDefaults) {
@@ -213,17 +253,17 @@ export function parseVenue(input: unknown, legacyDefaults = false): Venue {
 
     if (Object.keys(defaults).some((key) => !['startTime', 'endTime'].includes(key))) {
       throw new DraftInputError(
-        'Площадка задаёт только startTime и endTime. Стоимость, оплату и лимиты задайте для организации или события.',
+        'Для площадки задаются только время начала и окончания. Стоимость, оплату и лимиты укажите в параметрах клуба или в игре.',
       );
     }
   }
 
   return {
-    name: text(data.name, 'name', 100),
-    aliases: data.aliases.map((alias) => text(alias, 'alias', 100)),
-    address: text(data.address, 'address', 200),
-    parking: text(data.parking, 'parking', 500, true),
-    contact: text(data.contact, 'contact', 100, true),
+    name: text(data.name, 'название площадки', 100),
+    aliases: data.aliases.map((alias) => text(alias, 'альтернативное название', 100)),
+    address: text(data.address, 'адрес', 200),
+    parking: text(data.parking, 'паркинг', 500, true),
+    contact: text(data.contact, 'контакт', 100, true),
     defaults: parseSettings(data.defaults ?? {}),
   };
 }
@@ -255,10 +295,30 @@ export function resolveEventDate(value: string, reference = torontoDate()): stri
     return value;
   }
 
+  const fullMatch = /^(\d{1,2})([./-])(\d{1,2})\2(\d{4})$/.exec(value);
+
+  if (fullMatch) {
+    const day = Number(fullMatch[1]);
+    const month = Number(fullMatch[3]);
+    const year = Number(fullMatch[4]);
+
+    if (year < 2000 || year > 2100) {
+      throw new DraftInputError('Укажите год в диапазоне 2000–2100.');
+    }
+
+    const iso = `${year}-${String(month).padStart(2, '0')}-${String(day).padStart(2, '0')}`;
+
+    torontoInstant(iso, '12:00');
+
+    return iso;
+  }
+
   const match = /^(\d{1,2})([./-])(\d{1,2})$/.exec(value);
 
   if (!match) {
-    throw new DraftInputError('Укажите дату ДД.ММ, ДД/ММ, ДД-ММ или YYYY-MM-DD.');
+    throw new DraftInputError(
+      'Укажите дату в формате ДД.ММ, ДД.ММ.ГГГГ или ГГГГ-ММ-ДД (например, 29.12 или 29.12.2026).',
+    );
   }
 
   const day = Number(match[1]);
@@ -293,7 +353,7 @@ export function validateSchedule(
 
   if (!Number.isFinite(start) || !Number.isFinite(end) || end <= start) {
     throw new DraftInputError(
-      'Конец должен быть после начала. Для ночного события укажите endDate (дату окончания).',
+      'Время окончания должно быть позже времени начала. Для ночной игры укажите дату окончания или введите интервал (например, 23:30–23:59).',
     );
   }
 
@@ -306,7 +366,9 @@ export function validateSchedule(
 
 export function torontoInstant(date: string, time: string): string {
   if (!/^(20\d{2}|2100)-\d{2}-\d{2}$/.test(date) || !/^([01]\d|2[0-3]):[0-5]\d$/.test(time)) {
-    throw new DraftInputError('Укажите точную дату YYYY-MM-DD и время HH:mm (America/Toronto).');
+    throw new DraftInputError(
+      'Укажите корректную дату (ДД.ММ.ГГГГ или ГГГГ-ММ-ДД) и время (ЧЧ:ММ по Торонто).',
+    );
   }
 
   const matches = [4, 5]
@@ -369,15 +431,13 @@ export function renderAnnouncement(snapshot: EventSnapshot): string {
   const values = {
     venue: snapshot.venue.name,
     date:
-      (snapshot.presentationVersion === 2 || snapshot.presentationVersion === 3) &&
-      snapshot.settings.announcementTemplate === defaultAnnouncementTemplate
-        ? friendlyDate(snapshot.date, true, snapshot.presentationVersion === 3)
-        : snapshot.date,
-    startTime:
-      snapshot.presentationVersion === 3 &&
-      snapshot.settings.announcementTemplate === defaultAnnouncementTemplate
-        ? readableTime(snapshot.settings.startTime)
-        : snapshot.settings.startTime,
+      snapshot.presentationVersion === 3
+        ? friendlyDate(snapshot.date, true, true)
+        : snapshot.presentationVersion === 2 &&
+            snapshot.settings.announcementTemplate === defaultAnnouncementTemplate
+          ? friendlyDate(snapshot.date, true, false)
+          : snapshot.date,
+    startTime: snapshot.settings.startTime,
   };
 
   return (
@@ -389,4 +449,6 @@ export function renderAnnouncement(snapshot: EventSnapshot): string {
 }
 
 export const unavailable = () =>
-  new DraftInputError('Черновик недоступен, устарел или уже подтверждён. Создайте новый preview.');
+  new DraftInputError(
+    'Черновик недоступен, устарел или уже подтверждён. Откройте предпросмотр заново.',
+  );

@@ -9,7 +9,6 @@ import { organisations } from '../organisations';
 import { checkTelegramBinding } from '../telegramBinding';
 import { menuMessage } from '../../../utils/menuMessage';
 import {
-  choices,
   showAdminAddPicker,
   showAdminRemovePicker,
   showAdmins,
@@ -62,7 +61,7 @@ export async function showChatDetail(
 
   await panel(
     ctx,
-    `💬 ${label}${dest.topic_id ? ' · тема' : ''}\n\nПриватность: ${formatPrivacyBadge(dest.is_private)}\nРоли: ${formatPurposes(dest.purposes)}`,
+    `💬 ${label}${dest.topic_id ? ' · тема' : ''}\n\nТип группы в Telegram: ${formatPrivacyBadge(dest.is_private, true)}\nРоли: ${formatPurposes(dest.purposes)}`,
     new InlineKeyboard()
       .text('🗑 Отвязать', button(session, `chatdel:${dest.id}`))
       .row()
@@ -106,7 +105,7 @@ export async function organisationMenuAction(
     }
 
     case 'externaladmin': {
-      await startForm(ctx, session, 'admin_add');
+      await startForm(ctx, session, 'admin_add', {}, 'userId');
 
       return;
     }
@@ -118,7 +117,19 @@ export async function organisationMenuAction(
         throw new DraftInputError('Пользователь недоступен.');
       }
 
-      await startForm(ctx, session, 'admin_add', { userId: Number(value) });
+      const next = await adminSessions.change(session, {
+        form: {
+          kind: 'admin_add',
+          field: null,
+          values: { userId: Number(value) },
+          returnTo: 'admins',
+          dirty: true,
+        },
+        newForm: true,
+      });
+
+      useSession(ctx, next);
+      await previewOrganisationForm(ctx, next, next.form!);
 
       return;
     }
@@ -126,13 +137,17 @@ export async function organisationMenuAction(
     case 'askremove': {
       const user = actor(session);
 
+      if (Number(value) === user.actorId) {
+        throw new DraftInputError('Вы не можете удалить сами себя из списка администраторов.');
+      }
+
       if (!(await organisations.admins(user.actorId, user.organisationId)).includes(value || '')) {
         throw new DraftInputError('Администратор недоступен.');
       }
 
       const name =
         (await adminSessions.people(user)).find((row) => row.user_id === value)?.display_name ||
-        `Telegram ID ${value}`;
+        `Участник (ID ${value})`;
 
       await panel(
         ctx,
@@ -148,23 +163,13 @@ export async function organisationMenuAction(
     case 'remove': {
       const user = actor(session);
 
-      await organisations.setAdmin(user.actorId, user.organisationId, Number(value), false);
-      await ctx.reply('Администратор удалён.', {
-        message_thread_id: session.topic_id || undefined,
-      });
-      ctx.freshMenu = true;
-
-      if (!(await organisations.canManage(user.actorId, user.organisationId))) {
-        if (ctx.chat?.type !== 'private') {
-          return;
-        }
-
-        session = await adminSessions.change(session, { organisationId: null, form: null });
-        useSession(ctx, session);
-        await choices(ctx, session);
-      } else {
-        await showAdmins(ctx, session);
+      if (Number(value) === user.actorId) {
+        throw new DraftInputError('Вы не можете удалить сами себя из списка администраторов.');
       }
+
+      await organisations.setAdmin(user.actorId, user.organisationId, Number(value), false);
+      ctx.resultNotice = '✅ Администратор удалён';
+      await showAdmins(ctx, session);
 
       return;
     }
@@ -342,8 +347,8 @@ export async function previewOrganisationForm(
 
   const label =
     form.kind === 'admin_add'
-      ? `Добавить администратора: ${labelName}`
-      : `Создать организацию: ${text(form.values.name, 'название', 100)}\nПервый администратор: ${labelName}`;
+      ? `Добавить администратора: ${labelName}?`
+      : `Создать клуб: ${text(form.values.name, 'название', 100)}\nПервый администратор: ${labelName}`;
 
   session = await adminSessions.change(session, { form: { ...form, reviewed: true } });
   useSession(ctx, session);

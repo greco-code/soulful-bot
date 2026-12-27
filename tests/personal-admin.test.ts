@@ -271,24 +271,18 @@ it('rejects organisation switching from a group even for app admins', async () =
   expect(JSON.stringify(telegram.mock.calls)).toContain('личном чате');
 });
 
-it('finishes group self-removal without attempting to switch its organisation', async () => {
+it('blocks admin self-removal in group and private menus', async () => {
   jest
     .mocked(adminSessions.load)
     .mockResolvedValue({ ...session, chat_id: '-100123', topic_id: 5 });
-  jest.mocked(organisations.canManage).mockResolvedValue(false);
   const { ctx, telegram } = privateCallback(`ui:${session.token}:remove:123`);
 
   Object.assign(ctx.callbackQuery!.message!, { chat: message.chat, message_thread_id: 5 });
   ctx.destination = { ...ctx.destination!, purposes: ['admin'] };
 
   await personalCallback(ctx);
-  expect(organisations.setAdmin).toHaveBeenCalledWith(123, 1, 123, false);
-  expect(adminSessions.change).not.toHaveBeenCalledWith(
-    expect.anything(),
-    expect.objectContaining({ organisationId: null }),
-  );
-  expect(JSON.stringify(telegram.mock.calls)).toContain('Администратор удалён');
-  expect(JSON.stringify(telegram.mock.calls)).toContain('"message_thread_id":5');
+  expect(organisations.setAdmin).not.toHaveBeenCalled();
+  expect(JSON.stringify(telegram.mock.calls)).toContain('сами себя');
 });
 
 it('previews group creation using the group source and keeps publication confirmation in its topic', async () => {
@@ -419,7 +413,7 @@ it('clears revoked navigation state rather than showing an old form and offers o
     organisationId: null,
     form: null,
   });
-  expect(JSON.stringify(telegram.mock.calls)).toContain('Нет доступных организаций');
+  expect(JSON.stringify(telegram.mock.calls)).toContain('Нет доступных клубов');
   expect(JSON.stringify(telegram.mock.calls)).not.toContain('Создать игру');
   expect(JSON.stringify(telegram.mock.calls)).not.toContain('is_persistent');
 });
@@ -499,8 +493,8 @@ it('displays effective venue hours after selection and retains explicit event ho
   const { ctx, telegram } = privateCallback(`ui:${session.token}:venuepick:2`);
 
   await personalCallback(ctx);
-  expect(JSON.stringify(telegram.mock.calls)).toContain('Начало (HH:mm): 19:00');
-  expect(JSON.stringify(telegram.mock.calls)).toContain('Конец (HH:mm): 23:00 (наследуется)');
+  expect(JSON.stringify(telegram.mock.calls)).toContain('Начало: 19:00');
+  expect(JSON.stringify(telegram.mock.calls)).toContain('Конец: 23:00 (наследуется)');
   expect(ctx.adminSession?.form?.values.settings).toEqual({ startTime: '19:00' });
 });
 
@@ -635,6 +629,7 @@ it('confirms event content only through the scoped draft service and does not re
   expect(eventDrafts.confirm).toHaveBeenCalledWith(
     expect.objectContaining({ privateChat: true, organisationId: 1, actorId: 123 }),
     'reviewed-draft',
+    true,
   );
   expect(adminSessions.change).toHaveBeenCalledWith(expect.anything(), { form: null });
 });
@@ -651,7 +646,7 @@ it('requires reviewed administrator changes and keeps last-admin errors actionab
   jest
     .mocked(organisations.setAdmin)
     .mockRejectedValue(new Error('Нельзя удалить последнего администратора организации'));
-  const last = privateCallback(`ui:${session.token}:remove:123`);
+  const last = privateCallback(`ui:${session.token}:remove:456`);
 
   await personalCallback(last.ctx);
   expect(JSON.stringify(last.telegram.mock.calls)).toContain('последнего администратора');
@@ -865,7 +860,7 @@ it('puts validation errors and correction controls below input without changing 
     expect.anything(),
     'sendMessage',
     expect.objectContaining({
-      text: expect.stringContaining('положительное'),
+      text: expect.stringContaining('целое число от 1 до 500'),
       reply_markup: expect.anything(),
     }),
     undefined,

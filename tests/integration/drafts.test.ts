@@ -104,28 +104,29 @@ it('preserves exact defaults, venue, event and edit preview copy during structur
     edit: editing.text,
   }).toMatchInlineSnapshot(`
     {
-      "defaults": "Новые настройки организации (полностью):
-    🕐 Начало (HH:mm): 17:00
-    🕐 Конец (HH:mm): 22:00
+      "defaults": "Новые параметры клуба:
+    🕐 Начало: 17:00
+    🕐 Конец: 22:00
     💰 Стоимость: 25
     Валюта: CAD
     💳 Оплата: Synthetic payment
     👥 Минимум: 2
     👥 Максимум: 20
     Шаблон события: {{venue}}: {{date}}
-    Текст анонса: не задано / наследуется
-    Ссылка в анонсе: не задано / наследуется",
+    Текст анонса: по умолчанию
+    Ссылка в анонсе: по умолчанию",
       "edit": "Превью изменений
 
     📝 Пост регистрации
+    Куда: Players
     ────────────
-    Test Hall: 2099-10-04
+    Test Hall: 4 октября 2099
 
-    🕐 Воскресенье, 4 октября 2099, 5.00 pm - 10.00 pm
+    🕐 Воскресенье, 4 октября 2099, 17:00–22:00 (по Торонто)
 
-    📍Адрес: 1 Test Road
+    📍 Адрес: 1 Test Road
 
-    💰Стоимость $25 CAD
+    💰 Стоимость: $25 CAD
 
     🚗 Visitor spaces
 
@@ -142,20 +143,21 @@ it('preserves exact defaults, venue, event and edit preview copy during structur
     ➖ Анонс
 
     Уведомления
-    ✅ Анонсы
+    ✅ Анонсы → News
     🔕 Минимум набран
-    🔕 Ниже минимума",
+    🔕 Меньше минимума",
       "event": "Превью события
 
     📝 Пост регистрации
+    Куда: Players
     ────────────
-    Test Hall: 2099-10-04
+    Test Hall: 4 октября 2099
 
-    🕐 Воскресенье, 4 октября 2099, 5.00 pm - 10.00 pm
+    🕐 Воскресенье, 4 октября 2099, 17:00–22:00 (по Торонто)
 
-    📍Адрес: 1 Test Road
+    📍 Адрес: 1 Test Road
 
-    💰Стоимость $20 CAD
+    💰 Стоимость: $20 CAD
 
     🚗 Visitor spaces
 
@@ -165,11 +167,12 @@ it('preserves exact defaults, venue, event and edit preview copy during structur
     ────────────
 
     📣 Анонс
+    Куда: News
     ────────────
     📣 Регистрация открыта!
 
     🗓 Воскресенье, 4 октября 2099
-    🕐 5.00 pm (Toronto)
+    🕐 17:00 (по Торонто)
     📍 Test Hall
     ────────────
 
@@ -181,9 +184,9 @@ it('preserves exact defaults, venue, event and edit preview copy during structur
     ➖ Анонс
 
     Уведомления
-    ✅ Анонсы
+    ✅ Анонсы → News
     🔕 Минимум набран
-    🔕 Ниже минимума",
+    🔕 Меньше минимума",
       "venue": "Сохранить/заменить площадку:
     📍 Test Hall
     Адрес: 1 Test Road
@@ -195,8 +198,8 @@ it('preserves exact defaults, venue, event and edit preview copy during structur
     ☎️ Контакт: @synthetic
 
     Обычное время:
-    🕐 Начало: наследуется от организации
-    🕐 Конец: наследуется от организации",
+    🕐 Начало: наследуется от клуба
+    🕐 Конец: наследуется от клуба",
     }
   `);
 });
@@ -230,7 +233,7 @@ it('ignores old venue financial overrides, snapshots event overrides and keeps a
   const row = (await pool.query('SELECT description,snapshot FROM events WHERE id=$1', [eventId]))
     .rows[0];
 
-  expect(row.description).toContain('💰Стоимость $30 CAD');
+  expect(row.description).toContain('💰 Стоимость: $30 CAD');
   expect(row.description).toContain('Payment $30 CAD');
   expect(row.description).not.toMatch(/Минимум|Максимум|Old venue/);
   expect(preview.text).toContain('Участников: от 12 до 25');
@@ -248,7 +251,7 @@ it('ignores old venue financial overrides, snapshots event overrides and keeps a
   await expect(service.prepare(otherActor, 'event', eventInput)).rejects.toThrow('не найдена');
   await expect(
     service.prepare(actor, 'venue', { ...venue, defaults: { price: 1 } }),
-  ).rejects.toThrow('только startTime');
+  ).rejects.toThrow('только время начала и окончания');
 });
 
 it('confirms previously reviewed version-2 drafts with their exact old body and announcement', async () => {
@@ -287,7 +290,7 @@ it('persists inferred dates and venue hours in reviewed snapshots without replac
   const preview = await service.prepare(actor, 'event', { venue: 'hall', date: '11.10' });
 
   expect(preview.text).toContain('11 октября 2026');
-  expect(preview.text).toContain('6.00 pm - 11.00 pm');
+  expect(preview.text).toContain('18:00–23:00 (по Торонто)');
   const { eventId } = await service.confirm(actor, preview.id);
 
   const saved = (await pool.query('SELECT snapshot FROM events WHERE id=$1', [eventId])).rows[0]
@@ -305,7 +308,7 @@ it('persists inferred dates and venue hours in reviewed snapshots without replac
     settings: { startTime: '19:00' },
   });
 
-  expect(explicit.text).toContain('7.00 pm - 11.00 pm');
+  expect(explicit.text).toContain('19:00–23:00 (по Торонто)');
 });
 
 it('resolves overnight end dates from the inferred start year and finds leap-year dates', async () => {
@@ -412,7 +415,7 @@ it('creates one event snapshot with shared defaults and event overrides and no a
   expect(draft.text).toContain('📣 Анонс');
   expect(draft.text).toContain('────────────');
   expect(draft.text).not.toContain('Проверьте все данные');
-  expect(draft.text).toContain('2099-10-04');
+  expect(draft.text).toContain('4 октября 2099');
   expect(await eventCount()).toBe(0);
   const result = await service.confirm(actor, draft.id);
   const event = (await pool.query('SELECT * FROM events WHERE id = $1', [result.eventId])).rows[0];
@@ -500,7 +503,7 @@ it('rejects other actors, unapproved topics, revoked roles and cross-organisatio
 
   await expect(
     service.prepare(actor, 'event', { ...eventInput, registrationId: foreignId }),
-  ).rejects.toThrow('registrationId');
+  ).rejects.toThrow('чат регистрации');
   await expect(
     service.prepare(actor, 'event', { ...eventInput, announcementIds: [foreignId] }),
   ).rejects.toThrow('недоступно');
@@ -511,7 +514,7 @@ it('rejects other actors, unapproved topics, revoked roles and cross-organisatio
 });
 it('asks for missing defaults, unknown or ambiguous venues and multiple registration destinations', async () => {
   await save('venue', venue);
-  await expect(service.prepare(actor, 'event', eventInput)).rejects.toThrow('startTime');
+  await expect(service.prepare(actor, 'event', eventInput)).rejects.toThrow('время начала');
   await save('defaults', defaults);
   await expect(
     service.prepare(actor, 'event', { ...eventInput, venue: 'Unknown' }),
@@ -529,7 +532,7 @@ it('asks for missing defaults, unknown or ambiguous venues and multiple registra
   );
   await expect(
     service.prepare(actor, 'event', { ...eventInput, venue: 'Test Hall' }),
-  ).rejects.toThrow('registrationId');
+  ).rejects.toThrow('чат регистрации');
 });
 it('requires an explicit next-day end date for overnight events and rejects past starts', async () => {
   await seed();
@@ -538,7 +541,7 @@ it('requires an explicit next-day end date for overnight events and rejects past
       ...eventInput,
       settings: { startTime: '22:00', endTime: '02:00' },
     }),
-  ).rejects.toThrow('endDate');
+  ).rejects.toThrow('дату окончания');
 
   const draft = await service.prepare(actor, 'event', {
     ...eventInput,
@@ -548,8 +551,8 @@ it('requires an explicit next-day end date for overnight events and rejects past
   });
 
   expect(draft.text).toContain('5 октября 2099');
-  expect(draft.text).toContain('10.00 pm');
-  expect(draft.text).toContain('2.00 am');
+  expect(draft.text).toContain('22:00');
+  expect(draft.text).toContain('02:00');
   await expect(
     service.prepare(actor, 'event', { ...eventInput, date: '2000-01-01' }),
   ).rejects.toThrow('будущем');
@@ -599,7 +602,7 @@ it('shows readable defaults and venue previews and one exact generated registrat
       )
     ).rows[0].body,
   ).toBe(event.description);
-  expect(await service.settings(actor)).toContain('Настройки организации:');
+  expect(await service.settings(actor)).toContain('Настройки клуба:');
   expect(await service.settings(actor)).not.toContain('"aliases"');
 });
 
@@ -636,7 +639,7 @@ it('retains old reviewed draft text and recognises legacy generated text when pr
   const updated = (await pool.query('SELECT description FROM events WHERE id=$1', [eventId]))
     .rows[0].description;
 
-  expect(updated).toContain('💰Стоимость $30 CAD');
+  expect(updated).toContain('💰 Стоимость: $30 CAD');
   expect(updated).toContain('🕐');
 });
 
@@ -760,7 +763,7 @@ it('uses the organisation default venue and its hours only when creation omits a
   const implicit = await service.prepare(actor, 'event', { date: '2099-10-04' });
 
   expect(implicit.text).toContain('50 High Park Ave');
-  expect(implicit.text).toContain('5.00 pm - 10.00 pm');
+  expect(implicit.text).toContain('17:00–22:00 (по Торонто)');
   const explicit = await service.prepare(actor, 'event', eventInput);
 
   expect(explicit.text).toContain('1 Test Road');

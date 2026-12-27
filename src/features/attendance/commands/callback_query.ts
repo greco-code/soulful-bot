@@ -2,9 +2,25 @@ import { BotContext } from '../../../types/index';
 import { eventScope } from '../../organisations/organisation';
 import { attendance } from '../attendance';
 import { AttendanceAction } from '../attendanceService';
-import { Action, MessageText } from '../../../const/index';
+import { Action, ButtonText, MessageText } from '../../../const/index';
+import { DraftInputError } from '../../../utils/input';
 import { updateAttendeeList, logger } from '../../../utils/index';
 import { attendanceMessage } from './attendance';
+
+const UNREGISTER_CONFIRM_TTL_MS = 30_000;
+const pendingGroupUnregisters = new Map<string, number>();
+
+export function resetPendingGroupUnregisters(): void {
+  pendingGroupUnregisters.clear();
+}
+
+function pruneExpiredUnregisters(now: number): void {
+  for (const [key, expiresAt] of pendingGroupUnregisters.entries()) {
+    if (expiresAt <= now) {
+      pendingGroupUnregisters.delete(key);
+    }
+  }
+}
 
 export const handleCallbackQuery = async (ctx: BotContext) => {
   try {
@@ -64,6 +80,32 @@ export const handleCallbackQuery = async (ctx: BotContext) => {
         return;
     }
 
+    if (kind === Action.Unregister && typeof attendance.guestCount === 'function') {
+      const guests = (await attendance.guestCount(eventId, actorId)) ?? 0;
+      const confirmKey = `${eventId}:${actorId}`;
+      const now = Date.now();
+
+      pruneExpiredUnregisters(now);
+
+      if (guests > 0) {
+        const expiresAt = pendingGroupUnregisters.get(confirmKey);
+
+        if (!expiresAt || expiresAt <= now) {
+          pendingGroupUnregisters.set(confirmKey, now + UNREGISTER_CONFIRM_TTL_MS);
+          await ctx
+            .answerCallbackQuery({
+              text: `У вас записаны гости (+${guests}). Нажмите «${ButtonText.Unregister}» ещё раз в течение 30 секунд, чтобы отменить вашу запись и всех гостей.`,
+              show_alert: true,
+            })
+            .catch(() => {});
+
+          return;
+        }
+
+        pendingGroupUnregisters.delete(confirmKey);
+      }
+    }
+
     const result = await attendance.change({
       organisationId: scope.organisationId,
       eventId,
@@ -85,6 +127,42 @@ export const handleCallbackQuery = async (ctx: BotContext) => {
       await updateAttendeeList(ctx, eventId, scope.chatId, messageId);
     }
   } catch (error) {
+    if (error instanceof DraftInputError) {
+      const scope = eventScope(ctx);
+      const messageId = ctx.callbackQuery?.message?.message_id;
+
+      if (scope && messageId) {
+        await ctx.api
+          .editMessageReplyMarkup(scope.chatId, messageId, {
+            reply_markup: { inline_keyboard: [] },
+          })
+          .catch(() => {});
+      }
+
+      await ctx.answerCallbackQuery({ text: error.message, show_alert: true }).catch(() => {});
+
+      return;
+    }
+
+    if (error instanceof Error && error.message === 'Event unavailable') {
+      const scope = eventScope(ctx);
+      const messageId = ctx.callbackQuery?.message?.message_id;
+
+      if (scope && messageId) {
+        await ctx.api
+          .editMessageReplyMarkup(scope.chatId, messageId, {
+            reply_markup: { inline_keyboard: [] },
+          })
+          .catch(() => {});
+      }
+
+      await ctx
+        .answerCallbackQuery({ text: 'Регистрация на эту игру уже закрыта.', show_alert: true })
+        .catch(() => {});
+
+      return;
+    }
+
     logger.error('Attendance callback failed', error);
     await ctx.answerCallbackQuery({ text: MessageText.Error }).catch(() => {});
   }

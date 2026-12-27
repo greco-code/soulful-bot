@@ -7,6 +7,10 @@ import {
   type NotificationSettings,
 } from '../delivery/notificationSettings';
 
+function destinationLabel(dest: Pick<Destination, 'chat_title' | 'name'>): string {
+  return dest.chat_title ? `${dest.chat_title} — ${dest.name}` : dest.name;
+}
+
 export function renderEventDraftPreview(input: {
   kind: 'event' | 'edit';
   snapshot: EventSnapshot;
@@ -17,6 +21,8 @@ export function renderEventDraftPreview(input: {
   notifications: { defaults: NotificationSettings };
   notificationOverrides: NotificationSettings;
   destinations: Destination[];
+  registration?: Destination;
+  announcements?: Destination[];
 }): string {
   const {
     kind,
@@ -28,27 +34,35 @@ export function renderEventDraftPreview(input: {
     notifications,
     notificationOverrides,
     destinations,
+    registration,
+    announcements,
   } = input;
   const { venue, settings } = snapshot;
 
   const labels = {
     announcement: 'Анонсы',
     minimum_reached: 'Минимум набран',
-    below_minimum: 'Ниже минимума',
+    below_minimum: 'Меньше минимума',
   };
 
   const notificationSummary = notificationKinds
-    .map((kind) => {
-      const policy = notificationPolicy(notifications.defaults, notificationOverrides, kind);
+    .map((itemKind) => {
+      const policy = notificationPolicy(notifications.defaults, notificationOverrides, itemKind);
 
       const targets = destinations.filter(
         (d) =>
-          d.purposes.includes(kind === 'announcement' ? 'announcements' : 'notifications') &&
-          (kind === 'announcement' || d.is_private) &&
+          d.purposes.includes(itemKind === 'announcement' ? 'announcements' : 'notifications') &&
+          (itemKind === 'announcement' || d.is_private) &&
           (!policy.destinationIds || policy.destinationIds.includes(d.id)),
       );
 
-      return `${policy.enabled ? '✅' : '🔕'} ${labels[kind]}${policy.enabled && !targets.length ? ' — чат не настроен' : ''}`;
+      const targetPart = !policy.enabled
+        ? ''
+        : targets.length
+          ? ` → ${targets.map(destinationLabel).join(', ')}`
+          : ' — чат не настроен';
+
+      return `${policy.enabled ? '✅' : '🔕'} ${labels[itemKind]}${targetPart}`;
     })
     .join('\n');
 
@@ -56,5 +70,16 @@ export function renderEventDraftPreview(input: {
     ? `\n\n📍 ${venue.name}\n🕐 ${snapshot.date}, ${settings.startTime}–${settings.endTime}\n💰 $${settings.price} ${settings.currency}`
     : '';
 
-  return `${kind === 'edit' ? 'Превью изменений' : 'Превью события'}${context}\n\n📝 Пост регистрации\n────────────\n${body}\n────────────${kind === 'event' ? `\n\n📣 Анонс\n────────────\n${announcementBody}\n────────────` : ''}\n\n⚙️ Настройки\nУчастников: от ${settings.min} до ${settings.max}\n\nЗакрепления\n${effectivePins.registration ? '📌' : '➖'} Пост регистрации\n${effectivePins.announcement ? '📌' : '➖'} Анонс\n\nУведомления\n${notificationSummary}`;
+  const registrationTarget = registration ? `\nКуда: ${destinationLabel(registration)}` : '';
+
+  const announcementSection =
+    kind !== 'event'
+      ? ''
+      : announcements && announcements.length > 0
+        ? `\n\n📣 Анонс\nКуда: ${announcements.map(destinationLabel).join(', ')}\n────────────\n${announcementBody}\n────────────`
+        : announcements
+          ? '\n\n📣 Анонс: отключён (не будет отправлен)'
+          : `\n\n📣 Анонс\n────────────\n${announcementBody}\n────────────`;
+
+  return `${kind === 'edit' ? 'Превью изменений' : 'Превью события'}${context}\n\n📝 Пост регистрации${registrationTarget}\n────────────\n${body}\n────────────${announcementSection}\n\n⚙️ Настройки\nУчастников: от ${settings.min} до ${settings.max}\n\nЗакрепления\n${effectivePins.registration ? '📌' : '➖'} Пост регистрации\n${effectivePins.announcement ? '📌' : '➖'} Анонс\n\nУведомления\n${notificationSummary}`;
 }

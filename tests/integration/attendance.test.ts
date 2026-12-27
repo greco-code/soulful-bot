@@ -298,7 +298,7 @@ it('snapshots personal nicknames for signup and guests, preserves replays/histor
     await pool.query('SELECT name FROM attendees WHERE event_id=$1 ORDER BY id', [base.eventId])
   ).rows;
 
-  expect(rows.map((r) => r.name)).toEqual(['Vesper', "Vesper's +1"]);
+  expect(rows.map((r) => r.name)).toEqual(['Vesper', 'Vesper (+1)']);
   await profiles.save(100, 'New Vesper');
   expect(
     (await change(100, { kind: 'register', name: 'Telegram Name' }, 'nickname-signup')).replayed,

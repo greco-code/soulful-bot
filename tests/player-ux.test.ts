@@ -140,6 +140,7 @@ describe('setMyCommands startup registration', () => {
     });
     expect(privateChatCommands.map((c) => c.command)).toEqual([
       'start',
+      'menu',
       'events',
       'profile',
       'help',
@@ -382,8 +383,8 @@ describe('Player DM presentation & callback_data limits', () => {
 
     const regButtons = registeredCard.keyboard.inline_keyboard.flat().map((b) => b.text);
 
-    expect(regButtons).toContain('➕ Добавить +1');
-    expect(regButtons).toContain('➖ Убрать +1');
+    expect(regButtons).toContain('➕ +1');
+    expect(regButtons).toContain('➖ -1');
     expect(regButtons).toContain('🚫 Отменить запись');
     expect(regButtons).toContain('🔄 Обновить');
     expect(regButtons).toContain('← Назад');

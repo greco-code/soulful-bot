@@ -12,9 +12,11 @@ import type { BotContext } from '../../../types/index';
 import { eventScope } from '../../organisations/organisation';
 import { organisations } from '../../organisations/organisations';
 import { eventDiscovery } from '../eventDiscovery';
+import { eventDrafts } from '../eventDrafts';
 import { eventLabel, historyText } from '../eventDiscoveryValues';
 import { attendance } from '../../attendance/attendance';
 import { updateAttendeeList } from '../../../utils/updateList';
+import { escapeHtml } from '../../../utils/escapeHtml';
 
 import { publications } from '../../delivery/publications';
 import {
@@ -137,29 +139,43 @@ export async function showEvent(ctx: BotContext, id: number, result?: string): P
     ? `ui:${ctx.adminSession.token}:home`
     : RECOVERY_HOME_CALLBACK;
 
-  const keyboard = new InlineKeyboard()
-    .text('👥 Состав', `ev:roster:${id}:0`)
-    .text('➕ Игрок', `ev:addp:${id}`)
-    .text('➖ Игрок', `ev:rmp:${id}:0`)
-    .row()
-    .text('📣 Написать участникам', `ev:bcast:${id}`)
-    .text('📡 Публикации', `ev:status:${id}`)
-    .row()
-    .text('📜 История', `ev:history:${id}:0:0`)
-    .text('🚪 Кто вышел', `ev:history:${id}:1:0`);
+  const cancelled = Boolean(row.cancelled);
+  const keyboard = new InlineKeyboard();
 
-  if (ctx.adminSession || ctx.chat?.type === 'private') {
+  if (cancelled) {
     keyboard
+      .text('👥 Состав', `ev:roster:${id}:0`)
+      .text('📡 Публикации', `ev:status:${id}`)
       .row()
-      .text('✏️ Изменить', `ev:edit:${id}`)
-      .text('🔔 Анонсы и алерты', `ev:notifications:${id}`)
-      .text('📌 Закрепления', `ev:pins:${id}`);
+      .text('📜 История', `ev:history:${id}:0:0`)
+      .text('🚪 Кто вышел', `ev:history:${id}:1:0`);
+  } else {
+    keyboard
+      .text('👥 Состав', `ev:roster:${id}:0`)
+      .text('➕ Игрок', `ev:addp:${id}`)
+      .text('➖ Игрок', `ev:rmp:${id}:0`)
+      .row()
+      .text('📣 Сообщение в чат', `ev:bcast:${id}`)
+      .text('📡 Публикации', `ev:status:${id}`)
+      .row()
+      .text('📜 История', `ev:history:${id}:0:0`)
+      .text('🚪 Кто вышел', `ev:history:${id}:1:0`);
+
+    if (ctx.adminSession || ctx.chat?.type === 'private') {
+      keyboard
+        .row()
+        .text('✏️ Изменить', `ev:edit:${id}`)
+        .text('🔔 Анонсы и алерты', `ev:notifications:${id}`)
+        .row()
+        .text('📌 Закрепления', `ev:pins:${id}`)
+        .text('🗑 Отменить игру', `ev:cancel:${id}`);
+    }
   }
 
   keyboard.row().text('← К списку игр', 'ev:return').text('🏠 Меню', menuTarget);
 
   const link =
-    row.chat_id && row.message_id && !row.registration_deleted
+    row.chat_id && row.message_id && !row.registration_deleted && !cancelled
       ? registrationLink(row.chat_id, row.topic_id ?? 0, Number(row.message_id))
       : null;
 
@@ -176,11 +192,13 @@ export async function showEvent(ctx: BotContext, id: number, result?: string): P
     ? `👥 ${row.attendance}/${row.max_attendees} (игроков: ${players}, гостей: ${row.guests}${minPart})`
     : `👥 ${row.attendance}/${row.max_attendees}`;
 
-  const statusLine = row.registration_deleted
-    ? '⚠️ Пост регистрации удалён'
-    : link
-      ? `🔗 Пост регистрации\n${link}`
-      : '';
+  const statusLine = cancelled
+    ? '🚫 Игра отменена'
+    : row.registration_deleted
+      ? '⚠️ Пост регистрации удалён'
+      : link
+        ? `🔗 Пост регистрации\n${link}`
+        : '';
 
   const body = [
     result ?? ctx.resultNotice ?? '🎲 Игра',
@@ -189,6 +207,85 @@ export async function showEvent(ctx: BotContext, id: number, result?: string): P
   ].join('\n\n');
 
   await send(ctx, body, keyboard, id);
+}
+
+export async function showCancelEventConfirm(ctx: BotContext, id: number): Promise<void> {
+  const user = actor(ctx);
+  const event = await eventDiscovery.event(user, id);
+
+  if (event.cancelled) {
+    throw new DraftInputError('Эта игра уже отменена.');
+  }
+
+  const registeredCount = event.registered ?? 0;
+
+  const notifyNote =
+    registeredCount > 0
+      ? `Записанные игроки (${registeredCount}) получат уведомление об отмене в личные сообщения (если у них открыт диалог с ботом).`
+      : 'Записанных игроков для уведомления в ЛС нет.';
+
+  await send(
+    ctx,
+    [
+      '🗑 Отменить игру?',
+      eventLabel(event, true),
+      `Пост регистрации в группе будет обновлён с пометкой «Игра отменена», а кнопки записи будут удалены.\n\n${notifyNote}`,
+    ].join('\n\n'),
+    new InlineKeyboard()
+      .text('🗑 Да, отменить игру', `ev:cancelok:${id}`)
+      .text('← Назад', `ev:card:${id}`),
+    id,
+  );
+}
+
+export async function executeCancelEvent(ctx: BotContext, id: number): Promise<void> {
+  const user = actor(ctx);
+  const event = await eventDiscovery.event(user, id);
+  const cancelled = await eventDrafts.cancelEvent(user, id);
+
+  if (cancelled.chatId && cancelled.messageId) {
+    const cancelledPost = `🚫 <b>Игра отменена</b>\n\n${escapeHtml(cancelled.description)}`;
+
+    await ctx.api
+      .editMessageText(Number(cancelled.chatId), Number(cancelled.messageId), cancelledPost, {
+        parse_mode: 'HTML',
+        reply_markup: { inline_keyboard: [] },
+      })
+      .catch((error) =>
+        logger.warn('Could not update registration post after event cancellation', {
+          error,
+          eventId: id,
+          operation: 'cancel_event_post',
+        }),
+      );
+  }
+
+  let notified = 0;
+
+  if (cancelled.attendeeUserIds.length > 0) {
+    const dmText = `🚫 Игра отменена:\n\n${eventLabel(event, true)}\n\nЕсли у вас есть вопросы, напишите организатору клуба.`;
+
+    for (const userId of cancelled.attendeeUserIds) {
+      try {
+        await ctx.api.sendMessage(Number(userId), dmText);
+        notified++;
+      } catch (dmError) {
+        logger.warn('Could not DM attendee about event cancellation', {
+          error: dmError,
+          eventId: id,
+          userId,
+          operation: 'cancel_event_dm',
+        });
+      }
+    }
+  }
+
+  const notice =
+    cancelled.attendeeUserIds.length > 0
+      ? `✅ Игра отменена (уведомлено игроков в ЛС: ${notified} из ${cancelled.attendeeUserIds.length})`
+      : '✅ Игра отменена';
+
+  await showEvent(ctx, id, notice);
 }
 
 export async function showPublicationStatus(
@@ -417,7 +514,12 @@ export async function showAttendanceSummary(ctx: BotContext, id: number): Promis
   );
 }
 
-export async function showRoster(ctx: BotContext, id: number, page = 0): Promise<void> {
+export async function showRoster(
+  ctx: BotContext,
+  id: number,
+  page = 0,
+  notice?: string,
+): Promise<void> {
   await requirePrivateAttendance(ctx);
   const user = actor(ctx);
   const event = await eventDiscovery.event(user, id);
@@ -432,6 +534,15 @@ export async function showRoster(ctx: BotContext, id: number, page = 0): Promise
     keyboard.text('Далее →', `ev:roster:${id}:${page + 1}`);
   }
 
+  if (
+    !event.cancelled &&
+    !event.registration_deleted &&
+    event.attendance < event.max_attendees &&
+    rows.length > 0
+  ) {
+    keyboard.row().text('➕ +1 к участнику', `ev:gpick:${id}:0`);
+  }
+
   keyboard.row().text('← Назад', `ev:card:${id}`);
 
   const names = rows
@@ -441,10 +552,126 @@ export async function showRoster(ctx: BotContext, id: number, page = 0): Promise
 
   await send(
     ctx,
-    `👥 Текущий состав\nСтраница ${page + 1}\n\n${eventLabel(event, true)}\n\n${names || 'Записей на этой странице нет.'}${rows[0] ? `\n\nВсего участников: ${rows[0].total}` : ''}`,
+    `${notice ? `${notice}\n\n` : ''}👥 Текущий состав\nСтраница ${page + 1}\n\n${eventLabel(event, true)}\n\n${names || 'Записей на этой странице нет.'}${rows[0] ? `\n\nВсего участников: ${rows[0].total}/${event.max_attendees}` : ''}`,
     keyboard,
     id,
   );
+}
+
+export async function showAddGuestPicker(ctx: BotContext, id: number, page = 0): Promise<void> {
+  const user = actor(ctx);
+  const event = await eventDiscovery.event(user, id);
+
+  if (event.cancelled || event.registration_deleted || !event.chat_id || !event.message_id) {
+    throw new DraftInputError('Пост регистрации недоступен или удалён.');
+  }
+
+  if (event.attendance >= event.max_attendees) {
+    throw new DraftInputError(`Места закончились (${event.attendance}/${event.max_attendees}).`);
+  }
+
+  const rows = await eventDiscovery.removableAttendees(user, id, page);
+  const keyboard = new InlineKeyboard();
+
+  for (const entry of rows.slice(0, 8)) {
+    keyboard.text(`+1 к ${entry.name}`, `ev:gadd:${id}:${entry.id}`).row();
+  }
+
+  if (page > 0) {
+    keyboard.text('← Предыдущая', `ev:gpick:${id}:${page - 1}`);
+  }
+
+  if (rows.length > 8) {
+    keyboard.text('Далее →', `ev:gpick:${id}:${page + 1}`);
+  }
+
+  keyboard.row().text('← К составу', `ev:roster:${id}:0`);
+
+  await send(
+    ctx,
+    `➕ Добавить гостя (+1)\nСтраница ${page + 1}\n\n${eventLabel(event, true)}\n\n${rows.length ? 'Выберите участника, к которому добавить +1:' : 'Список участников пуст.'}`,
+    keyboard,
+    id,
+  );
+}
+
+export async function executeAddGuestToAttendee(
+  ctx: BotContext,
+  id: number,
+  attendeeId: number,
+): Promise<void> {
+  const user = actor(ctx);
+
+  const [event, entry] = await Promise.all([
+    eventDiscovery.event(user, id),
+    eventDiscovery.attendeeById(user, id, attendeeId),
+  ]);
+
+  if (!entry) {
+    throw new DraftInputError('Участник не найден.');
+  }
+
+  if (event.cancelled || event.registration_deleted || !event.chat_id || !event.message_id) {
+    throw new DraftInputError('Пост регистрации недоступен или удалён.');
+  }
+
+  const actorName = ctx.from
+    ? `${ctx.from.first_name} ${ctx.from.last_name || ''}`.trim()
+    : undefined;
+
+  let suffix = 1;
+  let guestName = `${entry.name} (+1)`;
+  let result = await attendance.change({
+    organisationId: user.organisationId,
+    eventId: id,
+    actorId: user.actorId,
+    actorName,
+    actorUsername: ctx.from?.username,
+    requestKey: `menu-guest:${ctx.me.id}:${ctx.update.update_id}:${suffix}`,
+    source: {
+      chatId: Number(event.chat_id),
+      topicId: event.topic_id ?? 0,
+      messageId: Number(event.message_id),
+    },
+    action: { kind: 'manual_add', name: guestName },
+  });
+
+  while (result.status === 'already_present' && suffix < 10) {
+    suffix++;
+    guestName = `${entry.name} (+1 #${suffix})`;
+    result = await attendance.change({
+      organisationId: user.organisationId,
+      eventId: id,
+      actorId: user.actorId,
+      actorName,
+      actorUsername: ctx.from?.username,
+      requestKey: `menu-guest:${ctx.me.id}:${ctx.update.update_id}:${suffix}`,
+      source: {
+        chatId: Number(event.chat_id),
+        topicId: event.topic_id ?? 0,
+        messageId: Number(event.message_id),
+      },
+      action: { kind: 'manual_add', name: guestName },
+    });
+  }
+
+  if (result.status === 'full') {
+    throw new DraftInputError(
+      `Места закончились (${result.before}/${result.maxAttendees ?? result.before}).`,
+    );
+  }
+
+  if (result.status === 'changed') {
+    await updateAttendeeList(
+      ctx,
+      id,
+      Number(event.chat_id),
+      Number(event.message_id),
+      user.organisationId,
+    );
+  }
+
+  await showRoster(ctx, id, 0, `✅ Гость «${guestName}» добавлен`);
 }
 
 export async function discoveryFailure(ctx: BotContext, error: unknown): Promise<void> {
@@ -577,6 +804,38 @@ export async function discoveryCallback(ctx: BotContext): Promise<void> {
       }
 
       await showRoster(ctx, Number(id), Number(page));
+    } else if (/^ev:cancel:[1-9]\d*$/.test(data)) {
+      const [, , id] = data.split(':');
+
+      if (mapping.event_id !== Number(id)) {
+        throw new DraftInputError('Событие недоступно.');
+      }
+
+      await showCancelEventConfirm(ctx, Number(id));
+    } else if (/^ev:cancelok:[1-9]\d*$/.test(data)) {
+      const [, , id] = data.split(':');
+
+      if (mapping.event_id !== Number(id)) {
+        throw new DraftInputError('Событие недоступно.');
+      }
+
+      await executeCancelEvent(ctx, Number(id));
+    } else if (/^ev:gpick:[1-9]\d*:\d+$/.test(data)) {
+      const [, , id, page] = data.split(':');
+
+      if (mapping.event_id !== Number(id)) {
+        throw new DraftInputError('Событие недоступно.');
+      }
+
+      await showAddGuestPicker(ctx, Number(id), Number(page));
+    } else if (/^ev:gadd:[1-9]\d*:[1-9]\d*$/.test(data)) {
+      const [, , id, attendeeId] = data.split(':');
+
+      if (mapping.event_id !== Number(id)) {
+        throw new DraftInputError('Событие недоступно.');
+      }
+
+      await executeAddGuestToAttendee(ctx, Number(id), Number(attendeeId));
     } else {
       throw new DraftInputError('Некорректное действие.');
     }

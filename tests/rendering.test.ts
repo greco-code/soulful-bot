@@ -68,7 +68,7 @@ it('replaces the old roster rather than appending another copy', async () => {
     expect.anything(),
     'editMessageText',
     expect.objectContaining({
-      text: 'Game night\n\nПредварительный состав:\n\n\n<b>Всего участников: 0</b>',
+      text: 'Game night\n\nПредварительный состав:\nПока никого нет\n\n<b>Всего участников: 0</b>',
     }),
     expect.anything(),
   );

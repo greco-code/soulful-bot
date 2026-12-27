@@ -25,6 +25,7 @@ export class DeliveryWorker {
       Api,
       'sendMessage' | 'editMessageText' | 'getChatMember' | 'getChat'
     > &
+      Partial<Pick<Api, 'editMessageReplyMarkup'>> &
       Partial<PinApi>,
   ) {
     this.publications = new PublicationService(pool);
@@ -92,6 +93,8 @@ export class DeliveryWorker {
         await pins.recover(this.api);
       }
 
+      await this.closeEndedRegistrations();
+
       const pinRetry = hasPinApi(this.api) ? await pins.nextRetry() : null;
       const publicationRetry = await this.publications.nextRetry();
 
@@ -102,9 +105,19 @@ export class DeliveryWorker {
         WHERE roster_dirty AND NOT registration_deleted AND message_id IS NOT NULL AND roster_attempts<5`)
       ).rows[0].retry_at;
 
+      const nextEnd =
+        (
+          await this.pool.query<{ retry_at: Date | null }>(`
+        SELECT MIN(ends_at) AS retry_at
+        FROM events
+        WHERE ends_at IS NOT NULL AND ends_at > CURRENT_TIMESTAMP
+          AND NOT registration_deleted AND message_id IS NOT NULL
+          AND COALESCE((snapshot->>'buttons_closed')::boolean, false) = false`)
+        ).rows[0]?.retry_at ?? null;
+
       this.failures = 0;
 
-      const dates = [publicationRetry, rosterRetry, pinRetry].filter(
+      const dates = [publicationRetry, rosterRetry, pinRetry, nextEnd].filter(
         (date): date is Date => date !== null,
       );
 
@@ -125,6 +138,50 @@ export class DeliveryWorker {
       if (++this.failures <= 5 && !this.stopped) {
         this.timer = setTimeout(this.wake, 1000 * 2 ** this.failures);
       }
+    }
+  }
+
+  private async closeEndedRegistrations(): Promise<void> {
+    if (typeof this.api.editMessageReplyMarkup !== 'function') {
+      return;
+    }
+
+    const ended = await this.pool.query<{
+      id: number;
+      organisation_id: number;
+      chat_id: string;
+      message_id: string;
+    }>(`
+      SELECT id, organisation_id, chat_id, message_id
+      FROM events
+      WHERE ends_at IS NOT NULL
+        AND ends_at <= CURRENT_TIMESTAMP
+        AND NOT registration_deleted
+        AND message_id IS NOT NULL
+        AND chat_id IS NOT NULL
+        AND COALESCE((snapshot->>'buttons_closed')::boolean, false) = false
+      LIMIT 20`);
+
+    for (const event of ended.rows) {
+      try {
+        await this.api.editMessageReplyMarkup(Number(event.chat_id), Number(event.message_id), {
+          reply_markup: { inline_keyboard: [] },
+        });
+      } catch (error) {
+        logger.warn('Could not strip signup buttons from ended event post', {
+          error,
+          operation: 'close_ended_registration',
+          eventId: event.id,
+          organisationId: event.organisation_id,
+        });
+      }
+
+      await this.pool.query(
+        `UPDATE events
+         SET snapshot = COALESCE(snapshot, '{}'::jsonb) || '{"buttons_closed": true}'::jsonb
+         WHERE id = $1 AND organisation_id = $2`,
+        [event.id, event.organisation_id],
+      );
     }
   }
 
