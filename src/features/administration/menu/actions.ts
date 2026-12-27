@@ -432,6 +432,24 @@ export async function dispatch(
       return;
     }
 
+    case 'publishnow': {
+      if (!form || !['event', 'edit'].includes(form.kind)) {
+        throw new DraftInputError('Форма события недоступна.');
+      }
+
+      const kind = form.kind === 'edit' ? 'edit' : 'event';
+      const prepared = await eventDrafts.prepare(actor(session), kind, form.values);
+
+      session = await adminSessions.change(session, {
+        form: { ...form, field: null, draftId: prepared.id },
+      });
+      useSession(ctx, session);
+
+      await confirm(ctx, session);
+
+      return;
+    }
+
     case 'confirm': {
       await confirm(ctx, session);
 

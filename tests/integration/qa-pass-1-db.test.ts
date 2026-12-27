@@ -207,5 +207,5 @@ it('BUG-01, BUG-05, BUG-06, BUG-11, UX-05, UX-08, UX-16 DB invariants hold in Po
       source: { chatId: club.chatId, topicId: 0, messageId: 501 },
       action: { kind: 'register', name: 'Late Player' },
     }),
-  ).rejects.toThrow('уже закрыта');
+  ).rejects.toThrow('Игра уже прошла, запись закрыта.');
 });

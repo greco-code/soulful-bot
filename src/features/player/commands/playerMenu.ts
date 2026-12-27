@@ -219,7 +219,7 @@ export async function playerCallback(ctx: BotContext): Promise<void> {
     }
 
     answered = true;
-    await ctx.answerCallbackQuery(text ? { text } : undefined).catch((error) =>
+    await ctx.answerCallbackQuery({ ...(text ? { text } : {}), cache_time: 0 }).catch((error) =>
       logger.warn('Player menu acknowledgement failed', {
         error,
         operation: 'player_acknowledgement',

@@ -31,14 +31,15 @@ export function renderRoster(
   maxAttendees?: number,
   closed = false,
 ): string {
+  const closedHeader = closed ? '🏁 <b>Игра завершена</b>\n\n' : '';
   const header = `${description.trim()}\n\n${MessageText.AttendeeList}\n`;
 
   const total =
     maxAttendees !== undefined
       ? `Всего участников: ${rows.length}/${maxAttendees}`
       : `Всего участников: ${rows.length}`;
-  const closedNote = closed ? '\n\n🔒 Регистрация закрыта' : '';
-  const budget = 4000 - header.length - total.length - closedNote.length - 2;
+  const closedNote = closed ? '\n\n🔒 Запись закрыта' : '';
+  const budget = 4000 - closedHeader.length - header.length - total.length - closedNote.length - 2;
 
   if (budget < 100) {
     throw new Error('Event description leaves insufficient room for the attendee list');
@@ -77,5 +78,5 @@ export function renderRoster(
 
   const listBody = lines.length ? lines.map(escapeHtml).join('\n') : 'Пока никого нет';
 
-  return `${escapeHtml(header)}${listBody}\n\n<b>${total}</b>${closedNote}`;
+  return `${closedHeader}${escapeHtml(header)}${listBody}\n\n<b>${total}</b>${closedNote}`;
 }

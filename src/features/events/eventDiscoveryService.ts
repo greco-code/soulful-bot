@@ -5,6 +5,7 @@ import { requireAdminSource } from '../organisations/adminAccess';
 import type { Pool, PoolClient } from 'pg';
 
 import type { EventListPosition } from '../administration/adminSessionService';
+import { resolveRepliedEventId } from './replyEventResolver';
 
 export interface EventCard {
   chat_id?: string | null;
@@ -109,8 +110,10 @@ export class EventDiscoveryService {
           `SELECT ${eventColumns} FROM events e
         WHERE e.organisation_id=$1
         AND ($4::TEXT <> '' OR CASE
-          WHEN $2::BOOLEAN THEN e.starts_at < CURRENT_TIMESTAMP OR COALESCE((e.snapshot->>'cancelled')::boolean, false)
-          ELSE NOT COALESCE((e.snapshot->>'cancelled')::boolean, false) AND (e.starts_at >= CURRENT_TIMESTAMP OR e.starts_at IS NULL)
+          WHEN $2::BOOLEAN THEN e.starts_at < CURRENT_TIMESTAMP OR e.ends_at <= CURRENT_TIMESTAMP OR COALESCE((e.snapshot->>'cancelled')::boolean, false)
+          ELSE NOT COALESCE((e.snapshot->>'cancelled')::boolean, false)
+            AND (e.starts_at >= CURRENT_TIMESTAMP OR e.starts_at IS NULL)
+            AND (e.ends_at > CURRENT_TIMESTAMP OR e.ends_at IS NULL)
         END)
         AND ($4::TEXT='' OR ($5::TEXT IS NOT NULL AND to_char(e.starts_at AT TIME ZONE 'America/Toronto', 'YYYY-MM-DD')=$5)
           OR ($5::TEXT IS NULL AND (
@@ -288,21 +291,27 @@ export class EventDiscoveryService {
     });
   }
 
-  async lookup(actor: DraftActor, messageId: number): Promise<number | null> {
+  async lookup(
+    actor: DraftActor,
+    messageId: number,
+    reply?: { text?: string | null; fromBot?: boolean },
+  ): Promise<number | null> {
     return this.authorised(
       actor,
       async (client) => {
-        const row = (
-          await client.query<{ id: number }>(
-            `SELECT e.id FROM events e WHERE e.organisation_id=$1 AND (
-        (e.chat_id=$2 AND e.topic_id=$3 AND e.message_id=$4) OR EXISTS (
-          SELECT 1 FROM event_cards c LEFT JOIN admin_drafts d ON d.id=c.draft_id AND d.organisation_id=c.organisation_id AND d.confirmed_at IS NOT NULL
-          WHERE c.organisation_id=$1 AND c.chat_id=$2 AND c.topic_id=$3 AND c.message_id=$4 AND COALESCE(c.event_id,d.event_id)=e.id))`,
-            [actor.organisationId, actor.chatId, actor.topicId, messageId],
-          )
-        ).rows[0];
-
-        return row?.id || null;
+        return resolveRepliedEventId(
+          client,
+          {
+            organisationId: actor.organisationId,
+            chatId: actor.chatId,
+            topicId: actor.topicId,
+          },
+          {
+            messageId,
+            text: reply?.text ?? null,
+            fromBot: reply?.fromBot ?? false,
+          },
+        );
       },
       false,
       true,

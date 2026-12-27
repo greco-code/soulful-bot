@@ -10,8 +10,11 @@ import { eventRequestValues } from '../../events/eventRequest';
 import { venueSummary } from '../../events/eventPresentation';
 import { attendanceReviews } from '../../attendance/attendanceReviews';
 import { eventDrafts } from '../../events/eventDrafts';
+import { eventDiscovery } from '../../events/eventDiscovery';
+import { eventLabel } from '../../events/eventDiscoveryValues';
 import { adminSessions } from '../adminSessions';
 import { useSession, button } from '../menu/context';
+import { showForm } from '../menu/forms';
 import { menuMessage } from '../../../utils/menuMessage';
 import { handleAiAttendance } from '../../attendance/commands/aiAttendance';
 import { handleAiSetup } from '../../organisations/commands/aiSetup';
@@ -182,6 +185,75 @@ export async function dispatchAiAction(
       : undefined;
 
   const selected = intent.eventRef ? candidates[Number(intent.eventRef.slice(1)) - 1] : undefined;
+
+  if (intent.action === 'cancel_event') {
+    if (intent.eventRef && !selected) {
+      throw new DraftInputError(
+        'Событие не найдено. Укажите его дату и площадку или ответьте на сообщение об игре.',
+      );
+    }
+
+    if (!selected) {
+      await ask(
+        ctx,
+        session,
+        'edit',
+        request,
+        'Какое событие отменить? Укажите его дату и площадку или ответьте на сообщение об игре.',
+        referenceTime,
+      );
+
+      return;
+    }
+
+    const full = await eventDiscovery.event(owner, selected.id);
+
+    if (full.cancelled) {
+      throw new DraftInputError('Эта игра уже отменена.');
+    }
+
+    if (full.ends_at && full.ends_at.getTime() <= Date.now()) {
+      throw new DraftInputError('Эта игра уже завершилась.');
+    }
+
+    const registeredCount = full.registered ?? 0;
+
+    const notifyNote =
+      registeredCount > 0
+        ? `Записанные игроки (${registeredCount}) получат уведомление об отмене в личные сообщения (если у них открыт диалог с ботом).`
+        : 'Записанных игроков для уведомления в ЛС нет.';
+
+    const confirmText = [
+      '🗑 Отменить игру?',
+      eventLabel(full, true),
+      `Пост регистрации в группе будет обновлён с пометкой «Игра отменена», а кнопки записи будут удалены.\n\n${notifyNote}`,
+    ].join('\n\n');
+
+    const current = await adminSessions.change(session, {
+      newForm: !session.form,
+      form: {
+        kind: 'edit',
+        field: null,
+        values: { eventId: full.id },
+        reviewed: true,
+        returnTo: 'event',
+        deliveryReview: {
+          kind: 'cancel',
+          eventId: full.id,
+          settingsRevision: 0,
+          eventRevision: full.revision,
+          text: confirmText,
+        },
+        ai: { request },
+      },
+    });
+
+    useSession(ctx, current);
+    await showForm(ctx, current);
+
+    return;
+  }
+
   const kind = intent.action === 'edit_event' ? 'edit' : 'event';
 
   const missing =

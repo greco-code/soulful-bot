@@ -88,6 +88,7 @@ const upcomingEventFilter = `
   AND e.message_id IS NOT NULL
   AND e.chat_id IS NOT NULL
   AND NOT e.registration_deleted
+  AND NOT COALESCE((e.snapshot->>'cancelled')::boolean, false)
   AND EXISTS (
     SELECT 1 FROM destinations d
     WHERE d.organisation_id = e.organisation_id

@@ -4,10 +4,16 @@ import type { Api } from 'grammy';
 import type { Pool } from 'pg';
 import { PublicationService } from './publicationService';
 import { refreshRoster } from './rosterDelivery';
+import { renderRoster } from './rosterPresentation';
+import { isMissingMessage, isUnchangedMessage } from './publicationValues';
 import { logger } from '../../utils/logger';
+
+const DEFAULT_SWEEP_INTERVAL_MS = 60_000;
 
 export class DeliveryWorker {
   private timer?: ReturnType<typeof setTimeout>;
+
+  private sweepTimer?: ReturnType<typeof setInterval>;
 
   private running?: Promise<void>;
 
@@ -29,6 +35,19 @@ export class DeliveryWorker {
       Partial<PinApi>,
   ) {
     this.publications = new PublicationService(pool);
+  }
+
+  start(sweepIntervalMs = DEFAULT_SWEEP_INTERVAL_MS): void {
+    if (this.stopped) {
+      return;
+    }
+
+    this.wake();
+
+    if (!this.sweepTimer && sweepIntervalMs > 0) {
+      this.sweepTimer = setInterval(this.wake, sweepIntervalMs);
+      this.sweepTimer.unref?.();
+    }
   }
 
   wake = (): void => {
@@ -58,6 +77,8 @@ export class DeliveryWorker {
     this.requested = false;
 
     try {
+      await this.closeEndedRegistrations();
+
       await this.publications.recover(this.api);
 
       const events = await this.pool.query<{
@@ -92,8 +113,6 @@ export class DeliveryWorker {
       if (hasPinApi(this.api)) {
         await pins.recover(this.api);
       }
-
-      await this.closeEndedRegistrations();
 
       const pinRetry = hasPinApi(this.api) ? await pins.nextRetry() : null;
       const publicationRetry = await this.publications.nextRetry();
@@ -142,7 +161,10 @@ export class DeliveryWorker {
   }
 
   private async closeEndedRegistrations(): Promise<void> {
-    if (typeof this.api.editMessageReplyMarkup !== 'function') {
+    const canEditText = typeof this.api.editMessageText === 'function';
+    const canEditMarkup = typeof this.api.editMessageReplyMarkup === 'function';
+
+    if (!canEditText && !canEditMarkup) {
       return;
     }
 
@@ -151,8 +173,10 @@ export class DeliveryWorker {
       organisation_id: number;
       chat_id: string;
       message_id: string;
+      description: string;
+      max_attendees: number | null;
     }>(`
-      SELECT id, organisation_id, chat_id, message_id
+      SELECT id, organisation_id, chat_id, message_id, description, max_attendees
       FROM events
       WHERE ends_at IS NOT NULL
         AND ends_at <= CURRENT_TIMESTAMP
@@ -163,23 +187,88 @@ export class DeliveryWorker {
       LIMIT 20`);
 
     for (const event of ended.rows) {
-      try {
-        await this.api.editMessageReplyMarkup(Number(event.chat_id), Number(event.message_id), {
-          reply_markup: { inline_keyboard: [] },
-        });
-      } catch (error) {
-        logger.warn('Could not strip signup buttons from ended event post', {
-          error,
-          operation: 'close_ended_registration',
-          eventId: event.id,
-          organisationId: event.organisation_id,
-        });
+      let updated = false;
+
+      if (canEditText && typeof event.description === 'string') {
+        try {
+          const attendeeRows = (
+            await this.pool.query<{
+              name: string;
+              guest_of_user_id: string | null;
+              username: string | null;
+            }>(
+              `SELECT a.name, a.guest_of_user_id, u.username
+               FROM attendees a
+               LEFT JOIN known_users u ON u.user_id = a.user_id
+               WHERE a.event_id = $1
+               ORDER BY COALESCE(a.guest_of_user_id, a.user_id), CASE WHEN a.guest_of_user_id IS NULL THEN 0 ELSE 1 END, a.id`,
+              [event.id],
+            )
+          ).rows;
+
+          const attendees = attendeeRows.map((row) => ({
+            name: row.name,
+            username: row.guest_of_user_id ? '' : (row.username ?? ''),
+            guest: Boolean(row.guest_of_user_id),
+          }));
+
+          const body = renderRoster(
+            event.description,
+            attendees,
+            event.max_attendees ?? undefined,
+            true,
+          );
+
+          await this.api.editMessageText(Number(event.chat_id), Number(event.message_id), body, {
+            parse_mode: 'HTML',
+            reply_markup: { inline_keyboard: [] },
+          });
+          updated = true;
+        } catch (error) {
+          if (isUnchangedMessage(error) || isMissingMessage(error)) {
+            updated = true;
+          } else {
+            logger.warn('Could not update ended event post text; falling back to markup cleanup', {
+              error,
+              operation: 'close_ended_registration',
+              eventId: event.id,
+              organisationId: event.organisation_id,
+            });
+          }
+        }
+      }
+
+      if (!updated && canEditMarkup) {
+        try {
+          await this.api.editMessageReplyMarkup!(Number(event.chat_id), Number(event.message_id), {
+            reply_markup: { inline_keyboard: [] },
+          });
+        } catch (error) {
+          logger.warn('Could not strip signup buttons from ended event post', {
+            error,
+            operation: 'close_ended_registration',
+            eventId: event.id,
+            organisationId: event.organisation_id,
+          });
+        }
       }
 
       await this.pool.query(
         `UPDATE events
-         SET snapshot = COALESCE(snapshot, '{}'::jsonb) || '{"buttons_closed": true}'::jsonb
+         SET roster_dirty = FALSE,
+             roster_retry_at = NULL,
+             snapshot = COALESCE(snapshot, '{}'::jsonb) || '{"buttons_closed": true}'::jsonb
          WHERE id = $1 AND organisation_id = $2`,
+        [event.id, event.organisation_id],
+      );
+
+      await this.pool.query(
+        `UPDATE event_publications
+         SET state = CASE WHEN state IN ('pending', 'failed') THEN 'cancelled' ELSE state END,
+             retry_at = NULL,
+             pin_state = CASE WHEN pin_state IN ('pending', 'failed') THEN 'cancelled' ELSE pin_state END,
+             updated_at = CURRENT_TIMESTAMP
+         WHERE event_id = $1 AND organisation_id = $2`,
         [event.id, event.organisation_id],
       );
     }
@@ -188,6 +277,8 @@ export class DeliveryWorker {
   async stop(): Promise<void> {
     this.stopped = true;
     clearTimeout(this.timer);
+    clearInterval(this.sweepTimer);
+    this.sweepTimer = undefined;
     await this.running;
   }
 }

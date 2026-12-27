@@ -510,7 +510,8 @@ describe('QA Pass 1 functional bug regressions (BUG-01..BUG-11)', () => {
 
     const closedRoster = renderRoster('Game night', [], 14, true);
 
-    expect(closedRoster).toContain('🔒 Регистрация закрыта');
+    expect(closedRoster).toContain('🏁 <b>Игра завершена</b>');
+    expect(closedRoster).toContain('🔒 Запись закрыта');
     expect(closedRoster).toContain('Всего участников: 0/14');
   });
 });
@@ -928,8 +929,8 @@ describe('QA Pass 1 UX regressions (UX-01..UX-16)', () => {
     const cardFix = dmCallback('ev:card:7');
 
     await showEvent(cardFix.ctx, 7);
-    expect(JSON.stringify(cardFix.telegram.mock.calls)).toContain('📣 Сообщение в чат');
-    expect(JSON.stringify(cardFix.telegram.mock.calls)).toContain('🗑 Отменить игру');
+    expect(JSON.stringify(cardFix.telegram.mock.calls)).toContain('📣 Пост в чат');
+    expect(JSON.stringify(cardFix.telegram.mock.calls)).toContain('🗑 Отменить');
 
     expect(broadcasts.prepare).not.toHaveBeenCalled();
     expect(

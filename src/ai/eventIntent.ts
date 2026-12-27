@@ -100,6 +100,7 @@ export const eventIntent = z.strictObject({
     'set_nickname',
     'clear_nickname',
     'edit_event',
+    'cancel_event',
     'save_venue',
     'update_defaults',
     'show_venues',

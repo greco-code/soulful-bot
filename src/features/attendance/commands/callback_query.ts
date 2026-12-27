@@ -5,6 +5,7 @@ import { AttendanceAction } from '../attendanceService';
 import { Action, ButtonText, MessageText } from '../../../const/index';
 import { DraftInputError } from '../../../utils/input';
 import { updateAttendeeList, logger } from '../../../utils/index';
+import { wakeDeliveries } from '../../delivery/deliveryWake';
 import { attendanceMessage } from './attendance';
 
 const UNREGISTER_CONFIRM_TTL_MS = 30_000;
@@ -118,7 +119,7 @@ export const handleCallbackQuery = async (ctx: BotContext) => {
     });
 
     await ctx
-      .answerCallbackQuery({ text: attendanceMessage(result, action.kind) })
+      .answerCallbackQuery({ text: attendanceMessage(result, action.kind), cache_time: 0 })
       .catch((error) =>
         logger.warn('Attendance processed; callback answer could not be delivered', error),
       );
@@ -137,6 +138,7 @@ export const handleCallbackQuery = async (ctx: BotContext) => {
             reply_markup: { inline_keyboard: [] },
           })
           .catch(() => {});
+        wakeDeliveries();
       }
 
       await ctx.answerCallbackQuery({ text: error.message, show_alert: true }).catch(() => {});
@@ -157,7 +159,7 @@ export const handleCallbackQuery = async (ctx: BotContext) => {
       }
 
       await ctx
-        .answerCallbackQuery({ text: 'Регистрация на эту игру уже закрыта.', show_alert: true })
+        .answerCallbackQuery({ text: 'Игра уже прошла, запись закрыта.', show_alert: true })
         .catch(() => {});
 
       return;

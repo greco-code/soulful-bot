@@ -11,6 +11,7 @@ import type { AttendanceActor, AttendanceEvent } from '../attendanceReviewServic
 import { attendance } from '../attendance';
 import { attendanceMessage } from './attendance';
 import { torontoDate } from '../../events/eventDraftValues';
+import { extractReplyMessageText } from '../../events/replyEventResolver';
 import { mentionsBot } from '../../../utils/botMention';
 import { chatTopic } from '../../organisations/organisation';
 import { adminSessions } from '../../administration/adminSessions';
@@ -425,17 +426,30 @@ export function aiAttendance(config: AppConfig['ai'], mode: 'all' | 'review' | '
         });
       }
 
+      const resolvedReplyId =
+        reply && typeof attendanceReviews.resolveReplyEvent === 'function'
+          ? await attendanceReviews.resolveReplyEvent(actor, {
+              messageId: reply.message_id,
+              text: extractReplyMessageText(reply),
+              fromBot: reply.from?.id === ctx.me.id,
+            })
+          : null;
+
       const events = await attendanceReviews.events(
         actor,
         reply?.from?.id === ctx.me.id ? reply.message_id : undefined,
+        resolvedReplyId ?? undefined,
       );
 
-      const replyIndex = events.findIndex(
-        (row) =>
-          row.chat_id === String(actor.chatId) &&
-          row.topic_id === actor.topicId &&
-          row.message_id === reply?.message_id,
-      );
+      const replyIndex =
+        resolvedReplyId !== null
+          ? events.findIndex((row) => row.id === resolvedReplyId)
+          : events.findIndex(
+              (row) =>
+                row.chat_id === String(actor.chatId) &&
+                row.topic_id === actor.topicId &&
+                row.message_id === reply?.message_id,
+            );
 
       const intent = await interpretEvent(config, request, {
         participantOnly: !actor.adminSource,

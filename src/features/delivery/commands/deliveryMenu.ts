@@ -11,7 +11,10 @@ import { eventDrafts } from '../../events/eventDrafts';
 import { broadcasts } from '../broadcasts';
 import { publications } from '../publications';
 import { publicationReport } from '../publicationValues';
-import { requirePrivateAttendance } from '../../events/commands/eventDiscovery';
+import {
+  cancelEventAndNotify,
+  requirePrivateAttendance,
+} from '../../events/commands/eventDiscovery';
 import { pins } from '../pins';
 import { notifications } from '../notifications';
 import { notificationLabels } from '../notificationSettings';
@@ -177,6 +180,8 @@ export async function confirmDeliveryReview(
   } else if (review.kind === 'pins') {
     await pins.configure(user, review.eventId, review.patch, review);
     ctx.resultNotice = '✅ Сохранено';
+  } else if (review.kind === 'cancel') {
+    ctx.resultNotice = await cancelEventAndNotify(ctx, user, review.eventId);
   } else {
     ctx.resultNotice = publicationReport(
       await publications.publish(user, review.eventId, ctx.api, review),
@@ -251,11 +256,7 @@ export async function formNotifications(
     const policy = notificationPolicy(config.defaults, overrides, type);
 
     const badge =
-      type === 'announcement'
-        ? '📣 Анонс'
-        : type === 'minimum_reached'
-          ? '🟢 Минимум набран'
-          : '🔴 Меньше минимума';
+      type === 'announcement' ? 'Анонс' : type === 'minimum_reached' ? 'Минимум' : '< минимума';
 
     keyboard
       .text(`${policy.enabled ? '✅' : '🔕'} ${badge}`, button(session, `fnt:${type}`))

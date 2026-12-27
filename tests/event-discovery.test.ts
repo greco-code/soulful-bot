@@ -92,7 +92,7 @@ it('returns from an event to its persisted search, past view and page after rest
   expect(eventDiscovery.list).toHaveBeenCalledWith(expect.anything(), true, 2, 'High Park');
   const rendered = JSON.stringify(telegram.mock.calls);
 
-  expect(rendered).toContain('Предыдущая');
+  expect(rendered).toContain('← Пред.');
   expect(rendered).toContain('Страница 3');
 });
 

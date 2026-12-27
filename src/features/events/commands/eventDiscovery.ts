@@ -103,7 +103,7 @@ export async function showEvents(
   }
 
   if (page > 0) {
-    keyboard.text('← Предыдущая', `ev:list:${past ? 1 : 0}:${page - 1}`);
+    keyboard.text('← Пред.', `ev:list:${past ? 1 : 0}:${page - 1}`);
   }
 
   if (rows.length > 10) {
@@ -140,9 +140,10 @@ export async function showEvent(ctx: BotContext, id: number, result?: string): P
     : RECOVERY_HOME_CALLBACK;
 
   const cancelled = Boolean(row.cancelled);
+  const ended = Boolean(!cancelled && row.ends_at && row.ends_at.getTime() <= Date.now());
   const keyboard = new InlineKeyboard();
 
-  if (cancelled) {
+  if (cancelled || ended) {
     keyboard
       .text('👥 Состав', `ev:roster:${id}:0`)
       .text('📡 Публикации', `ev:status:${id}`)
@@ -155,7 +156,7 @@ export async function showEvent(ctx: BotContext, id: number, result?: string): P
       .text('➕ Игрок', `ev:addp:${id}`)
       .text('➖ Игрок', `ev:rmp:${id}:0`)
       .row()
-      .text('📣 Сообщение в чат', `ev:bcast:${id}`)
+      .text('📣 Пост в чат', `ev:bcast:${id}`)
       .text('📡 Публикации', `ev:status:${id}`)
       .row()
       .text('📜 История', `ev:history:${id}:0:0`)
@@ -165,14 +166,14 @@ export async function showEvent(ctx: BotContext, id: number, result?: string): P
       keyboard
         .row()
         .text('✏️ Изменить', `ev:edit:${id}`)
-        .text('🔔 Анонсы и алерты', `ev:notifications:${id}`)
+        .text('🔔 Уведомления', `ev:notifications:${id}`)
         .row()
         .text('📌 Закрепления', `ev:pins:${id}`)
-        .text('🗑 Отменить игру', `ev:cancel:${id}`);
+        .text('🗑 Отменить', `ev:cancel:${id}`);
     }
   }
 
-  keyboard.row().text('← К списку игр', 'ev:return').text('🏠 Меню', menuTarget);
+  keyboard.row().text('← К играм', 'ev:return').text('🏠 Меню', menuTarget);
 
   const link =
     row.chat_id && row.message_id && !row.registration_deleted && !cancelled
@@ -194,11 +195,13 @@ export async function showEvent(ctx: BotContext, id: number, result?: string): P
 
   const statusLine = cancelled
     ? '🚫 Игра отменена'
-    : row.registration_deleted
-      ? '⚠️ Пост регистрации удалён'
-      : link
-        ? `🔗 Пост регистрации\n${link}`
-        : '';
+    : ended
+      ? '🏁 Игра завершена · запись закрыта'
+      : row.registration_deleted
+        ? '⚠️ Пост регистрации удалён'
+        : link
+          ? `🔗 Пост регистрации\n${link}`
+          : '';
 
   const body = [
     result ?? ctx.resultNotice ?? '🎲 Игра',
@@ -232,14 +235,17 @@ export async function showCancelEventConfirm(ctx: BotContext, id: number): Promi
       `Пост регистрации в группе будет обновлён с пометкой «Игра отменена», а кнопки записи будут удалены.\n\n${notifyNote}`,
     ].join('\n\n'),
     new InlineKeyboard()
-      .text('🗑 Да, отменить игру', `ev:cancelok:${id}`)
+      .text('🗑 Отменить игру', `ev:cancelok:${id}`)
       .text('← Назад', `ev:card:${id}`),
     id,
   );
 }
 
-export async function executeCancelEvent(ctx: BotContext, id: number): Promise<void> {
-  const user = actor(ctx);
+export async function cancelEventAndNotify(
+  ctx: BotContext,
+  user: DraftActor,
+  id: number,
+): Promise<string> {
   const event = await eventDiscovery.event(user, id);
   const cancelled = await eventDrafts.cancelEvent(user, id);
 
@@ -280,10 +286,14 @@ export async function executeCancelEvent(ctx: BotContext, id: number): Promise<v
     }
   }
 
-  const notice =
-    cancelled.attendeeUserIds.length > 0
-      ? `✅ Игра отменена (уведомлено игроков в ЛС: ${notified} из ${cancelled.attendeeUserIds.length})`
-      : '✅ Игра отменена';
+  return cancelled.attendeeUserIds.length > 0
+    ? `✅ Игра отменена (уведомлено игроков в ЛС: ${notified} из ${cancelled.attendeeUserIds.length})`
+    : '✅ Игра отменена';
+}
+
+export async function executeCancelEvent(ctx: BotContext, id: number): Promise<void> {
+  const user = actor(ctx);
+  const notice = await cancelEventAndNotify(ctx, user, id);
 
   await showEvent(ctx, id, notice);
 }
@@ -327,7 +337,7 @@ export async function showRemovePlayerPicker(ctx: BotContext, id: number, page =
   }
 
   if (page > 0) {
-    keyboard.text('← Предыдущая', `ev:rmp:${id}:${page - 1}`);
+    keyboard.text('← Пред.', `ev:rmp:${id}:${page - 1}`);
   }
 
   if (rows.length > 8) {
@@ -438,7 +448,7 @@ export async function showHistory(
   const keyboard = new InlineKeyboard();
 
   if (page > 0) {
-    keyboard.text('← Предыдущая', `ev:history:${id}:${cancellations ? 1 : 0}:${page - 1}`);
+    keyboard.text('← Пред.', `ev:history:${id}:${cancellations ? 1 : 0}:${page - 1}`);
   }
 
   if (rows.length > 10) {
@@ -527,7 +537,7 @@ export async function showRoster(
   const keyboard = new InlineKeyboard();
 
   if (page > 0) {
-    keyboard.text('← Предыдущая', `ev:roster:${id}:${page - 1}`);
+    keyboard.text('← Пред.', `ev:roster:${id}:${page - 1}`);
   }
 
   if (rows.length > 10) {
@@ -578,7 +588,7 @@ export async function showAddGuestPicker(ctx: BotContext, id: number, page = 0):
   }
 
   if (page > 0) {
-    keyboard.text('← Предыдущая', `ev:gpick:${id}:${page - 1}`);
+    keyboard.text('← Пред.', `ev:gpick:${id}:${page - 1}`);
   }
 
   if (rows.length > 8) {

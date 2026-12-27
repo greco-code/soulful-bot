@@ -209,47 +209,31 @@ beforeEach(() => {
 });
 
 describe('Quick Date & Time Chips in America/Toronto', () => {
-  it('returns 4 unique chips on a weekday (Today, Tomorrow, Sat, Sun)', () => {
-    // Wednesday, 2026-10-07 15:00 Toronto (19:00 UTC)
+  it('returns only the single closest Next Sunday chip on a weekday', () => {
+    // Wednesday, 2026-10-07 15:00 Toronto (19:00 UTC) -> Sunday 2026-10-11
     const chips = quickDateChips(new Date('2026-10-07T19:00:00Z'));
 
-    expect(chips.map((c) => c.date)).toEqual([
-      '2026-10-07',
-      '2026-10-08',
-      '2026-10-10',
-      '2026-10-11',
-    ]);
-    expect(chips[0].label).toBe('Сегодня');
-    expect(chips[1].label).toBe('Завтра');
-    expect(chips[2].label).toMatch(/^Сб 10/);
-    expect(chips[3].label).toMatch(/^Вс 11/);
+    expect(chips).toEqual([{ date: '2026-10-11', label: '📅 Вс, 11 окт' }]);
   });
 
-  it('deduplicates Tomorrow and Saturday on Friday', () => {
-    // Friday, 2026-10-09 15:00 Toronto (19:00 UTC)
-    const chips = quickDateChips(new Date('2026-10-09T19:00:00Z'));
-
-    expect(chips.map((c) => c.date)).toEqual(['2026-10-09', '2026-10-10', '2026-10-11']);
-    expect(chips.map((c) => c.label)).toEqual([
-      'Сегодня',
-      'Завтра',
-      expect.stringMatching(/^Вс 11/),
+  it('returns upcoming Sunday on Friday and Saturday', () => {
+    // Friday 2026-10-09 and Saturday 2026-10-10 Toronto -> Sunday 2026-10-11
+    expect(quickDateChips(new Date('2026-10-09T19:00:00Z'))).toEqual([
+      { date: '2026-10-11', label: '📅 Вс, 11 окт' },
     ]);
-  });
-
-  it('deduplicates Today/Saturday and Tomorrow/Sunday on Saturday', () => {
-    // Saturday, 2026-10-10 15:00 Toronto (19:00 UTC)
-    const chips = quickDateChips(new Date('2026-10-10T19:00:00Z'));
-
-    expect(chips.map((c) => c.date)).toEqual(['2026-10-10', '2026-10-11']);
+    expect(quickDateChips(new Date('2026-10-10T19:00:00Z'))).toEqual([
+      { date: '2026-10-11', label: '📅 Вс, 11 окт' },
+    ]);
   });
 
   it('handles America/Toronto timezone boundary near midnight UTC', () => {
-    // 2026-10-08T02:30:00Z is still 2026-10-07 22:30 in America/Toronto (EDT = UTC-4)
-    const chips = quickDateChips(new Date('2026-10-08T02:30:00Z'));
+    // 2026-10-12T02:30:00Z is still Sunday 2026-10-11 22:30 in America/Toronto (EDT = UTC-4)
+    const chips = quickDateChips(new Date('2026-10-12T02:30:00Z'), {
+      startTime: '17:00',
+      requireFuture: true,
+    });
 
-    expect(chips[0].date).toBe('2026-10-07');
-    expect(chips[1].date).toBe('2026-10-08');
+    expect(chips).toEqual([{ date: '2026-10-18', label: '📅 Вс, 18 окт' }]);
   });
 
   it('provides the 3 standard quick time presets', () => {
@@ -372,10 +356,10 @@ describe('Admin Event Card Parity', () => {
     expect(out).toContain('минимум 8 ✅');
     expect(out).toContain('➕ Игрок');
     expect(out).toContain('➖ Игрок');
-    expect(out).toContain('Сообщение в чат');
+    expect(out).toContain('Пост в чат');
     expect(out).toContain('Публикации');
     expect(out).toContain('Кто вышел');
-    expect(out).toContain('Отменить игру');
+    expect(out).toContain('🗑 Отменить');
   });
 
   it('adds a player manually from Event Card and refreshes live roster', async () => {
@@ -863,42 +847,36 @@ describe('6 Clean Commands, Removed 26 Legacy Commands, Legacy Callbacks & Text 
     }
   });
 
-  it('auto-adjusts time when clicking Сегодня at 18:15 Toronto and omits Сегодня once all presets pass', () => {
-    // 2026-10-07 18:15 Toronto (EDT = UTC-4 -> 22:15Z)
-    const evening = new Date('2026-10-07T22:15:00Z');
-    const chipsAt1815 = quickDateChips(evening, { startTime: '17:00', requireFuture: true });
+  it('picks today Sunday before startTime and rolls over +7 days once startTime passes', () => {
+    // Sunday 2026-10-11 15:00 Toronto (EDT = UTC-4 -> 19:00Z) before default 17:00
+    const sunAfternoon = new Date('2026-10-11T19:00:00Z');
 
-    expect(chipsAt1815[0]).toEqual({ date: '2026-10-07', label: 'Сегодня' });
+    expect(quickDateChips(sunAfternoon, { startTime: '17:00', requireFuture: true })).toEqual([
+      { date: '2026-10-11', label: '📅 Вс, 11 окт' },
+    ]);
 
+    // Sunday 2026-10-11 18:15 Toronto (22:15Z) -> default 17:00 already passed -> next Sunday +7 days
+    const sunEvening = new Date('2026-10-11T22:15:00Z');
+
+    expect(quickDateChips(sunEvening, { startTime: '17:00', requireFuture: true })).toEqual([
+      { date: '2026-10-18', label: '📅 Вс, 18 окт' },
+    ]);
+
+    // Custom later default (20:00) keeps today's Sunday usable at 18:15
+    expect(quickDateChips(sunEvening, { startTime: '20:00', requireFuture: true })).toEqual([
+      { date: '2026-10-11', label: '📅 Вс, 11 окт' },
+    ]);
+
+    // applyQuickDate still auto-adjusts time if today is picked past startTime
     const updated = applyQuickDate(
       { kind: 'event', field: null, values: { venue: 'Hall' } },
-      '2026-10-07',
+      '2026-10-11',
       { startTime: '17:00', endTime: '22:00' },
-      evening,
+      sunEvening,
     );
 
-    expect(updated.values.date).toBe('2026-10-07');
+    expect(updated.values.date).toBe('2026-10-11');
     expect(updated.values.settings).toEqual({ startTime: '19:00', endTime: '23:00' });
-
-    // 2026-10-07 19:15 Toronto (23:15Z) -> default 17:00 and all presets (up to 19:00) have passed
-    const late = new Date('2026-10-07T23:15:00Z');
-    const chipsAt1915 = quickDateChips(late, { startTime: '17:00', requireFuture: true });
-
-    expect(chipsAt1915.some((c) => c.date === '2026-10-07')).toBe(false);
-    expect(chipsAt1915[0]).toEqual({ date: '2026-10-08', label: 'Завтра' });
-
-    // Custom later default (20:00) keeps Сегодня usable at 19:15
-    const chipsCustom = quickDateChips(late, { startTime: '20:00', requireFuture: true });
-
-    expect(chipsCustom[0]).toEqual({ date: '2026-10-07', label: 'Сегодня' });
-
-    // Saturday 20:00 Toronto (2026-10-11T00:00:00Z) omits today AND advances Saturday chip to next week
-    const satNight = new Date('2026-10-11T00:00:00Z');
-    const satChips = quickDateChips(satNight, { startTime: '17:00', requireFuture: true });
-
-    expect(satChips.some((c) => c.date === '2026-10-10')).toBe(false);
-    expect(satChips[0]).toEqual({ date: '2026-10-11', label: 'Завтра' });
-    expect(satChips.some((c) => c.date === '2026-10-17')).toBe(true);
   });
 
   it('recovers stale panel when concurrent form mutation fails after callback ack', async () => {

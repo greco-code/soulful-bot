@@ -6,6 +6,7 @@ import { randomUUID } from 'node:crypto';
 
 import type { AttendanceAction } from './attendanceService';
 import { requireAdminSource } from '../organisations/adminAccess';
+import { resolveRepliedEventId, type ReplyMessageRef } from '../events/replyEventResolver';
 
 export interface AttendanceActor extends DraftActor {
   adminSource: boolean;
@@ -80,6 +81,21 @@ export class AttendanceReviewService {
 
       return result;
     });
+  }
+
+  async resolveReplyEvent(actor: AttendanceActor, reply: ReplyMessageRef): Promise<number | null> {
+    return this.authorised(actor, async (client) =>
+      resolveRepliedEventId(
+        client,
+        {
+          organisationId: actor.organisationId,
+          chatId: actor.chatId,
+          topicId: actor.topicId,
+          restrictToChat: !actor.adminSource,
+        },
+        reply,
+      ),
+    );
   }
 
   async events(

@@ -73,7 +73,7 @@ initDb()
     }
 
     setDeliveryWake(deliveries.wake);
-    deliveries.wake();
+    deliveries.start();
     runner = startPolling(bot);
     logger.info('Telegram bot polling started');
     await runner.task();

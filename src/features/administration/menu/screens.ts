@@ -112,7 +112,7 @@ export async function home(ctx: BotContext, session: AdminSession): Promise<void
     .text('⚙️ Настройки', button(session, 'settings'));
 
   if (ctx.chat?.type === 'private') {
-    keyboard.text('🎭 Режим игрока', 'p:home');
+    keyboard.row().text('🎭 Режим игрока', 'p:home');
   }
 
   if (ctx.chat?.type === 'private' && (list.length > 1 || isAppAdmin)) {
@@ -415,11 +415,7 @@ export async function showNotifications(
     const policy = notificationPolicy(config.defaults, config.overrides, kind);
 
     const kindBadge =
-      kind === 'announcement'
-        ? '📣 Анонс'
-        : kind === 'minimum_reached'
-          ? '🟢 Минимум набран'
-          : '🔴 Меньше минимума';
+      kind === 'announcement' ? 'Анонс' : kind === 'minimum_reached' ? 'Минимум' : '< минимума';
 
     keyboard
       .text(

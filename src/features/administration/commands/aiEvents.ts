@@ -6,6 +6,11 @@ import { AiError } from '../../../ai/eventIntent';
 import { toAdminAction } from '../adminActions';
 import { organisations } from '../../organisations/organisations';
 import { adminSessions } from '../adminSessions';
+import { eventDiscovery } from '../../events/eventDiscovery';
+import {
+  extractReplyMessageText,
+  matchDirectCancelEventRequest,
+} from '../../events/replyEventResolver';
 import { DraftInputError } from '../../../utils/input';
 import { source, useSession, actor, button } from '../menu/context';
 import { mentionsBot } from '../../../utils/botMention';
@@ -113,6 +118,7 @@ export function aiEvents(config: AppConfig['ai'], mode: 'all' | 'review' | 'inte
               message_thread_id: user.topicId || undefined,
               reply_markup: new InlineKeyboard()
                 .text('📝 Продолжить черновик', button(session, 'resume'))
+                .row()
                 .text('✖ Отменить', button(session, 'cancel')),
             },
           );
@@ -121,12 +127,24 @@ export function aiEvents(config: AppConfig['ai'], mode: 'all' | 'review' | 'inte
         }
       }
 
+      const replyingToBotEvent = Boolean(
+        owner &&
+        reply &&
+        reply.from?.id === ctx.me.id &&
+        !responding &&
+        (await eventDiscovery.lookup(owner, reply.message_id, {
+          text: extractReplyMessageText(reply),
+          fromBot: true,
+        })),
+      );
+
       if (
         ctx.chat?.type !== 'private' &&
         session.form?.ai &&
         reply?.from?.id === ctx.me.id &&
         !responding &&
-        !mentionsBot(ctx)
+        !mentionsBot(ctx) &&
+        !replyingToBotEvent
       ) {
         throw new DraftInputError(
           'Вопрос устарел. Ответьте на последний вопрос бота или начните новый запрос с упоминания.',
@@ -137,7 +155,7 @@ export function aiEvents(config: AppConfig['ai'], mode: 'all' | 'review' | 'inte
         session,
         input,
         responding,
-        ctx.chat?.type === 'private',
+        ctx.chat?.type === 'private' && !replyingToBotEvent,
       );
 
       if (!scoped && session.organisation_id !== null && ctx.chat?.type === 'private') {
@@ -174,7 +192,51 @@ export function aiEvents(config: AppConfig['ai'], mode: 'all' | 'review' | 'inte
         referenceTime,
         topicId: user.topicId,
       });
-      const intent = toAdminAction(await interpretEvent(config, request, context.choices));
+
+      const directCancel = matchDirectCancelEventRequest(
+        input,
+        Boolean(context.choices.repliedEventRef),
+      );
+
+      let intent: ReturnType<typeof toAdminAction>;
+
+      if (directCancel.matched && owner) {
+        let cancelEventRef = context.choices.repliedEventRef ?? context.choices.contextEventRef;
+
+        if (directCancel.explicitEventId !== null) {
+          let existingIndex = context.candidates.findIndex(
+            (row) => row.id === directCancel.explicitEventId,
+          );
+
+          if (existingIndex < 0) {
+            try {
+              const found = await eventDiscovery.event(owner, directCancel.explicitEventId);
+
+              context.candidates.unshift(found);
+              existingIndex = 0;
+            } catch {
+              throw new DraftInputError(
+                'Событие не найдено. Укажите его дату и площадку или ответьте на сообщение об игре.',
+              );
+            }
+          }
+
+          cancelEventRef = `E${existingIndex + 1}`;
+        }
+
+        intent = toAdminAction({
+          action: 'cancel_event',
+          venueRef: null,
+          eventRef: cancelEventRef ?? null,
+          date: null,
+          endDate: null,
+          startTime: null,
+          endTime: null,
+          missing: null,
+        });
+      } else {
+        intent = toAdminAction(await interpretEvent(config, request, context.choices));
+      }
 
       await dispatchAiAction(ctx, session, intent, context, request, referenceTime);
     } catch (error) {

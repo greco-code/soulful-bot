@@ -125,7 +125,7 @@ export class AttendanceService {
     }
 
     if (!admin && event.rows[0].ends_at !== null && event.rows[0].ends_at.getTime() <= Date.now()) {
-      throw new DraftInputError('Регистрация на эту игру уже закрыта.');
+      throw new DraftInputError('Игра уже прошла, запись закрыта.');
     }
 
     return event.rows[0];

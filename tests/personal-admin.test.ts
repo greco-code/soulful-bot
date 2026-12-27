@@ -947,7 +947,8 @@ it('keeps uncommon settings in grouped advanced screens with organisation inheri
   const resumed = privateCallback('ui:newtoken12345678:resume');
 
   await personalCallback(resumed.ctx);
-  expect(JSON.stringify(resumed.telegram.mock.calls)).toContain('⚙️ Дополнительно');
+  expect(JSON.stringify(resumed.telegram.mock.calls)).toContain('⚙️ Детали');
+  expect(JSON.stringify(resumed.telegram.mock.calls)).toContain('📣 Опубликовать');
   expect(JSON.stringify(basic.telegram.mock.calls)).not.toContain('field:payment');
   const advanced = privateCallback(`ui:${session.token}:advanced`);
 

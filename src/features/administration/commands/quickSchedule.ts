@@ -46,11 +46,11 @@ function dayOfWeekUtc(isoDate: string): number {
   return new Date(`${isoDate}T12:00:00Z`).getUTCDay();
 }
 
-function formatShortWeekend(isoDate: string, weekdayLabel: 'Сб' | 'Вс'): string {
+function formatNextSunday(isoDate: string): string {
   const month = Number(isoDate.slice(5, 7)) - 1;
   const day = Number(isoDate.slice(8, 10));
 
-  return `${weekdayLabel} ${day} ${SHORT_MONTHS[month]}`;
+  return `📅 Вс, ${day} ${SHORT_MONTHS[month]}`;
 }
 
 export interface QuickDateOptions {
@@ -73,17 +73,13 @@ export function nextFutureTimePreset(
   });
 }
 
-function isDateSchedulable(isoDate: string, now: Date, startTime?: string): boolean {
-  if (!startTime) {
-    return true;
-  }
-
-  try {
-    if (Date.parse(torontoInstant(isoDate, startTime)) > now.getTime()) {
-      return true;
+function isSundayStillUpcoming(isoDate: string, now: Date, startTime?: string): boolean {
+  if (startTime) {
+    try {
+      return Date.parse(torontoInstant(isoDate, startTime)) > now.getTime();
+    } catch {
+      // Fall back to preset check if startTime lands on a DST transition.
     }
-  } catch {
-    // Fall back to preset check if startTime lands on a DST transition.
   }
 
   return Boolean(nextFutureTimePreset(isoDate, now));
@@ -94,36 +90,19 @@ export function quickDateChips(
   options?: QuickDateOptions,
 ): QuickDateChip[] {
   const today = torontoDate(now);
-  const tomorrow = addCalendarDays(today, 1);
   const dow = dayOfWeekUtc(today);
-  const allowToday = !options?.requireFuture || isDateSchedulable(today, now, options.startTime);
+  const sundayOffset = (7 - dow) % 7;
 
-  const saturdayOffset = (6 - dow + 7) % 7;
-  const sundayOffset = (0 - dow + 7) % 7;
-  const effectiveSaturdayOffset = !allowToday && saturdayOffset === 0 ? 7 : saturdayOffset;
-  const effectiveSundayOffset = !allowToday && sundayOffset === 0 ? 7 : sundayOffset;
+  const effectiveSundayOffset =
+    sundayOffset === 0 &&
+    options?.requireFuture &&
+    !isSundayStillUpcoming(today, now, options.startTime)
+      ? 7
+      : sundayOffset;
 
-  const saturday = addCalendarDays(today, effectiveSaturdayOffset);
   const sunday = addCalendarDays(today, effectiveSundayOffset);
 
-  const candidates: QuickDateChip[] = [
-    ...(allowToday ? [{ date: today, label: 'Сегодня' }] : []),
-    { date: tomorrow, label: 'Завтра' },
-    { date: saturday, label: formatShortWeekend(saturday, 'Сб') },
-    { date: sunday, label: formatShortWeekend(sunday, 'Вс') },
-  ];
-
-  const seen = new Set<string>();
-  const unique: QuickDateChip[] = [];
-
-  for (const candidate of candidates) {
-    if (!seen.has(candidate.date)) {
-      seen.add(candidate.date);
-      unique.push(candidate);
-    }
-  }
-
-  return unique;
+  return [{ date: sunday, label: formatNextSunday(sunday) }];
 }
 
 export function isFormDirty(form: AdminForm): boolean {

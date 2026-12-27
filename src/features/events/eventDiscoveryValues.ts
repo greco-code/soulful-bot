@@ -4,7 +4,17 @@ export function eventLabel(
   event: Pick<EventCard, 'starts_at' | 'ends_at' | 'venue' | 'description' | 'cancelled'>,
   multiline = false,
 ): string {
-  const prefix = event.cancelled ? (multiline ? '🚫 Отменена\n' : '🚫 [Отменена] ') : '';
+  const ended = !event.cancelled && Boolean(event.ends_at && event.ends_at.getTime() <= Date.now());
+
+  const prefix = event.cancelled
+    ? multiline
+      ? '🚫 Отменена\n'
+      : '🚫 [Отменена] '
+    : ended
+      ? multiline
+        ? '🏁 Завершена\n'
+        : '🏁 [Завершена] '
+      : '';
 
   if (!event.starts_at || !event.ends_at) {
     return `${prefix}Дата не указана — ${event.description.split('\n')[0].slice(0, 80)}`;

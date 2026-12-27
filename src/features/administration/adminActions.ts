@@ -4,7 +4,7 @@ type ActionData = Omit<EventIntent, 'action'>;
 
 export type AdminAction = ActionData &
   (
-    | { family: 'event'; action: 'create_event' | 'edit_event' }
+    | { family: 'event'; action: 'create_event' | 'edit_event' | 'cancel_event' }
     | {
         family: 'configuration';
         action: 'save_venue' | 'update_defaults' | 'show_venues' | 'show_defaults';
@@ -47,6 +47,7 @@ export function toAdminAction(intent: EventIntent): AdminAction {
   switch (intent.action) {
     case 'create_event':
     case 'edit_event':
+    case 'cancel_event':
       return { ...intent, action: intent.action, family: 'event' };
     case 'save_venue':
     case 'update_defaults':

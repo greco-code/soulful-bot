@@ -346,14 +346,14 @@ it('auto-selects sole club, creates and publishes a game via quick date/time chi
   session = await sessions.load(admin.id, admin.id);
   expect(session.form?.kind).toBe('venue');
 
-  // Switch back to Create Game and pick Tomorrow Quick Date Chip -> marks form dirty
+  // Switch back to Create Game and pick Next Sunday Quick Date Chip -> marks form dirty
   await pressMenu('new');
-  const tomorrowChip = quickDateChips()[1];
+  const nextSundayChip = quickDateChips(new Date(), { requireFuture: true })[0];
 
-  await pressMenu(`dp:${tomorrowChip.date}`);
+  await pressMenu(`dp:${nextSundayChip.date}`);
   session = await sessions.load(admin.id, admin.id);
   expect(session.form?.dirty).toBe(true);
-  expect(session.form?.values.date).toBe(tomorrowChip.date);
+  expect(session.form?.values.date).toBe(nextSundayChip.date);
 
   // Attempting to start newvenue while dirty shows 3-button decision prompt
   await pressMenu('newvenue');
@@ -386,7 +386,7 @@ it('supports Event Card parity (legacy signup callback, +player, paginated -play
   // Create & publish a game through the UI
   await sendText('/menu', admin);
   await pressMenu('new');
-  await pressMenu(`dp:${quickDateChips()[1].date}`);
+  await pressMenu(`dp:${quickDateChips(new Date(), { requireFuture: true })[0].date}`);
   await pressMenu('preview');
   await pressMenu('confirm');
 
@@ -519,7 +519,7 @@ it('supports default venue switch, interactive /bind wizard, Chats unbind, pagin
 
   // Paginated Add Admin picker with 10 known club members
   await pressMenu('new');
-  await pressMenu(`dp:${quickDateChips()[1].date}`);
+  await pressMenu(`dp:${quickDateChips(new Date(), { requireFuture: true })[0].date}`);
   await pressMenu('preview');
   await pressMenu('confirm');
 

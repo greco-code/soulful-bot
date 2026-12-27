@@ -5,6 +5,7 @@ import type { EventChoices } from '../../../ai/eventIntent';
 import type { SetupPerson } from '../../organisations/commands/aiSetup';
 import { eventDrafts } from '../../events/eventDrafts';
 import { eventDiscovery } from '../../events/eventDiscovery';
+import { extractReplyMessageText } from '../../events/replyEventResolver';
 import { adminSessions } from '../adminSessions';
 import { torontoDate } from '../../events/eventDraftValues';
 
@@ -43,7 +44,13 @@ export async function loadAiContext(
     ).values(),
   ];
 
-  const repliedId = reply && owner ? await eventDiscovery.lookup(owner, reply.message_id) : null;
+  const repliedId =
+    reply && owner
+      ? await eventDiscovery.lookup(owner, reply.message_id, {
+          text: extractReplyMessageText(reply),
+          fromBot: reply.from?.id === ctx.me.id,
+        })
+      : null;
 
   if (repliedId && owner && !events.some((row) => row.id === repliedId)) {
     events.unshift(await eventDiscovery.event(owner, repliedId));

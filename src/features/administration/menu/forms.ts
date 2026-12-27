@@ -102,8 +102,8 @@ export async function showTimePicker(
 
   if (manual) {
     keyboard
-      .text('🕐 Начало (ЧЧ:ММ)', button(session, 'field:startTime'))
-      .text('🕐 Конец (ЧЧ:ММ)', button(session, 'field:endTime'))
+      .text('🕐 Начало', button(session, 'field:startTime'))
+      .text('🕐 Конец', button(session, 'field:endTime'))
       .row();
 
     if (form.kind === 'event' || form.kind === 'edit') {
@@ -215,27 +215,25 @@ async function showEventBasicForm(
 
   const keyboard = new InlineKeyboard();
 
-  const chips = quickDateChips(new Date(Date.now()), {
+  const [sundayChip] = quickDateChips(new Date(Date.now()), {
     startTime: hours.startTime,
     requireFuture: requiresFutureSchedule(form),
   });
 
-  for (let index = 0; index < chips.length; index++) {
-    const chip = chips[index];
-    const selected = dateValue === chip.date;
+  if (sundayChip) {
+    const selected = dateValue === sundayChip.date;
 
-    keyboard.text(`${selected ? '✓ ' : ''}${chip.label}`, button(session, `dp:${chip.date}`));
-
-    if (index % 2 === 1 || index === chips.length - 1) {
-      keyboard.row();
-    }
+    keyboard.text(
+      `${selected ? '✓ ' : ''}${sundayChip.label}`,
+      button(session, `dp:${sundayChip.date}`),
+    );
   }
 
   keyboard
-    .text('🗓 Другая дата', button(session, 'field:date'))
+    .text('📅 Дата', button(session, 'field:date'))
     .row()
-    .text('📍 Сменить площадку', button(session, 'field:venue'))
-    .text('🕐 Изменить время', button(session, 'timepick'))
+    .text('📍 Площадка', button(session, 'field:venue'))
+    .text('🕐 Время', button(session, 'timepick'))
     .row();
 
   if (multipleDestinations) {
@@ -243,8 +241,10 @@ async function showEventBasicForm(
   }
 
   keyboard
-    .text('⚙️ Дополнительно', button(session, 'advanced'))
-    .text('👁 Предпросмотр', button(session, 'preview'))
+    .text('⚙️ Детали', button(session, 'advanced'))
+    .text('👁 Превью', button(session, 'preview'))
+    .row()
+    .text(form.kind === 'edit' ? '💾 Сохранить' : '📣 Опубликовать', button(session, 'publishnow'))
     .row();
 
   if (isFormDirty(form)) {
@@ -282,7 +282,7 @@ async function showEventAdvancedMenu(
     .row()
     .text('🔔 Анонсы и закрепления', button(session, 'adv:delivery'))
     .row()
-    .text('👁 Предпросмотр', button(session, 'preview'))
+    .text('👁 Превью', button(session, 'preview'))
     .row()
     .text('← Назад', button(session, 'basic'))
     .text('✖ Отмена', button(session, 'cancel'));
@@ -305,6 +305,7 @@ export async function showForm(ctx: BotContext, session: AdminSession, notice = 
 
   if (form.deliveryReview || form.setupReview) {
     const isBroadcast = form.deliveryReview?.kind === 'broadcast';
+    const isCancel = form.deliveryReview?.kind === 'cancel';
     const keyboard = new InlineKeyboard();
 
     if (isBroadcast) {
@@ -313,15 +314,21 @@ export async function showForm(ctx: BotContext, session: AdminSession, notice = 
         .row()
         .text('✏️ Изменить', button(session, 'field:body'))
         .text('✖ Отмена', button(session, 'cancel'));
+    } else if (isCancel) {
+      keyboard
+        .text('🗑 Отменить игру', button(session, 'confirm'))
+        .text('✖ Отмена', button(session, 'cancel'));
     } else {
       keyboard
         .text('Сохранить', button(session, 'confirm'))
         .text('✖ Отмена', button(session, 'cancel'));
     }
 
+    const suffix = isBroadcast || isCancel ? '' : '\n\nСохранить изменения?';
+
     await panel(
       ctx,
-      `${notice ? `${notice}\n\n` : ''}${form.deliveryReview?.text ?? form.setupReview?.text}${isBroadcast ? '' : '\n\nСохранить изменения?'}`,
+      `${notice ? `${notice}\n\n` : ''}${form.deliveryReview?.text ?? form.setupReview?.text}${suffix}`,
       keyboard,
     );
 
@@ -471,7 +478,7 @@ export async function showForm(ctx: BotContext, session: AdminSession, notice = 
 
     keyboard
       .text('💰 Стоимость', button(session, 'field:price'))
-      .text('💳 Текст оплаты', button(session, 'field:payment'))
+      .text('💳 Оплата', button(session, 'field:payment'))
       .row()
       .text('👥 Минимум', button(session, 'field:min'))
       .text('👥 Максимум', button(session, 'field:max'))
@@ -579,12 +586,12 @@ export async function showForm(ctx: BotContext, session: AdminSession, notice = 
         .text('✅ Проверить и сохранить', button(session, 'preview'))
         .row()
         .text('← Назад', button(session, 'basic'))
-        .text('✖ Отменить изменения', button(session, 'cancel'));
+        .text('✖ Отмена', button(session, 'cancel'));
     } else {
       keyboard.text('← Назад', button(session, 'basic'));
     }
   } else {
-    keyboard.text('👁 Предпросмотр', button(session, 'preview')).row();
+    keyboard.text('👁 Превью', button(session, 'preview')).row();
 
     const backAction =
       form.advanced && (form.kind === 'event' || form.kind === 'edit')
