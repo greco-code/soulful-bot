@@ -33,6 +33,9 @@ export interface AdminForm {
     connectTarget?: BindingTarget;
     referenceTime?: string;
   };
+  autoRegister?: {
+    guests?: number;
+  };
   advanced?: boolean;
   advancedGroup?: AdvancedGroup;
   dirty?: boolean;

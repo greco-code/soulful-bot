@@ -1,7 +1,12 @@
 import { DraftInputError } from '../../utils/input';
 import type { EventIntent } from '../../ai/eventIntent';
 import type { AttendanceAction } from './attendanceService';
-import { parseNameAndGuests, parseRemoveGuestsTarget } from '../events/nlEventParser';
+import {
+  MAX_GUESTS_PER_ACTION,
+  parseNameAndGuests,
+  parseRemoveGuestsTarget,
+  parseSelfGuestCount,
+} from '../events/nlEventParser';
 import { isNameGroundedInRequest, normalizeRussianNameToNominative } from '../events/russianNames';
 
 export function attendanceAction(
@@ -51,8 +56,13 @@ export function attendanceAction(
       throw new DraftInputError('Укажите точное имя участника.');
     }
 
-    if (guests !== undefined && (!Number.isInteger(guests) || guests < 1 || guests > 10)) {
-      throw new DraftInputError('Количество гостей (+N) должно быть от 1 до 10.');
+    if (
+      guests !== undefined &&
+      (!Number.isInteger(guests) || guests < 1 || guests > MAX_GUESTS_PER_ACTION)
+    ) {
+      throw new DraftInputError(
+        `Количество гостей (+N) должно быть от 1 до ${MAX_GUESTS_PER_ACTION}.`,
+      );
     }
 
     if (input.kind === 'manual_add') {
@@ -72,7 +82,27 @@ export function attendanceAction(
     );
   }
 
-  return input.kind === 'register' || input.kind === 'add_guest'
-    ? { kind: input.kind, name: actorName }
-    : { kind: input.kind };
+  const selfGuests =
+    input.kind === 'unregister' ? undefined : (input.guests ?? parseSelfGuestCount(request));
+
+  if (
+    selfGuests !== undefined &&
+    (!Number.isInteger(selfGuests) || selfGuests < 1 || selfGuests > MAX_GUESTS_PER_ACTION)
+  ) {
+    throw new DraftInputError(
+      `Количество гостей (+N) должно быть от 1 до ${MAX_GUESTS_PER_ACTION}.`,
+    );
+  }
+
+  if (input.kind === 'register' || input.kind === 'add_guest') {
+    return selfGuests
+      ? { kind: input.kind, name: actorName, guests: selfGuests }
+      : { kind: input.kind, name: actorName };
+  }
+
+  if (input.kind === 'remove_guest') {
+    return selfGuests ? { kind: 'remove_guest', guests: selfGuests } : { kind: 'remove_guest' };
+  }
+
+  return { kind: 'unregister' };
 }

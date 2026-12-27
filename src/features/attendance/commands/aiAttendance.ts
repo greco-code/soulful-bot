@@ -11,6 +11,7 @@ import {
   assertSafeNlInputLength,
   enforceIntentRbac,
   isDirectPromptInjection,
+  SAFE_GREETING_REPLY,
   sanitizeNlInput,
 } from '../../../ai/aiGuardrails';
 import { conversationMemory } from '../../../ai/conversationMemory';
@@ -26,6 +27,7 @@ import { buildReplyMessageRef } from '../../events/replyEventResolver';
 import {
   hasOppositeAttendanceIntent,
   isStandaloneCommand,
+  MAX_GUESTS_PER_ACTION,
   parseNameAndGuests,
 } from '../../events/nlEventParser';
 import { normalizeRussianNameToNominative } from '../../events/russianNames';
@@ -33,6 +35,7 @@ import { mentionsBot } from '../../../utils/botMention';
 import { chatTopic } from '../../organisations/organisation';
 import { adminSessions } from '../../administration/adminSessions';
 import { eventDiscovery } from '../../events/eventDiscovery';
+import { isDirectProfileNicknameRequest } from '../../profiles/commands/aiProfile';
 import { playerProfiles } from '../../profiles/playerProfiles';
 import { updateAttendeeList } from '../../../utils/updateList';
 import { logger } from '../../../utils/logger';
@@ -117,6 +120,28 @@ function formatImmediateResult(
       return `${header}\n\n${action.name} ещё не записан(а) на эту игру.`;
     }
 
+    if (result.status === 'not_registered' && action.kind === 'add_guest') {
+      const countHint =
+        action.guests && action.guests > 1 ? ` и ${action.guests} гостей` : ' и гостя';
+
+      return `${header}\n\nСначала запишитесь на игру (или напишите «Запиши меня${countHint}»).`;
+    }
+
+    if (result.status === 'full' && result.maxAttendees !== undefined) {
+      const requestedSeats =
+        action.kind === 'register' || action.kind === 'manual_add'
+          ? 1 + (action.guests ?? 0)
+          : action.kind === 'add_guest' || action.kind === 'manual_add_guests'
+            ? (action.guests ?? 1)
+            : 1;
+
+      if (requestedSeats > 1) {
+        const remaining = Math.max(0, result.maxAttendees - result.before);
+
+        return `${header}\n\nНедостаточно свободных мест: осталось ${remaining} из ${result.maxAttendees}.`;
+      }
+    }
+
     if (
       result.status === 'no_guest' &&
       action.kind === 'manual_remove' &&
@@ -132,6 +157,32 @@ function formatImmediateResult(
 
   const capacity =
     result.maxAttendees !== undefined ? ` (${result.after}/${result.maxAttendees})` : '';
+
+  if (action.kind === 'register') {
+    const addedCount = Math.max(1, result.after - result.before);
+
+    if (result.alreadyRegisteredHost) {
+      return `${header}\n\n✅ Вы уже записаны — ${formatAddedGuestsPhrase(addedCount).toLocaleLowerCase('ru-RU')}${capacity}.`;
+    }
+
+    if (addedCount > 1) {
+      return `${header}\n\n✅ Вы записаны (${formatGuestsCount(addedCount - 1)})${capacity}.`;
+    }
+
+    return `${header}\n\n✅ ${summary}${capacity}`;
+  }
+
+  if (action.kind === 'add_guest') {
+    const addedCount = Math.max(1, result.after - result.before);
+
+    return `${header}\n\n✅ ${formatAddedGuestsPhrase(addedCount)}${capacity}.`;
+  }
+
+  if (action.kind === 'remove_guest') {
+    const removedCount = Math.max(1, result.before - result.after);
+
+    return `${header}\n\n✅ ${formatRemovedGuestsPhrase(removedCount)}${capacity}.`;
+  }
 
   if (action.kind === 'manual_add') {
     const guestSuffix = action.guests ? ` (${formatGuestsCount(action.guests)})` : '';
@@ -276,7 +327,9 @@ function tryResolvePendingManualFollowUp(
 
     const guests =
       parsed.guests ??
-      (inheritedGuests !== undefined && inheritedGuests >= 1 && inheritedGuests <= 10
+      (inheritedGuests !== undefined &&
+      inheritedGuests >= 1 &&
+      inheritedGuests <= MAX_GUESTS_PER_ACTION
         ? inheritedGuests
         : undefined);
 
@@ -730,12 +783,17 @@ export function aiAttendance(config: AppConfig['ai'], mode: 'all' | 'review' | '
         !no.test(input) &&
         ((reply && !responding) ||
           (!review.action && hasOppositeAttendanceIntent(review.request, input)) ||
+          (ctx.chat?.type === 'private' && !responding && isDirectProfileNicknameRequest(input)) ||
           (actor.adminSource && !responding && isStandaloneCommand(input)))
       ) {
         await attendanceReviews.cancel(actor, review.id);
         review = undefined;
 
-        if (mode === 'review' || actor.adminSource) {
+        if (
+          mode === 'review' ||
+          actor.adminSource ||
+          (ctx.chat?.type === 'private' && isDirectProfileNicknameRequest(input))
+        ) {
           await next();
 
           return;
@@ -978,6 +1036,12 @@ export function aiAttendance(config: AppConfig['ai'], mode: 'all' | 'review' | '
       });
 
       const intent = enforceIntentRbac(rawIntent, actor.adminSource ? 'admin' : 'participant');
+
+      if (intent.action === 'greeting') {
+        await ctx.reply(SAFE_GREETING_REPLY, { message_thread_id: actor.topicId || undefined });
+
+        return;
+      }
 
       if (intent.action !== 'attendance' && intent.action !== 'clarify') {
         throw new DraftInputError(

@@ -6,8 +6,12 @@ import { DraftInputError } from '../../../utils/input';
 import { actor, button, panel, useSession } from '../../administration/menu/context';
 import { object } from '../../../utils/input';
 import { eventDrafts } from '../eventDrafts';
+import { eventDiscovery } from '../eventDiscovery';
+import { attendance } from '../../attendance/attendance';
 import { publications } from '../../delivery/publications';
 import { publicationReport } from '../../delivery/publicationValues';
+import { updateAttendeeList } from '../../../utils/updateList';
+import { logger } from '../../../utils/logger';
 import { showEvents, showEvent } from './eventDiscovery';
 import { showVenueCard, showVenues } from '../../administration/menu/screens';
 import { showForm, startForm } from '../../administration/menu/forms';
@@ -294,7 +298,22 @@ export async function previewEventForm(
 
   keyboard.text('✏️ Изменить', button(next, 'back')).text('✖ Отмена', button(next, 'cancel'));
 
-  await panel(ctx, result.text, keyboard, result.id);
+  const autoRegisterNote =
+    form.kind === 'event' && form.autoRegister
+      ? `\n\n👤 После публикации вы будете автоматически записаны${
+          form.autoRegister.guests
+            ? ` (+${form.autoRegister.guests} ${
+                form.autoRegister.guests === 1
+                  ? 'гость'
+                  : form.autoRegister.guests <= 4
+                    ? 'гостя'
+                    : 'гостей'
+              })`
+            : ''
+        }.`
+      : '';
+
+  await panel(ctx, `${result.text}${autoRegisterNote}`, keyboard, result.id);
 }
 
 // A displayed event card completes navigation; other drafts return their cleared session.
@@ -314,10 +333,69 @@ export async function confirmEventForm(
   useSession(ctx, session);
 
   if (result.eventId !== null) {
-    const notice =
+    let notice =
       form.kind === 'event'
         ? publicationReport(await publications.publish(user, result.eventId, ctx.api), false, false)
         : '✅ Сохранено';
+
+    if (form.kind === 'event' && form.autoRegister && ctx.from) {
+      try {
+        const published = await eventDiscovery.event(user, result.eventId);
+
+        if (published.chat_id && published.message_id) {
+          const actorName =
+            `${ctx.from.first_name} ${ctx.from.last_name || ''}`.trim() ||
+            ctx.from.username ||
+            'Участник';
+          const guests = form.autoRegister.guests;
+
+          const regResult = await attendance.change({
+            organisationId: user.organisationId,
+            eventId: result.eventId,
+            actorId: ctx.from.id,
+            actorName,
+            actorUsername: ctx.from.username,
+            requestKey: `auto-register:${result.eventId}:${ctx.from.id}`,
+            source: {
+              chatId: Number(published.chat_id),
+              topicId: published.topic_id ?? 0,
+              messageId: Number(published.message_id),
+            },
+            action: guests
+              ? { kind: 'register', name: actorName, guests }
+              : { kind: 'register', name: actorName },
+          });
+
+          if (regResult.status === 'changed') {
+            await updateAttendeeList(
+              ctx,
+              result.eventId,
+              Number(published.chat_id),
+              Number(published.message_id),
+              user.organisationId,
+            );
+
+            const addedGuests = Math.max(0, regResult.after - regResult.before - 1);
+
+            const guestText = addedGuests
+              ? ` (+${addedGuests} ${addedGuests === 1 ? 'гость' : addedGuests <= 4 ? 'гостя' : 'гостей'})`
+              : '';
+
+            notice = `${notice}\n✅ Вы автоматически записаны${guestText} (${regResult.after}/${regResult.maxAttendees ?? '?'}).`;
+          } else if (regResult.status === 'full') {
+            notice = `${notice}\n⚠️ Не удалось автоматически записаться: недостаточно свободных мест.`;
+          }
+        }
+      } catch (error) {
+        logger.warn('Auto-register after event publish failed', {
+          error,
+          eventId: result.eventId,
+          actorId: ctx.from.id,
+          operation: 'event_auto_register',
+        });
+        notice = `${notice}\n⚠️ Событие опубликовано, но автоматическая запись не удалась — запишитесь вручную.`;
+      }
+    }
 
     await showEvent(ctx, result.eventId, notice);
 

@@ -1314,6 +1314,8 @@ export interface DirectRosterMutationMatch {
 const ROSTER_EXCLUDED_OBJECTS =
   /^(?:площадк\p{L}*|админ\p{L}*|организац\p{L}*|чат\p{L}*|тем\p{L}*|событи\p{L}*|игр\p{L}*|встреч\p{L}*|ник(?=$|[^\p{L}])|никнейм\p{L}*|меня|себя|моего\s+гостя|гостя|своего\s+гостя|уведомлен\p{L}*|закреп\p{L}*)/iu;
 
+export const MAX_GUESTS_PER_ACTION = 50;
+
 const RUSSIAN_GUEST_WORDS: Record<string, number> = {
   один: 1,
   одного: 1,
@@ -1349,6 +1351,36 @@ const RUSSIAN_GUEST_WORDS: Record<string, number> = {
   десять: 10,
   десяти: 10,
   десятью: 10,
+  одиннадцать: 11,
+  одиннадцати: 11,
+  двенадцать: 12,
+  двенадцати: 12,
+  тринадцать: 13,
+  тринадцати: 13,
+  четырнадцать: 14,
+  четырнадцати: 14,
+  пятнадцать: 15,
+  пятнадцати: 15,
+  шестнадцать: 16,
+  шестнадцати: 16,
+  семнадцать: 17,
+  семнадцати: 17,
+  восемнадцать: 18,
+  восемнадцати: 18,
+  девятнадцать: 19,
+  девятнадцати: 19,
+  двадцать: 20,
+  двадцати: 20,
+  one: 1,
+  two: 2,
+  three: 3,
+  four: 4,
+  five: 5,
+  six: 6,
+  seven: 7,
+  eight: 8,
+  nine: 9,
+  ten: 10,
 };
 
 function parseGuestCountToken(token: string): number | null {
@@ -1361,6 +1393,52 @@ function parseGuestCountToken(token: string): number | null {
   }
 
   return RUSSIAN_GUEST_WORDS[lower] ?? null;
+}
+
+export function parseSelfGuestCount(raw: string): number | undefined {
+  const text = raw.trim();
+
+  if (!text) {
+    return undefined;
+  }
+
+  const plusMatch = text.match(
+    /(?:^|[\s(])(?:\+|плюс\s+)(\d{1,2}|[а-яёa-z]+)(?:\s+(?:мо(?:й|его|их)|сво(?:й|его|их))?\s*(?:гост(?:ь|я|ей|ем|ями)|друз(?:ей|ья)|guests?))?(?=$|[\s).,!?])/iu,
+  );
+
+  if (plusMatch) {
+    const count = parseGuestCountToken(plusMatch[1]);
+
+    if (count !== null && count >= 1 && count <= MAX_GUESTS_PER_ACTION) {
+      return count;
+    }
+  }
+
+  const countBeforeGuest = text.match(
+    /(?:^|\s)(\d{1,2}|[а-яёa-z]+)\s+(?:(?:мо(?:й|его|их|им)|сво(?:й|его|их|им)|my|own)\s+)?(?:гост(?:ь|я|ей|ем|ями)|друз(?:ей|ья|ьями)|guests?|friends?)(?=$|[\s.,!?])/iu,
+  );
+
+  if (countBeforeGuest) {
+    const count = parseGuestCountToken(countBeforeGuest[1]);
+
+    if (count !== null && count >= 1 && count <= MAX_GUESTS_PER_ACTION) {
+      return count;
+    }
+  }
+
+  const possessiveBeforeCount = text.match(
+    /(?:мо(?:й|его|их|им)|сво(?:й|его|их|им)|my|own)\s+(\d{1,2}|[а-яёa-z]+)\s+(?:гост(?:ь|я|ей|ем|ями)|друз(?:ей|ья|ьями)|guests?|friends?)(?=$|[\s.,!?])/iu,
+  );
+
+  if (possessiveBeforeCount) {
+    const count = parseGuestCountToken(possessiveBeforeCount[1]);
+
+    if (count !== null && count >= 1 && count <= MAX_GUESTS_PER_ACTION) {
+      return count;
+    }
+  }
+
+  return undefined;
 }
 
 const SELF_GUEST_HOST_WORDS =
@@ -1388,7 +1466,7 @@ export function parseRemoveGuestsTarget(raw: string): { name: string; guests: nu
     if (
       count !== null &&
       count >= 1 &&
-      count <= 10 &&
+      count <= MAX_GUESTS_PER_ACTION &&
       host &&
       host.length <= 100 &&
       !SELF_GUEST_HOST_WORDS.test(host) &&
@@ -1410,7 +1488,7 @@ export function parseRemoveGuestsTarget(raw: string): { name: string; guests: nu
     if (
       count !== null &&
       count >= 1 &&
-      count <= 10 &&
+      count <= MAX_GUESTS_PER_ACTION &&
       host &&
       host.length <= 100 &&
       !SELF_GUEST_HOST_WORDS.test(host) &&
@@ -1644,7 +1722,7 @@ export function parseNameAndGuests(raw: string): { name: string; guests?: number
     const baseName = plusMatch[1].trim();
     const guestCount = parseGuestCountToken(plusMatch[2] ?? plusMatch[3]);
 
-    if (baseName && guestCount !== null && guestCount >= 1 && guestCount <= 10) {
+    if (baseName && guestCount !== null && guestCount >= 1 && guestCount <= MAX_GUESTS_PER_ACTION) {
       return { name: baseName, guests: guestCount };
     }
   }
@@ -1658,7 +1736,7 @@ export function parseNameAndGuests(raw: string): { name: string; guests?: number
     const baseName = ruNaturalMatch[1].trim();
     const guestCount = parseGuestCountToken(ruNaturalMatch[2]);
 
-    if (baseName && guestCount !== null && guestCount >= 1 && guestCount <= 10) {
+    if (baseName && guestCount !== null && guestCount >= 1 && guestCount <= MAX_GUESTS_PER_ACTION) {
       return { name: baseName, guests: guestCount };
     }
   }
@@ -1685,7 +1763,12 @@ export function parseNameAndGuests(raw: string): { name: string; guests?: number
     const baseName = enNaturalMatch[1].trim();
     const guestCount = Number(enNaturalMatch[2]);
 
-    if (baseName && Number.isInteger(guestCount) && guestCount >= 1 && guestCount <= 10) {
+    if (
+      baseName &&
+      Number.isInteger(guestCount) &&
+      guestCount >= 1 &&
+      guestCount <= MAX_GUESTS_PER_ACTION
+    ) {
       return { name: baseName, guests: guestCount };
     }
   }

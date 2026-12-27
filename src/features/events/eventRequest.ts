@@ -43,6 +43,8 @@ export function eventRequestValues(
     startInMinutes: rawStartInMinutes,
     durationMinutes: rawDurationMinutes,
     registrationText: rawRegistrationText,
+    autoRegisterCreator: _autoRegisterCreator,
+    autoRegisterGuests: _autoRegisterGuests,
     ...rawSettingChanges
   } = patch;
 

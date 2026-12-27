@@ -21,6 +21,7 @@ import { DraftInputError } from '../../../utils/input';
 import { source, useSession, actor, button } from '../menu/context';
 import { mentionsBot } from '../../../utils/botMention';
 import { logger } from '../../../utils/logger';
+import { isDirectProfileNicknameRequest } from '../../profiles/commands/aiProfile';
 import { confirmConversation, continuationRequest } from './aiConversation';
 import { loadAiContext } from './aiContext';
 import { dispatchAiAction } from './aiAdminActions';
@@ -63,6 +64,17 @@ export function aiEvents(config: AppConfig['ai'], mode: 'all' | 'review' | 'inte
     }
 
     if (mode === 'review' && !session?.form?.ai) {
+      await next();
+
+      return;
+    }
+
+    if (
+      mode === 'review' &&
+      ctx.chat?.type === 'private' &&
+      !reply &&
+      isDirectProfileNicknameRequest(rawInput)
+    ) {
       await next();
 
       return;

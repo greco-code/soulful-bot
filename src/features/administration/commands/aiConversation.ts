@@ -45,6 +45,7 @@ export async function review(
   preview: Preview,
   request: string,
   referenceTime?: string,
+  autoRegister?: { guests?: number },
 ): Promise<void> {
   const current = await adminSessions.change(session, {
     newForm: !session.form,
@@ -61,15 +62,27 @@ export async function review(
             : kind === 'defaults'
               ? 'settings'
               : 'home',
+      ...(kind === 'event' && autoRegister ? { autoRegister } : {}),
       ai: { request, ...(referenceTime ? { referenceTime } : {}) },
     },
   });
 
   useSession(ctx, current);
 
+  const autoRegisterNote =
+    kind === 'event' && autoRegister
+      ? `\n\n👤 После публикации вы будете автоматически записаны${
+          autoRegister.guests
+            ? ` (+${autoRegister.guests} ${
+                autoRegister.guests === 1 ? 'гость' : autoRegister.guests <= 4 ? 'гостя' : 'гостей'
+              })`
+            : ''
+        }.`
+      : '';
+
   const ids = await menuMessage(
     ctx,
-    `${preview.text}\n\n${kind === 'event' ? 'Опубликовать событие?' : 'Сохранить изменения?'}`,
+    `${preview.text}${autoRegisterNote}\n\n${kind === 'event' ? 'Опубликовать событие?' : 'Сохранить изменения?'}`,
     new InlineKeyboard()
       .text(kind === 'event' ? 'Опубликовать' : 'Сохранить', button(current, 'confirm'))
       .row()

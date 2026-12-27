@@ -12,6 +12,7 @@ export type AdminAction = ActionData &
     | { family: 'attendance'; action: 'attendance' }
     | { family: 'question'; action: 'attendance_query' }
     | { family: 'profile'; action: 'show_profile' | 'set_nickname' | 'clear_nickname' }
+    | { family: 'greeting'; action: 'greeting' }
     | { family: 'clarification'; action: 'clarify' }
     | { family: 'unsupported'; action: 'unsupported' }
     | {
@@ -63,6 +64,8 @@ export function toAdminAction(intent: EventIntent): AdminAction {
     case 'set_nickname':
     case 'clear_nickname':
       return { ...intent, action: intent.action, family: 'profile' };
+    case 'greeting':
+      return { ...intent, action: intent.action, family: 'greeting' };
     case 'clarify':
       return { ...intent, action: intent.action, family: 'clarification' };
     case 'unsupported':

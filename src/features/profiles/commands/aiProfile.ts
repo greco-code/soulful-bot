@@ -3,14 +3,17 @@ import { InlineKeyboard } from 'grammy';
 import type { BotContext } from '../../../types/index';
 import type { AppConfig } from '../../../config/config';
 import { interpretEvent } from '../../../ai/gemini';
-import { AiError } from '../../../ai/eventIntent';
+import { AiError, type EventIntent } from '../../../ai/eventIntent';
 import {
   aiRateLimiter,
   assertSafeNlInputLength,
   enforceIntentRbac,
   isDirectPromptInjection,
+  SAFE_GREETING_REPLY,
   sanitizeNlInput,
 } from '../../../ai/aiGuardrails';
+import { adminSessions } from '../../administration/adminSessions';
+import { useSession } from '../../administration/menu/context';
 import { torontoDate } from '../../events/eventDraftValues';
 import type { PlayerProfile } from '../playerProfileService';
 import { playerProfiles } from '../playerProfiles';
@@ -21,6 +24,59 @@ const profileRequest =
   /\b(nickname|profile|call me)\b|\bmy nick\b|мой ник|мне ник|меня ник|игров.*ник|измени.*ник|поменяй.*ник|удали.*ник|убери.*ник|покажи.*профил|мой профил|(?:установ|постав|задай|сохрани).*ник|зови меня|называй меня/i;
 const yes = /^(да|yes|подтверждаю|сохранить)[.!]?$/i;
 const no = /^(нет|no|отмена|cancel)[.!]?$/i;
+
+export function isDirectProfileNicknameRequest(input: string): boolean {
+  return profileRequest.test(input.trim());
+}
+
+export async function applyDirectProfileIntent(
+  ctx: BotContext,
+  intent: Pick<EventIntent, 'action' | 'profilePatch'>,
+  request: string,
+): Promise<'show' | 'handled'> {
+  if (!ctx.from) {
+    return 'handled';
+  }
+
+  if (intent.action === 'show_profile') {
+    await playerProfiles.cancel(ctx.from.id);
+
+    return 'show';
+  }
+
+  const nickname = intent.action === 'clear_nickname' ? null : intent.profilePatch?.nickname;
+
+  if (nickname && !request.includes(nickname)) {
+    throw new DraftInputError('Пришлите точный игровой ник, без изменений.');
+  }
+
+  const fallbackName = `${ctx.from.first_name} ${ctx.from.last_name || ''}`.trim() || undefined;
+
+  await playerProfiles.save(ctx.from.id, nickname ?? null, fallbackName);
+
+  const posts =
+    typeof playerProfiles.affectedUpcomingPosts === 'function'
+      ? await playerProfiles.affectedUpcomingPosts(ctx.from.id)
+      : [];
+
+  for (const post of posts) {
+    await updateAttendeeList(ctx, post.eventId, post.chatId, post.messageId, post.organisationId);
+  }
+
+  const syncSummary = posts.length
+    ? `Обновлено в ${posts.length} ${posts.length === 1 ? 'предстоящей игре' : 'предстоящих играх'}.`
+    : nickname
+      ? 'Будет использоваться для ваших записей на игры.'
+      : 'Теперь используется ваше имя Telegram.';
+
+  await ctx.reply(
+    nickname
+      ? `✅ Игровой ник сохранён: ${nickname}\n\n${syncSummary}`
+      : `✅ Игровой ник удалён.\n\n${syncSummary}`,
+  );
+
+  return 'handled';
+}
 
 export async function resolveProfileReview(
   ctx: BotContext,
@@ -57,12 +113,17 @@ export async function handleProfileAi(
   profileOnly = false,
   mode: 'all' | 'review' | 'intent' = 'all',
 ): Promise<'show' | 'handled' | false> {
+  const hasBlockingAdminForm = Boolean(
+    ctx.adminSession?.form &&
+    (ctx.adminSession.form.field || !isDirectProfileNicknameRequest(input)),
+  );
+
   if (
     !ctx.from ||
     ctx.chat?.type !== 'private' ||
     ctx.chat.id !== ctx.from.id ||
     input.startsWith('/') ||
-    ctx.adminSession?.form
+    hasBlockingAdminForm
   ) {
     return false;
   }
@@ -178,10 +239,18 @@ export async function handleProfileAi(
       throw new AiError('ai_invalid_response');
     }
 
-    if (intent.action === 'show_profile') {
-      await playerProfiles.cancel(ctx.from.id);
+    if (intent.action === 'greeting') {
+      await ctx.reply(SAFE_GREETING_REPLY);
 
-      return 'show';
+      return 'handled';
+    }
+
+    if (intent.action === 'show_profile') {
+      if (ctx.adminSession?.form) {
+        useSession(ctx, await adminSessions.change(ctx.adminSession, { form: null }));
+      }
+
+      return await applyDirectProfileIntent(ctx, intent, request);
     }
 
     if (
@@ -205,38 +274,11 @@ export async function handleProfileAi(
       intent.action === 'clear_nickname' || (intent.action === 'set_nickname' && Boolean(nickname));
 
     if (isExplicitDirectChange) {
-      const fallbackName = `${ctx.from.first_name} ${ctx.from.last_name || ''}`.trim() || undefined;
-
-      await playerProfiles.save(ctx.from.id, nickname ?? null, fallbackName);
-
-      const posts =
-        typeof playerProfiles.affectedUpcomingPosts === 'function'
-          ? await playerProfiles.affectedUpcomingPosts(ctx.from.id)
-          : [];
-
-      for (const post of posts) {
-        await updateAttendeeList(
-          ctx,
-          post.eventId,
-          post.chatId,
-          post.messageId,
-          post.organisationId,
-        );
+      if (ctx.adminSession?.form) {
+        useSession(ctx, await adminSessions.change(ctx.adminSession, { form: null }));
       }
 
-      const syncSummary = posts.length
-        ? `Обновлено в ${posts.length} ${posts.length === 1 ? 'предстоящей игре' : 'предстоящих играх'}.`
-        : nickname
-          ? 'Будет использоваться для ваших записей на игры.'
-          : 'Теперь используется ваше имя Telegram.';
-
-      await ctx.reply(
-        nickname
-          ? `✅ Игровой ник сохранён: ${nickname}\n\n${syncSummary}`
-          : `✅ Игровой ник удалён.\n\n${syncSummary}`,
-      );
-
-      return 'handled';
+      return await applyDirectProfileIntent(ctx, intent, request);
     }
 
     const pending = await playerProfiles.prepareAiReview(ctx.from.id, nickname, request);

@@ -78,7 +78,7 @@ export const eventIntent = z.strictObject({
         'manual_remove',
       ]),
       name: z.string().min(1).max(100).optional(),
-      guests: z.number().int().min(1).max(10).optional(),
+      guests: z.number().int().min(1).max(50).optional(),
       allUpcoming: z.boolean().optional(),
     })
     .nullable()
@@ -91,6 +91,8 @@ export const eventIntent = z.strictObject({
       registrationText: z.string().max(2500).optional(),
       startInMinutes: z.number().int().min(1).max(10080).optional(),
       durationMinutes: z.number().int().min(1).max(10080).optional(),
+      autoRegisterCreator: z.boolean().optional(),
+      autoRegisterGuests: z.number().int().min(1).max(50).optional(),
     })
     .nullable()
     .optional(),
@@ -126,6 +128,7 @@ export const eventIntent = z.strictObject({
     'list_destinations',
     'bind_destination',
     'unbind_destination',
+    'greeting',
     'clarify',
     'unsupported',
   ]),
@@ -285,6 +288,30 @@ export function parseEventIntent(value: unknown): EventIntent {
       (!['attendance', 'clarify'].includes(intent.action) ||
         (intent.attendance.allUpcoming && intent.attendance.kind !== 'unregister'))) ||
     (intent.eventPatch && !['create_event', 'edit_event', 'clarify'].includes(intent.action)) ||
+    ((intent.eventPatch?.autoRegisterCreator !== undefined ||
+      intent.eventPatch?.autoRegisterGuests !== undefined) &&
+      !['create_event', 'clarify'].includes(intent.action)) ||
+    (intent.action === 'greeting' &&
+      Boolean(
+        intent.eventRef ||
+        intent.venueRef ||
+        intent.date ||
+        intent.endDate ||
+        intent.startTime ||
+        intent.endTime ||
+        intent.deliveryScope ||
+        intent.profilePatch ||
+        intent.broadcast ||
+        intent.attendanceQuery ||
+        intent.attendance ||
+        intent.eventPatch ||
+        intent.settingsPatch ||
+        intent.venuePatch ||
+        intent.setup ||
+        intent.notificationPatch ||
+        intent.pinPatch ||
+        intent.discovery,
+      )) ||
     (intent.setup &&
       ![
         'list_organisations',

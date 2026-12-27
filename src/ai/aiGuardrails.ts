@@ -7,6 +7,9 @@ export const MAX_NL_INPUT_LENGTH = 600;
 export const SAFE_UNSUPPORTED_REPLY =
   'Я помогаю только с играми клуба: расписание, запись и гости, площадки, настройки и рассылки. Например: «какие ближайшие игры?», «кто записан на 28 декабря?» или откройте /menu.';
 
+export const SAFE_GREETING_REPLY =
+  'Привет! Я бот клуба Soulful Mafclub.\nНапишите, чем помочь — создать игру, записаться или посмотреть состав — либо откройте /menu.';
+
 export type AiRole = 'admin' | 'participant' | 'profile_only';
 
 const DIRECT_INJECTION_PATTERNS: readonly RegExp[] = [
@@ -39,6 +42,7 @@ const PROFILE_ONLY_ACTIONS = new Set([
   'show_profile',
   'set_nickname',
   'clear_nickname',
+  'greeting',
   'clarify',
   'unsupported',
 ]);
@@ -49,6 +53,7 @@ const PARTICIPANT_ALLOWED_ACTIONS = new Set([
   'set_nickname',
   'clear_nickname',
   'list_events',
+  'greeting',
   'clarify',
   'unsupported',
 ]);

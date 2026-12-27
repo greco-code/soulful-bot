@@ -4,6 +4,7 @@ import type { AdminSession } from '../adminSessionService';
 import type { AdminAction } from '../adminActions';
 import type { AiContext } from './aiContext';
 import { AiError } from '../../../ai/eventIntent';
+import { SAFE_GREETING_REPLY } from '../../../ai/aiGuardrails';
 import { DraftInputError } from '../../../utils/input';
 import { configurationChange } from '../../events/configuration';
 import { eventRequestValues } from '../../events/eventRequest';
@@ -28,6 +29,7 @@ import { showForm } from '../menu/forms';
 import { menuMessage } from '../../../utils/menuMessage';
 import { handleAiAttendance } from '../../attendance/commands/aiAttendance';
 import { handleAiSetup } from '../../organisations/commands/aiSetup';
+import { applyDirectProfileIntent } from '../../profiles/commands/aiProfile';
 import { handleAiQuestions } from './aiQuestions';
 import { handleAiDelivery } from '../../delivery/commands/aiDelivery';
 import { ask, review } from './aiConversation';
@@ -81,7 +83,27 @@ export async function dispatchAiAction(
   const refiningDraft = Boolean(options?.refiningDraft);
 
   if (intent.profilePatch || intent.family === 'profile') {
+    if (ctx.chat?.type === 'private' && ctx.from && ctx.chat.id === ctx.from.id) {
+      if (session.form) {
+        useSession(ctx, await adminSessions.change(session, { form: null }));
+      }
+
+      const outcome = await applyDirectProfileIntent(ctx, intent, latestInput);
+
+      if (outcome === 'show') {
+        await ctx.reply('Откройте профиль командой /profile.');
+      }
+
+      return;
+    }
+
     throw new DraftInputError('Игровой ник настраивается отдельно в личном чате: /profile.');
+  }
+
+  if (intent.family === 'greeting') {
+    await ctx.reply(SAFE_GREETING_REPLY, { message_thread_id: topicId || undefined });
+
+    return;
   }
 
   // Handle multi-turn refinement on an open AI event create/edit preview BEFORE standard event targeting.
@@ -147,7 +169,27 @@ export async function dispatchAiAction(
       );
       const preview = await eventDrafts.prepare(owner, draftKind, draftValues);
 
-      await review(ctx, session, draftKind, draftValues, preview, request, referenceTime);
+      const refinedAutoRegister =
+        draftKind === 'event'
+          ? intent.eventPatch?.autoRegisterCreator || intent.eventPatch?.autoRegisterGuests
+            ? {
+                ...(intent.eventPatch.autoRegisterGuests
+                  ? { guests: intent.eventPatch.autoRegisterGuests }
+                  : {}),
+              }
+            : session.form.autoRegister
+          : undefined;
+
+      await review(
+        ctx,
+        session,
+        draftKind,
+        draftValues,
+        preview,
+        request,
+        referenceTime,
+        refinedAutoRegister,
+      );
 
       return;
     } catch (error) {
@@ -675,7 +717,17 @@ export async function dispatchAiAction(
     });
     const preview = await eventDrafts.prepare(owner, kind, draftValues);
 
-    await review(ctx, session, kind, draftValues, preview, request, referenceTime);
+    const autoRegister =
+      kind === 'event' &&
+      (intent.eventPatch?.autoRegisterCreator || intent.eventPatch?.autoRegisterGuests)
+        ? {
+            ...(intent.eventPatch.autoRegisterGuests
+              ? { guests: intent.eventPatch.autoRegisterGuests }
+              : {}),
+          }
+        : undefined;
+
+    await review(ctx, session, kind, draftValues, preview, request, referenceTime, autoRegister);
   } catch (error) {
     if (!(error instanceof DraftInputError)) {
       throw error;

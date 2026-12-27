@@ -7,17 +7,19 @@ import type { Pool, PoolClient } from 'pg';
 
 import { requireAttendanceSource, type AttendanceActor } from './attendanceReviewService';
 import { isEventEnded } from '../events/eventDiscoveryValues';
+import { MAX_GUESTS_PER_ACTION } from '../events/nlEventParser';
 import { matchAttendeeByName } from '../events/russianNames';
 import { isManualGuestOf } from './rosterGrouping';
 
 export { isManualGuestOf } from './rosterGrouping';
 
 export type AttendanceAction =
-  | { kind: 'register' | 'add_guest'; name: string }
+  | { kind: 'register' | 'add_guest'; name: string; guests?: number }
   | { kind: 'manual_add'; name: string; guests?: number }
   | { kind: 'manual_add_guests'; name: string; guests: number }
   | { kind: 'manual_remove'; name: string; attendeeId?: number; guests?: number }
-  | { kind: 'unregister' | 'remove_guest' };
+  | { kind: 'unregister' }
+  | { kind: 'remove_guest'; guests?: number };
 
 export interface UpcomingRegisteredEvent {
   id: number;
@@ -58,6 +60,7 @@ export interface AttendanceResult {
   maxAttendees?: number;
   replayed: boolean;
   matchedName?: string;
+  alreadyRegisteredHost?: boolean;
 }
 
 interface Attendee {
@@ -254,15 +257,12 @@ export class AttendanceService {
       throw new Error('Invalid attendee name');
     }
 
-    const guests =
-      (action.kind === 'manual_add' ||
-        action.kind === 'manual_add_guests' ||
-        action.kind === 'manual_remove') &&
-      action.guests !== undefined
-        ? action.guests
-        : undefined;
+    const guests = 'guests' in action && action.guests !== undefined ? action.guests : undefined;
 
-    if (guests !== undefined && (!Number.isInteger(guests) || guests < 1 || guests > 10)) {
+    if (
+      guests !== undefined &&
+      (!Number.isInteger(guests) || guests < 1 || guests > MAX_GUESTS_PER_ACTION)
+    ) {
       throw new Error('Invalid guest count');
     }
 
@@ -355,11 +355,7 @@ export class AttendanceService {
           saved.action.kind !== action.kind ||
           ('name' in saved.action ? saved.action.name : undefined) !==
             ('name' in action ? action.name : undefined) ||
-          (saved.action.kind === 'manual_add' ||
-          saved.action.kind === 'manual_add_guests' ||
-          saved.action.kind === 'manual_remove'
-            ? saved.action.guests
-            : undefined) !== guests ||
+          ('guests' in saved.action ? saved.action.guests : undefined) !== guests ||
           saved.admin_source !== review.actor.adminSource
         ) {
           throw new DraftInputError('Предпросмотр устарел. Запросите действие ещё раз.');
@@ -428,6 +424,7 @@ export class AttendanceService {
       let added: Attendee[] = [];
       let matchedName: string | undefined;
       let guestHostTarget: Attendee | undefined;
+      let alreadyRegisteredHost = false;
 
       const adding = ['register', 'add_guest', 'manual_add', 'manual_add_guests'].includes(
         action.kind,
@@ -436,12 +433,24 @@ export class AttendanceService {
       const seatsNeeded =
         action.kind === 'manual_add'
           ? 1 + (guests ?? 0)
-          : action.kind === 'manual_add_guests'
-            ? (guests ?? 1)
-            : 1;
+          : action.kind === 'register'
+            ? own && guests
+              ? guests
+              : 1 + (guests ?? 0)
+            : action.kind === 'manual_add_guests' || action.kind === 'add_guest'
+              ? (guests ?? 1)
+              : 1;
 
       if (action.kind === 'register' && own) {
-        status = 'already_registered';
+        if (guests !== undefined) {
+          if (rows.length + seatsNeeded > event.max_attendees) {
+            status = 'full';
+          } else {
+            alreadyRegisteredHost = true;
+          }
+        } else {
+          status = 'already_registered';
+        }
       } else if (['unregister', 'add_guest', 'remove_guest'].includes(action.kind) && !own) {
         status = 'not_registered';
       } else if (
@@ -472,10 +481,10 @@ export class AttendanceService {
             row.guest_of_user_id === String(request.actorId),
         );
       } else if (action.kind === 'remove_guest') {
-        const guest = rows.filter((row) => row.guest_of_user_id === String(request.actorId)).pop();
+        const ownGuests = rows.filter((row) => row.guest_of_user_id === String(request.actorId));
 
-        if (guest) {
-          removed = [guest];
+        if (ownGuests.length) {
+          removed = ownGuests.slice(-(guests ?? 1));
         } else {
           status = 'no_guest';
         }
@@ -596,9 +605,66 @@ export class AttendanceService {
 
             added.push(...inserted);
           }
+        } else if (action.kind === 'add_guest') {
+          const guestCount = guests ?? 1;
+          const guestName = `${own!.name} (+1)`;
+
+          for (let i = 0; i < guestCount; i++) {
+            const inserted = (
+              await client.query<Attendee>(
+                `INSERT INTO attendees (event_id, user_id, guest_of_user_id, name)
+              VALUES ($1, $2, $3, $4) RETURNING id, user_id, guest_of_user_id, name`,
+                [request.eventId, null, request.actorId, guestName],
+              )
+            ).rows;
+
+            added.push(...inserted);
+          }
+        } else if (action.kind === 'register') {
+          if (alreadyRegisteredHost && own) {
+            const guestCount = guests ?? 0;
+            const guestName = `${own.name} (+1)`;
+
+            for (let i = 0; i < guestCount; i++) {
+              const inserted = (
+                await client.query<Attendee>(
+                  `INSERT INTO attendees (event_id, user_id, guest_of_user_id, name)
+                VALUES ($1, $2, $3, $4) RETURNING id, user_id, guest_of_user_id, name`,
+                  [request.eventId, null, request.actorId, guestName],
+                )
+              ).rows;
+
+              added.push(...inserted);
+            }
+          } else {
+            const displayName = nickname ?? name;
+
+            const insertedSelf = (
+              await client.query<Attendee>(
+                `INSERT INTO attendees (event_id, user_id, guest_of_user_id, name)
+              VALUES ($1, $2, $3, $4) RETURNING id, user_id, guest_of_user_id, name`,
+                [request.eventId, request.actorId, null, displayName],
+              )
+            ).rows;
+
+            added.push(...insertedSelf);
+
+            const guestCount = guests ?? 0;
+
+            for (let i = 0; i < guestCount; i++) {
+              const insertedGuest = (
+                await client.query<Attendee>(
+                  `INSERT INTO attendees (event_id, user_id, guest_of_user_id, name)
+                VALUES ($1, $2, $3, $4) RETURNING id, user_id, guest_of_user_id, name`,
+                  [request.eventId, null, request.actorId, `${displayName} (+1)`],
+                )
+              ).rows;
+
+              added.push(...insertedGuest);
+            }
+          }
         } else {
-          const displayName =
-            action.kind === 'add_guest' ? `${own!.name} (+1)` : (nickname ?? name);
+          const displayName = nickname ?? name;
 
           added = (
             await client.query<Attendee>(
@@ -624,6 +690,7 @@ export class AttendanceService {
         maxAttendees: event.max_attendees,
         replayed: false,
         ...(matchedName ? { matchedName } : {}),
+        ...(alreadyRegisteredHost ? { alreadyRegisteredHost: true } : {}),
       };
 
       const operation = await client.query<{ id: string }>(
