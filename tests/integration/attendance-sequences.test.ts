@@ -218,7 +218,11 @@ it.each([1, 17, 42, 101, 1009, 65537])(
       const name = names[next(names.length)];
 
       const action: AttendanceAction =
-        kind === 'unregister' || kind === 'remove_guest' ? { kind } : { kind, name };
+        kind === 'unregister' || kind === 'remove_guest'
+          ? { kind }
+          : kind === 'manual_add_guests'
+            ? { kind, name, guests: 1 }
+            : { kind, name };
 
       const request: AttendanceRequest = {
         ...base,

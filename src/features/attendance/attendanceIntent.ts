@@ -9,8 +9,13 @@ export function attendanceAction(
   admin: boolean,
   actorName: string,
   request: string,
+  knownNames: readonly string[] = [],
 ): AttendanceAction {
-  if (input.kind === 'manual_add' || input.kind === 'manual_remove') {
+  if (
+    input.kind === 'manual_add' ||
+    input.kind === 'manual_add_guests' ||
+    input.kind === 'manual_remove'
+  ) {
     if (!admin) {
       throw new DraftInputError('Управлять другими участниками может только администратор.');
     }
@@ -29,11 +34,19 @@ export function attendanceAction(
     const rawName = parsed.name.trim();
 
     const name = input.kind === 'manual_add' ? normalizeRussianNameToNominative(rawName) : rawName;
-    const guests = input.guests ?? parsed.guests;
+
+    const guests =
+      input.guests ?? parsed.guests ?? (input.kind === 'manual_add_guests' ? 1 : undefined);
+
+    const groundedInKnown = knownNames.some(
+      (known) => isNameGroundedInRequest(rawName, known) || isNameGroundedInRequest(name, known),
+    );
 
     if (
       !name ||
-      (!isNameGroundedInRequest(rawName, request) && !isNameGroundedInRequest(name, request))
+      (!isNameGroundedInRequest(rawName, request) &&
+        !isNameGroundedInRequest(name, request) &&
+        !groundedInKnown)
     ) {
       throw new DraftInputError('Укажите точное имя участника.');
     }
@@ -44,6 +57,10 @@ export function attendanceAction(
 
     if (input.kind === 'manual_add') {
       return guests ? { kind: 'manual_add', name, guests } : { kind: 'manual_add', name };
+    }
+
+    if (input.kind === 'manual_add_guests') {
+      return { kind: 'manual_add_guests', name, guests: guests ?? 1 };
     }
 
     return guests ? { kind: 'manual_remove', name, guests } : { kind: 'manual_remove', name };

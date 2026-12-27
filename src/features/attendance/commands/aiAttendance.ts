@@ -6,6 +6,14 @@ import type { EventIntent } from '../../../ai/eventIntent';
 import { AiError } from '../../../ai/eventIntent';
 import { attendanceAction } from '../attendanceIntent';
 import { interpretEvent } from '../../../ai/gemini';
+import {
+  aiRateLimiter,
+  assertSafeNlInputLength,
+  enforceIntentRbac,
+  isDirectPromptInjection,
+  sanitizeNlInput,
+} from '../../../ai/aiGuardrails';
+import { conversationMemory } from '../../../ai/conversationMemory';
 import { attendanceReviews } from '../attendanceReviews';
 import type { AttendanceActor, AttendanceEvent } from '../attendanceReviewService';
 import { attendance } from '../attendance';
@@ -24,6 +32,7 @@ import { mentionsBot } from '../../../utils/botMention';
 import { chatTopic } from '../../organisations/organisation';
 import { adminSessions } from '../../administration/adminSessions';
 import { eventDiscovery } from '../../events/eventDiscovery';
+import { playerProfiles } from '../../profiles/playerProfiles';
 import { updateAttendeeList } from '../../../utils/updateList';
 import { logger } from '../../../utils/logger';
 
@@ -99,6 +108,14 @@ function formatGuestsCount(count: number): string {
   return `+${count} ${count === 1 ? 'гость' : count <= 4 ? 'гостя' : 'гостей'}`;
 }
 
+function formatAddedGuestsPhrase(count: number): string {
+  if (count === 1) {
+    return 'Добавлен 1 гость';
+  }
+
+  return `Добавлено ${count} ${count <= 4 ? 'гостя' : 'гостей'}`;
+}
+
 function formatRemovedGuestsPhrase(count: number): string {
   if (count === 1) {
     return 'Убран 1 гость';
@@ -116,6 +133,10 @@ function formatImmediateResult(
   const summary = attendanceMessage(result, action.kind);
 
   if (result.status !== 'changed') {
+    if (result.status === 'not_present' && action.kind === 'manual_add_guests') {
+      return `${header}\n\n${action.name} ещё не записан(а) на эту игру.`;
+    }
+
     if (
       result.status === 'no_guest' &&
       action.kind === 'manual_remove' &&
@@ -136,6 +157,13 @@ function formatImmediateResult(
     const guestSuffix = action.guests ? ` (${formatGuestsCount(action.guests)})` : '';
 
     return `${header}\n\n✅ ${action.name}${guestSuffix} добавлен(а) на игру${capacity}.`;
+  }
+
+  if (action.kind === 'manual_add_guests') {
+    const displayName = result.matchedName ?? action.name;
+    const addedCount = Math.max(1, result.after - result.before);
+
+    return `${header}\n\n✅ ${formatAddedGuestsPhrase(addedCount)} к ${displayName}${capacity}.`;
   }
 
   if (action.kind === 'manual_remove') {
@@ -284,6 +312,7 @@ export async function handleAiAttendance(
   request: string,
   actor = currentActor(ctx),
   events?: AttendanceEvent[],
+  knownNames: readonly string[] = [],
 ): Promise<boolean> {
   if (intent.action !== 'attendance' && intent.action !== 'clarify') {
     return false;
@@ -292,12 +321,6 @@ export async function handleAiAttendance(
   if (!actor) {
     throw new DraftInputError('Чат не настроен для регистрации.');
   }
-
-  const available = events ?? (await attendanceReviews.events(actor));
-
-  const explicitSelected = intent.eventRef
-    ? available[Number(intent.eventRef.slice(1)) - 1]
-    : undefined;
 
   if (
     intent.action === 'attendance' &&
@@ -317,6 +340,97 @@ export async function handleAiAttendance(
     ctx.adminSession = await adminSessions.change(ctx.adminSession, { form: null });
   }
 
+  // Bulk self-unregister across all active upcoming games for the current actor.
+  if (
+    intent.action === 'attendance' &&
+    intent.attendance?.kind === 'unregister' &&
+    intent.attendance.allUpcoming
+  ) {
+    if (intent.attendance.name) {
+      throw new DraftInputError(
+        'Эта операция относится только к вашей записи, без имени другого участника.',
+      );
+    }
+
+    const existing = await attendanceReviews.get(actor);
+
+    if (existing) {
+      await attendanceReviews.cancel(actor, existing.id);
+    }
+
+    const registeredEvents = await attendance.upcomingRegisteredEvents(
+      actor.organisationId,
+      actor.actorId,
+    );
+
+    if (!registeredEvents.length) {
+      await ctx.reply('У вас нет активных записей на предстоящие игры.', {
+        message_thread_id: actor.topicId || undefined,
+      });
+
+      return true;
+    }
+
+    const removedLines: string[] = [];
+
+    for (const ev of registeredEvents) {
+      const result = await attendance.change({
+        organisationId: actor.organisationId,
+        eventId: ev.id,
+        actorId: actor.actorId,
+        actorName: `${ctx.from!.first_name} ${ctx.from!.last_name || ''}`.trim(),
+        actorUsername: ctx.from!.username,
+        requestKey: `ai-attendance:${ctx.me.id}:${ctx.update.update_id}:${ev.id}`,
+        source: {
+          chatId: Number(ev.chat_id),
+          topicId: ev.topic_id,
+          messageId: ev.message_id,
+        },
+        action: { kind: 'unregister' },
+      });
+
+      if (result.status === 'changed') {
+        await updateAttendeeList(
+          ctx,
+          ev.id,
+          Number(ev.chat_id),
+          ev.message_id,
+          actor.organisationId,
+        );
+
+        const removedGuests = Math.max(0, result.before - result.after - 1);
+        const guestNote = removedGuests > 0 ? ` (${formatGuestsCount(removedGuests)})` : '';
+
+        removedLines.push(`• ${formatEventHeading(ev)}${guestNote}`);
+      }
+    }
+
+    if (!removedLines.length) {
+      await ctx.reply('У вас нет активных записей на предстоящие игры.', {
+        message_thread_id: actor.topicId || undefined,
+      });
+
+      return true;
+    }
+
+    const summaryHeader =
+      removedLines.length === 1
+        ? '✅ Ваша запись отменена:'
+        : `✅ Ваша запись отменена на ${removedLines.length} играх:`;
+
+    await ctx.reply(`${summaryHeader}\n${removedLines.join('\n')}`, {
+      message_thread_id: actor.topicId || undefined,
+    });
+
+    return true;
+  }
+
+  const available = events ?? (await attendanceReviews.events(actor));
+
+  const explicitSelected = intent.eventRef
+    ? available[Number(intent.eventRef.slice(1)) - 1]
+    : undefined;
+
   const missingManualName =
     actor.adminSource && intent.attendance?.kind.startsWith('manual_') && !intent.attendance.name;
 
@@ -330,6 +444,7 @@ export async function handleAiAttendance(
         actor.adminSource,
         `${ctx.from!.first_name} ${ctx.from!.last_name || ''}`.trim(),
         request,
+        knownNames,
       );
     } catch (error) {
       if (!(error instanceof DraftInputError)) {
@@ -791,17 +906,33 @@ export function aiAttendance(config: AppConfig['ai'], mode: 'all' | 'review' | '
         throw new AiError('ai_unavailable');
       }
 
+      const cleanInput = sanitizeNlInput(input);
+
+      if (!cleanInput) {
+        return;
+      }
+
+      assertSafeNlInputLength(cleanInput);
+
+      if (isDirectPromptInjection(cleanInput)) {
+        throw new DraftInputError(
+          'Запросите одно действие: запись, отмену записи или добавление/удаление одного гостя.',
+        );
+      }
+
       const baseReviewRequest = review ? decodePendingAction(review.request).request : '';
 
       const request =
         responding ||
         (actor.adminSource && review && !review.action && ctx.chat?.type === 'private')
-          ? `${baseReviewRequest}\nУточнение: ${input}`
-          : input;
+          ? `${baseReviewRequest}\nУточнение: ${cleanInput}`
+          : cleanInput;
 
       if (request.length > 3000) {
         throw new DraftInputError('Запрос слишком длинный.');
       }
+
+      aiRateLimiter.consume(actor.actorId, actor.adminSource);
 
       try {
         progressId = (
@@ -838,8 +969,19 @@ export function aiAttendance(config: AppConfig['ai'], mode: 'all' | 'review' | '
                 row.message_id === reply?.message_id,
             );
 
-      const intent = await interpretEvent(config, request, {
+      const actorProfile = await Promise.resolve(playerProfiles.get(actor.actorId)).catch(() => ({
+        nickname: null,
+      }));
+      const recentTurns = conversationMemory.getRecent(actor.chatId, actor.actorId);
+
+      const rawIntent = await interpretEvent(config, request, {
         participantOnly: !actor.adminSource,
+        actor: {
+          name: sanitizeNlInput(`${ctx.from!.first_name} ${ctx.from!.last_name || ''}`),
+          nickname: actorProfile?.nickname ? sanitizeNlInput(actorProfile.nickname) : null,
+          username: ctx.from!.username ? sanitizeNlInput(ctx.from!.username) : null,
+        },
+        ...(recentTurns.length ? { recentTurns } : {}),
         today: torontoDate(),
         now: new Date().toISOString(),
         venues: [],
@@ -855,6 +997,8 @@ export function aiAttendance(config: AppConfig['ai'], mode: 'all' | 'review' | '
         repliedEventRef: replyIndex >= 0 ? `E${replyIndex + 1}` : null,
       });
 
+      const intent = enforceIntentRbac(rawIntent, actor.adminSource ? 'admin' : 'participant');
+
       if (intent.action !== 'attendance' && intent.action !== 'clarify') {
         throw new DraftInputError(
           'Запросите одно действие: запись, отмену записи или добавление/удаление одного гостя. Управление — в настроенном admin-чате; профиль — в личном чате.',
@@ -862,6 +1006,14 @@ export function aiAttendance(config: AppConfig['ai'], mode: 'all' | 'review' | '
       }
 
       await handleAiAttendance(ctx, intent, request, actor, events);
+
+      if (intent.action === 'attendance') {
+        conversationMemory.record(actor.chatId, actor.actorId, {
+          user: cleanInput,
+          botAction: `attendance:${intent.attendance?.kind ?? 'unknown'}`,
+          eventRefHint: intent.eventRef,
+        });
+      }
     } catch (error) {
       logger.warn('AI attendance request rejected or failed', {
         error,

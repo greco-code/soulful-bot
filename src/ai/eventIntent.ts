@@ -74,10 +74,12 @@ export const eventIntent = z.strictObject({
         'add_guest',
         'remove_guest',
         'manual_add',
+        'manual_add_guests',
         'manual_remove',
       ]),
       name: z.string().min(1).max(100).optional(),
       guests: z.number().int().min(1).max(10).optional(),
+      allUpcoming: z.boolean().optional(),
     })
     .nullable()
     .optional(),
@@ -202,6 +204,8 @@ export interface EventChoices {
   participantOnly?: boolean;
   profileOnly?: boolean;
   now?: string;
+  actor?: { name: string; nickname: string | null; username: string | null };
+  recentTurns?: { user: string; botAction: string; eventRefHint?: string | null }[];
   organisations?: { ref: string; name: string }[];
   people?: { ref: string; name: string; username: string | null; admin: boolean }[];
   currentChat?: { name: string; topic: boolean };
@@ -218,6 +222,7 @@ export interface EventChoices {
     startsAt: string | null;
     endsAt: string | null;
     cancelled?: boolean;
+    hosts?: string[];
   }[];
   repliedEventRef: string | null;
   contextEventRef?: string | null;
@@ -276,7 +281,9 @@ export function parseEventIntent(value: unknown): EventIntent {
         intent.startTime ||
         intent.endTime ||
         intent.venueRef)) ||
-    (intent.attendance && !['attendance', 'clarify'].includes(intent.action)) ||
+    (intent.attendance &&
+      (!['attendance', 'clarify'].includes(intent.action) ||
+        (intent.attendance.allUpcoming && intent.attendance.kind !== 'unregister'))) ||
     (intent.eventPatch && !['create_event', 'edit_event', 'clarify'].includes(intent.action)) ||
     (intent.setup &&
       ![

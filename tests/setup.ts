@@ -46,6 +46,7 @@ jest.mock('../src/features/profiles/playerProfiles', () => ({
     rememberAiReview: jest.fn(),
     resolveAiReview: jest.fn(),
     cancel: jest.fn(),
+    affectedUpcomingPosts: jest.fn(async () => []),
   },
 }));
 jest.mock('../src/db/db', () => ({ getDbClient: jest.fn(async () => database) }));
@@ -54,7 +55,21 @@ export const network = jest.fn(() => {
   throw new Error('Unexpected network call');
 });
 jest.mock('node-fetch', () => ({ __esModule: true, default: network }));
-afterEach(() => expect(network).not.toHaveBeenCalled());
+afterEach(() => {
+  expect(network).not.toHaveBeenCalled();
+
+  // Keep in-memory AI rate limits and conversation memory isolated between unit tests.
+  const { resetAiRateLimiter } = require('../src/ai/aiGuardrails') as {
+    resetAiRateLimiter: () => void;
+  };
+
+  const { conversationMemory } = require('../src/ai/conversationMemory') as {
+    conversationMemory: { clear: () => void };
+  };
+
+  resetAiRateLimiter();
+  conversationMemory.clear();
+});
 
 jest.mock('../src/features/organisations/organisations', () => ({
   organisations: {
@@ -79,6 +94,7 @@ jest.mock('../src/features/attendance/attendance', () => ({
     history: jest.fn(),
     guestCount: jest.fn(async () => 0),
     eventState: jest.fn(async () => null),
+    upcomingRegisteredEvents: jest.fn(async () => []),
   },
 }));
 
@@ -103,6 +119,7 @@ jest.mock('../src/features/events/eventDiscovery', () => ({
   eventDiscovery: {
     attendanceSummary: jest.fn(),
     roster: jest.fn(),
+    hostNames: jest.fn(async () => new Map()),
     removableAttendees: jest.fn(),
     attendeeById: jest.fn(),
     list: jest.fn(),

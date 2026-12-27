@@ -19,7 +19,6 @@ import {
   extractExplicitCapacity,
   extractExplicitPrice,
   extractExplicitTimeRange,
-  matchDirectDeleteVenueRequest,
   matchVenueFromText,
   resolveNlEventTarget,
 } from '../../events/nlEventParser';
@@ -167,9 +166,15 @@ export async function dispatchAiAction(
     ['show_notifications', 'set_notifications', 'show_pins', 'set_pins'].includes(intent.action) &&
     intent.deliveryScope === 'event';
 
+  const isBulkUnregister =
+    intent.action === 'attendance' &&
+    intent.attendance?.kind === 'unregister' &&
+    Boolean(intent.attendance.allUpcoming);
+
   const shouldResolveTarget =
     owner &&
     configuration &&
+    !isBulkUnregister &&
     ((EVENT_TARGETED_ACTIONS.has(intent.action) &&
       !['show_notifications', 'set_notifications', 'show_pins', 'set_pins'].includes(
         intent.action,
@@ -255,6 +260,7 @@ export async function dispatchAiAction(
       request,
       undefined,
       available,
+      context.knownNames,
     );
 
     return;
@@ -364,20 +370,13 @@ export async function dispatchAiAction(
     }
 
     if (!targetVenue) {
-      const parsed = matchDirectDeleteVenueRequest(latestInput);
-      const matched = matchVenueFromText(parsed.venueQuery || latestInput, venues);
+      const matched = matchVenueFromText(latestInput, venues);
 
       if (matched.length === 1) {
         targetVenue = matched[0];
       } else if (matched.length > 1) {
         throw new DraftInputError(
           `Найдено несколько площадок: ${matched.map((row) => row.name).join(', ')}. Укажите точное название.`,
-        );
-      } else if (parsed.venueQuery) {
-        const list = venues.map((row) => row.name).join(', ') || 'площадок пока нет';
-
-        throw new DraftInputError(
-          `Площадка «${parsed.venueQuery}» не найдена. Доступные площадки: ${list}.`,
         );
       } else {
         const list = venues.map((row) => row.name).join(', ') || 'площадок пока нет';

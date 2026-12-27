@@ -448,6 +448,21 @@ export async function playerCallback(ctx: BotContext): Promise<void> {
 
       if (sub === 'delok') {
         await playerProfiles.save(userId, null);
+
+        if (typeof playerProfiles.affectedUpcomingPosts === 'function') {
+          const posts = await playerProfiles.affectedUpcomingPosts(userId);
+
+          for (const post of posts) {
+            await updateAttendeeList(
+              ctx,
+              post.eventId,
+              post.chatId,
+              post.messageId,
+              post.organisationId,
+            );
+          }
+        }
+
         await answer('Ник удалён');
         await showPlayerNickname(ctx, '✅ Ник удалён');
 

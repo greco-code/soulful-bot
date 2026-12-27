@@ -8,6 +8,8 @@ import { EventDraftService } from '../../src/features/events/eventDraftService';
 import { EventDiscoveryService } from '../../src/features/events/eventDiscoveryService';
 import { AttendanceService } from '../../src/features/attendance/attendanceService';
 import { interpretEvent } from '../../src/ai/gemini';
+import { resetAiRateLimiter } from '../../src/ai/aiGuardrails';
+import { conversationMemory } from '../../src/ai/conversationMemory';
 
 jest.mock('../../src/db/db', () => ({ pool, getDbClient: () => pool.connect() }));
 jest.mock('../../src/utils/logger', () => ({
@@ -158,6 +160,8 @@ async function resetData(): Promise<void> {
   await organisations.bootstrapAppAdmin(admin.id);
 
   orgId = await organisations.create(admin.id, 'Soulful Mafclub', admin.id);
+  resetAiRateLimiter();
+  conversationMemory.clear();
 
   await pool.query(
     `INSERT INTO known_users (user_id, display_name, username) VALUES ($1, 'Анна', 'anna_p')`,
@@ -401,6 +405,17 @@ describe('Pass 6 PostgreSQL integration regressions', () => {
     });
 
     // 1/3 taken -> adding "Тест Игрок +1" executes immediately and takes 2 slots -> 3/3 full
+    jest.mocked(interpretEvent).mockResolvedValueOnce({
+      action: 'attendance',
+      venueRef: null,
+      eventRef: 'E1',
+      date: null,
+      endDate: null,
+      startTime: null,
+      endTime: null,
+      missing: null,
+      attendance: { kind: 'manual_add', name: 'Тест Игрок', guests: 1 },
+    });
     await sendAdminDm('Добавь Тест Игрок +1 на игру 28 декабря 2029');
 
     expect(await attendeeNames(dec28Id)).toEqual(['Анна', 'Тест Игрок', 'Тест Игрок (+1)']);
@@ -420,6 +435,17 @@ describe('Pass 6 PostgreSQL integration regressions', () => {
 
     // P6-BUG-03: Natural Russian roster query returns all 3 attendees
     calls = [];
+    jest.mocked(interpretEvent).mockResolvedValueOnce({
+      action: 'attendance_query',
+      venueRef: null,
+      eventRef: 'E1',
+      date: null,
+      endDate: null,
+      startTime: null,
+      endTime: null,
+      missing: null,
+      attendanceQuery: { kind: 'roster', page: 0 },
+    });
     await sendAdminDm('кто записан на игру 28 декабря 2029?');
 
     const dm = allDmTexts();
@@ -431,6 +457,17 @@ describe('Pass 6 PostgreSQL integration regressions', () => {
 
     // Direct Russian remove works immediately without reply_to_message or Да/Нет confirmation
     calls = [];
+    jest.mocked(interpretEvent).mockResolvedValueOnce({
+      action: 'attendance',
+      venueRef: null,
+      eventRef: 'E1',
+      date: null,
+      endDate: null,
+      startTime: null,
+      endTime: null,
+      missing: null,
+      attendance: { kind: 'manual_remove', name: 'Анна' },
+    });
     await sendAdminDm('Убери Анна с игры 28 декабря 2029');
 
     expect(await attendeeNames(dec28Id)).toEqual(['Тест Игрок', 'Тест Игрок (+1)']);
@@ -458,6 +495,16 @@ describe('Pass 6 PostgreSQL integration regressions', () => {
 
     // 2. Direct cancel for Dec 28 resolves ONLY dec28Id and leaves dec27Id active
     calls = [];
+    jest.mocked(interpretEvent).mockResolvedValueOnce({
+      action: 'cancel_event',
+      venueRef: null,
+      eventRef: 'E2',
+      date: '2029-12-28',
+      endDate: null,
+      startTime: null,
+      endTime: null,
+      missing: null,
+    });
     await sendAdminDm('отмени игру 28 декабря 2029');
 
     const cancelConfirm = findCallback(
@@ -551,16 +598,46 @@ describe('Pass 6 PostgreSQL integration regressions', () => {
     await createEvent('2029-12-28', '20:00', '23:30', venue2Id);
 
     // 1. Default venue blocked
+    jest.mocked(interpretEvent).mockResolvedValueOnce({
+      action: 'delete_venue',
+      venueRef: 'V1',
+      eventRef: null,
+      date: null,
+      endDate: null,
+      startTime: null,
+      endTime: null,
+      missing: null,
+    });
     await sendAdminDm('удали площадку 50 High Park Ave');
     expect(allDmTexts()).toContain('по умолчанию');
 
     // 2. Venue with active upcoming game blocked
     calls = [];
+    jest.mocked(interpretEvent).mockResolvedValueOnce({
+      action: 'delete_venue',
+      venueRef: 'V2',
+      eventRef: null,
+      date: null,
+      endDate: null,
+      startTime: null,
+      endTime: null,
+      missing: null,
+    });
     await sendAdminDm('удали площадку 90 Stadium Road');
     expect(allDmTexts()).toContain('предстоящих играх');
 
     // 3. Unused venue opens 2-step confirm and deletes cleanly from Postgres
     calls = [];
+    jest.mocked(interpretEvent).mockResolvedValueOnce({
+      action: 'delete_venue',
+      venueRef: 'V3',
+      eventRef: null,
+      date: null,
+      endDate: null,
+      startTime: null,
+      endTime: null,
+      missing: null,
+    });
     await sendAdminDm('удали площадку [QA-TEST] AI Lounge');
 
     const deleteConfirm = findCallback((t) => t.includes('Удалить площадку'));
@@ -578,6 +655,17 @@ describe('Pass 6 PostgreSQL integration regressions', () => {
     const dec31Id = await createEvent('2029-12-31', '19:00', '23:00', venue1Id, 8);
 
     // 1. Add manual player +1 via NL (executes immediately)
+    jest.mocked(interpretEvent).mockResolvedValueOnce({
+      action: 'attendance',
+      venueRef: null,
+      eventRef: 'E1',
+      date: '2029-12-31',
+      endDate: null,
+      startTime: null,
+      endTime: null,
+      missing: null,
+      attendance: { kind: 'manual_add', name: 'Тест Игрок', guests: 1 },
+    });
     await sendAdminDm('Добавь Тест Игрок +1 на игру 31 декабря 2029');
 
     expect(await attendeeNames(dec31Id)).toEqual(['Тест Игрок', 'Тест Игрок (+1)']);
@@ -603,6 +691,17 @@ describe('Pass 6 PostgreSQL integration regressions', () => {
 
     // 2. Remove manual player via NL -> MUST cascade-delete Тест Игрок (+1) immediately (0/8, zero orphans!)
     calls = [];
+    jest.mocked(interpretEvent).mockResolvedValueOnce({
+      action: 'attendance',
+      venueRef: null,
+      eventRef: 'E1',
+      date: '2029-12-31',
+      endDate: null,
+      startTime: null,
+      endTime: null,
+      missing: null,
+      attendance: { kind: 'manual_remove', name: 'Тест Игрок' },
+    });
     await sendAdminDm('Убери Тест Игрок с игры 31 декабря 2029');
 
     expect(await attendeeNames(dec31Id)).toEqual([]);

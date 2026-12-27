@@ -16,7 +16,18 @@ jest.mock('../../src/utils/logger', () => ({
   logger: { info: jest.fn(), warn: jest.fn(), error: jest.fn(), debug: jest.fn() },
 }));
 jest.mock('../../src/ai/gemini', () => ({
-  interpretEvent: jest.fn(),
+  interpretEvent: jest.fn(
+    async (_config, _request, choices: { repliedEventRef?: string | null }) => ({
+      action: 'cancel_event',
+      venueRef: null,
+      eventRef: choices?.repliedEventRef ?? null,
+      date: null,
+      endDate: null,
+      startTime: null,
+      endTime: null,
+      missing: null,
+    }),
+  ),
 }));
 jest.mock('node-fetch', () => () => {
   throw new Error('Integration tests must not contact Telegram');

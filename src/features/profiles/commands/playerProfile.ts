@@ -1,9 +1,23 @@
 import { DraftInputError } from '../../../utils/input';
 import type { BotContext } from '../../../types/index';
 import type { AppConfig } from '../../../config/config';
+import { updateAttendeeList } from '../../../utils/updateList';
 import { handleProfileAi, resolveProfileReview } from './aiProfile';
 import { playerProfiles } from '../playerProfiles';
 import { validateNickname } from '../playerProfileService';
+
+export async function refreshUserUpcomingRosters(ctx: BotContext, userId: number): Promise<void> {
+  if (typeof playerProfiles.affectedUpcomingPosts !== 'function') {
+    return;
+  }
+
+  const posts = await playerProfiles.affectedUpcomingPosts(userId);
+
+  for (const post of posts) {
+    await updateAttendeeList(ctx, post.eventId, post.chatId, post.messageId, post.organisationId);
+  }
+}
+
 import {
   isBotAdmin,
   showPlayerHelp,
@@ -58,6 +72,7 @@ export async function profileCallback(ctx: BotContext): Promise<void> {
 
       if (action === 'profile:clear') {
         await playerProfiles.save(userId, null);
+        await refreshUserUpcomingRosters(ctx, userId);
         ctx.resultNotice = '✅ Ник удалён';
       } else {
         await playerProfiles.cancel(userId);
@@ -134,6 +149,7 @@ export async function handlePendingProfileInput(ctx: BotContext): Promise<boolea
         throw new DraftInputError('Вопрос устарел. Откройте /profile и попробуйте снова.');
       }
 
+      await refreshUserUpcomingRosters(ctx, userId);
       ctx.resultNotice = `✅ Ник сохранён: ${cleaned}`;
       await profileMenu(ctx, promptId);
     } catch (validationError) {

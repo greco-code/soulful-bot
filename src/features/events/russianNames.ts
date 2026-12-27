@@ -45,8 +45,22 @@ const MASCULINE_OBLIQUE_TO_NOMINATIVE: Record<string, string> = {
   дениса: 'Денис',
   джона: 'Джон',
   джорджа: 'Джордж',
+  джорджу: 'Джордж',
+  джорджем: 'Джордж',
   джека: 'Джек',
   джейсона: 'Джейсон',
+  веспера: 'Веспер',
+  весперу: 'Веспер',
+  веспером: 'Веспер',
+  алину: 'Алина',
+  алины: 'Алина',
+  алине: 'Алина',
+  алиной: 'Алина',
+  анну: 'Анна',
+  анны: 'Анна',
+  анне: 'Анна',
+  максиму: 'Максим',
+  максимом: 'Максим',
   диму: 'Дима',
   димы: 'Дима',
   дмитрия: 'Дмитрий',
@@ -475,11 +489,22 @@ export function isNameGroundedInRequest(candidateName: string, request: string):
 }
 
 export function matchAttendeeByName<
-  T extends { name: string; user_id?: string | null; guest_of_user_id?: string | null },
+  T extends {
+    name: string;
+    user_id?: string | null;
+    guest_of_user_id?: string | null;
+    aliases?: readonly string[];
+  },
 >(rows: readonly T[], query: string): T[] {
   const needle = query.trim();
 
   if (!needle) {
+    return [];
+  }
+
+  const normalizedNeedle = needle.startsWith('@') ? needle.slice(1).trim() : needle;
+
+  if (!normalizedNeedle) {
     return [];
   }
 
@@ -498,26 +523,56 @@ export function matchAttendeeByName<
 
   const pool = primaryRows.length ? primaryRows : [...rows];
 
+  const rowCandidates = (row: T): string[] => {
+    const out: string[] = [];
+    const seen = new Set<string>();
+
+    for (const raw of [row.name, ...(row.aliases ?? [])]) {
+      const cleaned = raw?.trim();
+
+      if (!cleaned) {
+        continue;
+      }
+
+      const stripped = cleaned.startsWith('@') ? cleaned.slice(1).trim() : cleaned;
+
+      if (stripped && !seen.has(stripped)) {
+        seen.add(stripped);
+        out.push(stripped);
+      }
+    }
+
+    return out;
+  };
+
   // Tier 1: Exact match
-  const exact = pool.filter((row) => row.name === needle);
+  const exact = pool.filter((row) =>
+    rowCandidates(row).some((candidate) => candidate === needle || candidate === normalizedNeedle),
+  );
 
   if (exact.length > 0) {
     return exact;
   }
 
   // Tier 2: Case-insensitive match
-  const lowerNeedle = needle.toLocaleLowerCase('ru-RU');
-  const caseMatches = pool.filter((row) => row.name.toLocaleLowerCase('ru-RU') === lowerNeedle);
+  const lowerNeedle = normalizedNeedle.toLocaleLowerCase('ru-RU');
+
+  const caseMatches = pool.filter((row) =>
+    rowCandidates(row).some((candidate) => candidate.toLocaleLowerCase('ru-RU') === lowerNeedle),
+  );
 
   if (caseMatches.length > 0) {
     return caseMatches;
   }
 
   // Tier 3: Normalized Russian nominative match
-  const nomNeedle = normalizeRussianNameToNominative(needle).toLocaleLowerCase('ru-RU');
+  const nomNeedle = normalizeRussianNameToNominative(normalizedNeedle).toLocaleLowerCase('ru-RU');
 
-  const nomMatches = pool.filter(
-    (row) => normalizeRussianNameToNominative(row.name).toLocaleLowerCase('ru-RU') === nomNeedle,
+  const nomMatches = pool.filter((row) =>
+    rowCandidates(row).some(
+      (candidate) =>
+        normalizeRussianNameToNominative(candidate).toLocaleLowerCase('ru-RU') === nomNeedle,
+    ),
   );
 
   if (nomMatches.length > 0) {
@@ -525,31 +580,35 @@ export function matchAttendeeByName<
   }
 
   // Tier 4: Phonetic / transliteration / bilingual equivalence / inflected token match
-  const needleTokens = extractWordTokens(needle);
+  const needleTokens = extractWordTokens(normalizedNeedle);
 
   if (!needleTokens.length) {
     return [];
   }
 
-  const exactTokenCountMatches = pool.filter((row) => {
-    const rowTokens = extractWordTokens(row.name);
+  const exactTokenCountMatches = pool.filter((row) =>
+    rowCandidates(row).some((candidate) => {
+      const rowTokens = extractWordTokens(candidate);
 
-    return (
-      rowTokens.length === needleTokens.length &&
-      needleTokens.every((nt, idx) => tokensEquivalent(nt, rowTokens[idx]))
-    );
-  });
+      return (
+        rowTokens.length === needleTokens.length &&
+        needleTokens.every((nt, idx) => tokensEquivalent(nt, rowTokens[idx]))
+      );
+    }),
+  );
 
   if (exactTokenCountMatches.length > 0) {
     return exactTokenCountMatches;
   }
 
   // Tier 5: First-name / partial token match (e.g. "удали джорджа" matching "George Naifonov")
-  const subsetMatches = pool.filter((row) => {
-    const rowTokens = extractWordTokens(row.name);
+  const subsetMatches = pool.filter((row) =>
+    rowCandidates(row).some((candidate) => {
+      const rowTokens = extractWordTokens(candidate);
 
-    return needleTokens.every((nt) => rowTokens.some((rt) => tokensEquivalent(nt, rt)));
-  });
+      return needleTokens.every((nt) => rowTokens.some((rt) => tokensEquivalent(nt, rt)));
+    }),
+  );
 
   return subsetMatches;
 }

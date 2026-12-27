@@ -381,7 +381,7 @@ export function renderNicknameScreen(
     '🎭 Игровой ник',
     `Текущий ник: ${nickname ?? 'не задан (используется имя Telegram)'}`,
     registeredCount !== undefined ? `Активных записей на игры: ${registeredCount}` : '',
-    'Используется для новых записей. Прошлые списки не меняются.',
+    'Обновляется во всех ваших предстоящих играх и используется для новых записей.',
   ].filter(Boolean);
 
   const keyboard = new InlineKeyboard().text('✏️ Изменить ник', 'p:nick:edit');
@@ -407,7 +407,7 @@ export function renderNicknamePrompt(errorNotice?: string): RenderedPanel {
     errorNotice ? `⚠️ ${errorNotice}` : '',
     '✏️ Изменение игрового ника',
     'Пришлите новый игровой ник одним сообщением (от 1 до 40 символов).',
-    'Используется для новых записей. Прошлые списки не меняются.',
+    'Ник обновится во всех ваших предстоящих играх и будет использоваться для новых записей.',
   ].filter(Boolean);
 
   return {
@@ -421,7 +421,7 @@ export function renderNicknameDeleteConfirm(nickname: string): RenderedPanel {
     text: [
       '🗑 Удалить игровой ник?',
       `Текущий ник: ${nickname}`,
-      'После удаления для новых записей будет использоваться ваше имя в Telegram.',
+      'После удаления во всех предстоящих играх и для новых записей будет использоваться ваше имя в Telegram.',
     ].join('\n\n'),
     keyboard: new InlineKeyboard().text('🗑 Удалить', 'p:nick:delok').text('← Назад', 'p:nick'),
   };

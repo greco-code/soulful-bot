@@ -467,4 +467,44 @@ export class EventDiscoveryService {
       true,
     );
   }
+
+  async hostNames(actor: DraftActor, eventIds: readonly number[]): Promise<Map<number, string[]>> {
+    const ids = [...new Set(eventIds)].filter((id) => Number.isInteger(id) && id > 0).slice(0, 10);
+
+    if (!ids.length) {
+      return new Map();
+    }
+
+    return this.authorised(actor, async (client) => {
+      const rows = (
+        await client.query<{ event_id: number; name: string }>(
+          `SELECT a.event_id, a.name
+           FROM attendees a
+           JOIN events e ON e.id = a.event_id
+           WHERE e.organisation_id = $1
+             AND a.event_id = ANY($2::INTEGER[])
+             AND a.guest_of_user_id IS NULL
+             AND NOT (
+               a.user_id IS NULL
+               AND a.name ~ ' \\(\\+1(?: #[2-9]\\d*)?\\)$'
+             )
+           ORDER BY a.event_id, a.id`,
+          [actor.organisationId, ids],
+        )
+      ).rows;
+
+      const byEvent = new Map<number, string[]>();
+
+      for (const row of rows) {
+        const list = byEvent.get(row.event_id) ?? [];
+
+        if (list.length < 25) {
+          list.push(row.name);
+          byEvent.set(row.event_id, list);
+        }
+      }
+
+      return byEvent;
+    });
+  }
 }

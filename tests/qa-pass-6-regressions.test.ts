@@ -386,19 +386,23 @@ describe('P6-BUG-07 & P6-BUG-06: Universal Toronto-date targeting & zero silent 
     expect(result.status).toBe('ambiguous');
   });
 
-  it('P6-BUG-06: direct "отмени игру 28 декабря" resolves Event #12 without Gemini or reply_to_message', async () => {
-    expect(matchDirectCancelRequest('отмени игру 28 декабря', false)).toEqual({
-      matched: true,
-      explicitEventId: null,
+  it('P6-BUG-06: direct "отмени игру 28 декабря" routes through AI and resolves Event #12 deterministically', async () => {
+    jest.mocked(interpretEvent).mockResolvedValue({
+      action: 'cancel_event',
+      venueRef: null,
+      eventRef: null,
+      date: null,
+      endDate: null,
+      startTime: null,
+      endTime: null,
+      missing: null,
     });
 
     const { ctx } = makeAdminCtx('отмени игру 28 декабря');
 
-    jest.mocked(interpretEvent).mockRejectedValue(new Error('Should not call Gemini'));
-
     await aiEvents(aiConfig)(ctx, jest.fn());
 
-    expect(interpretEvent).not.toHaveBeenCalled();
+    expect(interpretEvent).toHaveBeenCalledTimes(1);
     expect(adminSessions.change).toHaveBeenCalledWith(
       expect.anything(),
       expect.objectContaining({
@@ -426,7 +430,18 @@ describe('P6-BUG-03: Natural Russian roster queries resolve event and return ful
     }
   });
 
-  it('answers "кто записан на игру 28 декабря?" with live roster including manual players and +1', async () => {
+  it('answers "кто записан на игру 28 декабря?" via AI with live roster including manual players and +1', async () => {
+    jest.mocked(interpretEvent).mockResolvedValue({
+      action: 'attendance_query',
+      attendanceQuery: { kind: 'roster', page: 0 },
+      venueRef: null,
+      eventRef: 'E2',
+      date: null,
+      endDate: null,
+      startTime: null,
+      endTime: null,
+      missing: null,
+    });
     jest.mocked(eventDiscovery.event).mockResolvedValue({ ...dec28Event, attendance: 3 });
     jest.mocked(eventDiscovery.roster).mockResolvedValue([
       { name: 'Иван', guest: false, total: 3 },
@@ -438,6 +453,7 @@ describe('P6-BUG-03: Natural Russian roster queries resolve event and return ful
 
     await aiEvents(aiConfig)(ctx, jest.fn());
 
+    expect(interpretEvent).toHaveBeenCalledTimes(1);
     expect(eventDiscovery.roster).toHaveBeenCalledWith(expect.anything(), 12, 0);
 
     const output = sentTexts(telegram);
@@ -463,7 +479,18 @@ describe('P6-BUG-05: Direct Russian roster add (+1) & remove + pending-state cro
     });
   });
 
-  it('handles "Добавь Тест Игрок +1 на игру 28 декабря" and executes 2-slot manual add immediately', async () => {
+  it('handles "Добавь Тест Игрок +1 на игру 28 декабря" via AI and executes 2-slot manual add immediately', async () => {
+    jest.mocked(interpretEvent).mockResolvedValue({
+      action: 'attendance',
+      attendance: { kind: 'manual_add', name: 'Тест Игрок', guests: 1 },
+      venueRef: null,
+      eventRef: 'E2',
+      date: null,
+      endDate: null,
+      startTime: null,
+      endTime: null,
+      missing: null,
+    });
     jest.mocked(attendanceReviews.events).mockResolvedValue([
       {
         id: 5,
@@ -508,6 +535,17 @@ describe('P6-BUG-05: Direct Russian roster add (+1) & remove + pending-state cro
   });
 
   it('prevents pending-state cross-talk when admin sends "убери Анна" while a pending add review exists', async () => {
+    jest.mocked(interpretEvent).mockResolvedValue({
+      action: 'attendance',
+      attendance: { kind: 'manual_remove', name: 'Анна' },
+      venueRef: null,
+      eventRef: 'E1',
+      date: null,
+      endDate: null,
+      startTime: null,
+      endTime: null,
+      missing: null,
+    });
     jest.mocked(eventDiscovery.list).mockResolvedValue([dec28Event]);
     jest.mocked(attendanceReviews.events).mockResolvedValue([
       {
@@ -638,17 +676,23 @@ describe('P6-UX-02: Multi-turn follow-up on open Create Preview refines draft in
 });
 
 describe('P6-UX-01: NL venue delete with 2-step confirmation and guardrails', () => {
-  it('matches "удали площадку [QA-TEST] AI Lounge" and opens 2-step confirmation review', async () => {
-    expect(matchDirectDeleteVenueRequest('удали площадку [QA-TEST] AI Lounge')).toEqual({
-      matched: true,
-      venueQuery: '[QA-TEST] AI Lounge',
+  it('matches "удали площадку [QA-TEST] AI Lounge" via AI and opens 2-step confirmation review', async () => {
+    jest.mocked(interpretEvent).mockResolvedValue({
+      action: 'delete_venue',
+      venueRef: 'V3',
+      eventRef: null,
+      date: null,
+      endDate: null,
+      startTime: null,
+      endTime: null,
+      missing: null,
     });
 
     const { ctx } = makeAdminCtx('удали площадку [QA-TEST] AI Lounge');
 
     await aiEvents(aiConfig)(ctx, jest.fn());
 
-    expect(interpretEvent).not.toHaveBeenCalled();
+    expect(interpretEvent).toHaveBeenCalledTimes(1);
     expect(adminSessions.change).toHaveBeenCalledWith(
       expect.anything(),
       expect.objectContaining({
@@ -664,6 +708,17 @@ describe('P6-UX-01: NL venue delete with 2-step confirmation and guardrails', ()
   });
 
   it('blocks deleting a venue that has active upcoming games', async () => {
+    jest.mocked(interpretEvent).mockResolvedValue({
+      action: 'delete_venue',
+      venueRef: 'V2',
+      eventRef: null,
+      date: null,
+      endDate: null,
+      startTime: null,
+      endTime: null,
+      missing: null,
+    });
+
     const { ctx, telegram } = makeAdminCtx('удали площадку 90 Stadium Road');
 
     await aiEvents(aiConfig)(ctx, jest.fn());
@@ -673,6 +728,16 @@ describe('P6-UX-01: NL venue delete with 2-step confirmation and guardrails', ()
   });
 
   it('blocks deleting the default venue', async () => {
+    jest.mocked(interpretEvent).mockResolvedValue({
+      action: 'delete_venue',
+      venueRef: 'V3',
+      eventRef: null,
+      date: null,
+      endDate: null,
+      startTime: null,
+      endTime: null,
+      missing: null,
+    });
     jest.mocked(eventDiscovery.list).mockResolvedValue([]);
     jest.mocked(eventDrafts.configuration).mockResolvedValue({
       ...clubConfig,

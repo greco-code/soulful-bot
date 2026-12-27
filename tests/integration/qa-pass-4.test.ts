@@ -11,15 +11,26 @@ import { AttendanceService } from '../../src/features/attendance/attendanceServi
 import { DeliveryWorker } from '../../src/features/delivery/deliveryWorker';
 import { eventLabel } from '../../src/features/events/eventDiscoveryValues';
 import { renderPlayerEventCard } from '../../src/features/player/playerPresentation';
+import { resetAiRateLimiter } from '../../src/ai/aiGuardrails';
+import { conversationMemory } from '../../src/ai/conversationMemory';
 
 jest.mock('../../src/db/db', () => ({ pool, getDbClient: () => pool.connect() }));
 jest.mock('../../src/utils/logger', () => ({
   logger: { info: jest.fn(), warn: jest.fn(), error: jest.fn(), debug: jest.fn() },
 }));
 jest.mock('../../src/ai/gemini', () => ({
-  interpretEvent: jest.fn(() => {
-    throw new Error('Direct cancel via reply_to_message must not require Gemini fallback');
-  }),
+  interpretEvent: jest.fn(
+    async (_config, _request, choices: { repliedEventRef?: string | null }) => ({
+      action: 'cancel_event',
+      venueRef: null,
+      eventRef: choices?.repliedEventRef ?? null,
+      date: null,
+      endDate: null,
+      startTime: null,
+      endTime: null,
+      missing: null,
+    }),
+  ),
 }));
 jest.mock('node-fetch', () => () => {
   throw new Error('Integration tests must not contact Telegram');
@@ -207,6 +218,8 @@ async function resetData(): Promise<void> {
   }
 
   // Initialise admin DM session with selected organisation
+  resetAiRateLimiter();
+  conversationMemory.clear();
   await pool.query(
     `INSERT INTO admin_sessions (actor_id, chat_id, topic_id, organisation_id, token)
      VALUES ($1, $1, 0, $2, 'abcd1234abcd1234')`,

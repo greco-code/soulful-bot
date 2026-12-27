@@ -4,9 +4,17 @@ import type { BotContext } from '../../../types/index';
 import type { AppConfig } from '../../../config/config';
 import { interpretEvent } from '../../../ai/gemini';
 import { AiError } from '../../../ai/eventIntent';
+import {
+  aiRateLimiter,
+  assertSafeNlInputLength,
+  enforceIntentRbac,
+  isDirectPromptInjection,
+  sanitizeNlInput,
+} from '../../../ai/aiGuardrails';
 import { torontoDate } from '../../events/eventDraftValues';
 import type { PlayerProfile } from '../playerProfileService';
 import { playerProfiles } from '../playerProfiles';
+import { updateAttendeeList } from '../../../utils/updateList';
 import { logger } from '../../../utils/logger';
 
 const profileRequest =
@@ -27,6 +35,14 @@ export async function resolveProfileReview(
     !(await playerProfiles.resolveAiReview(ctx.from.id, id, messageId, confirmed))
   ) {
     throw new DraftInputError('Предпросмотр ника устарел или недоступен. Запросите новый.');
+  }
+
+  if (confirmed && typeof playerProfiles.affectedUpcomingPosts === 'function') {
+    const posts = await playerProfiles.affectedUpcomingPosts(ctx.from.id);
+
+    for (const post of posts) {
+      await updateAttendeeList(ctx, post.eventId, post.chatId, post.messageId, post.organisationId);
+    }
   }
 
   ctx.replaceMenu = true;
@@ -93,7 +109,23 @@ export async function handleProfileAi(
     return 'handled';
   }
 
-  const request = continuation ? `${review.request}\nУточнение: ${input}` : input;
+  const cleanInput = sanitizeNlInput(input);
+
+  if (!cleanInput) {
+    return false;
+  }
+
+  assertSafeNlInputLength(cleanInput);
+
+  if (isDirectPromptInjection(cleanInput)) {
+    await ctx.reply(
+      'В личном профиле можно посмотреть, изменить или удалить только свой игровой ник. Например: «Мой ник Vesper».',
+    );
+
+    return 'handled';
+  }
+
+  const request = continuation ? `${review.request}\nУточнение: ${cleanInput}` : cleanInput;
 
   if (request.length > 3000) {
     throw new DraftInputError('Запрос слишком длинный.');
@@ -102,6 +134,8 @@ export async function handleProfileAi(
   let progressId: number | undefined;
 
   try {
+    aiRateLimiter.consume(ctx.from.id, !profileOnly);
+
     try {
       progressId = (await ctx.reply('⏳ Обрабатываю запрос…', { disable_notification: true }))
         .message_id;
@@ -112,13 +146,15 @@ export async function handleProfileAi(
       });
     }
 
-    const intent = await interpretEvent(config, request, {
+    const rawIntent = await interpretEvent(config, request, {
       profileOnly: true,
       today: torontoDate(),
       venues: [],
       events: [],
       repliedEventRef: null,
     });
+
+    const intent = enforceIntentRbac(rawIntent, 'profile_only');
 
     if (
       intent.eventRef ||

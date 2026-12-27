@@ -2,6 +2,8 @@ import type { BotContext } from '../../../types/index';
 import type { AdminSession } from '../adminSessionService';
 import type { DraftActor } from '../../../types/scope';
 import type { EventChoices } from '../../../ai/eventIntent';
+import { sanitizeNlInput } from '../../../ai/aiGuardrails';
+import { conversationMemory } from '../../../ai/conversationMemory';
 import type { SetupPerson } from '../../organisations/commands/aiSetup';
 import { eventDrafts } from '../../events/eventDrafts';
 import { eventDiscovery } from '../../events/eventDiscovery';
@@ -9,6 +11,7 @@ import { buildReplyMessageRef } from '../../events/replyEventResolver';
 import { adminSessions } from '../adminSessions';
 import { torontoDate, torontoTime } from '../../events/eventDraftValues';
 import { extractExplicitDates } from '../../events/nlEventParser';
+import { playerProfiles } from '../../profiles/playerProfiles';
 
 export async function loadAiContext(
   ctx: BotContext,
@@ -83,8 +86,58 @@ export async function loadAiContext(
   }
 
   const venues = configuration?.venues.slice(0, 40) ?? [];
-  const candidates = events.slice(0, 31);
+  const candidates = events.slice(0, 12);
   const defaultVenueIndex = venues.findIndex((venue) => venue.id === configuration?.defaultVenueId);
+
+  const actorProfile = ctx.from
+    ? await Promise.resolve(playerProfiles.get(ctx.from.id)).catch(() => ({ nickname: null }))
+    : { nickname: null };
+
+  const actorName = ctx.from
+    ? sanitizeNlInput(`${ctx.from.first_name} ${ctx.from.last_name || ''}`)
+    : '';
+
+  const actorNickname = actorProfile?.nickname ? sanitizeNlInput(actorProfile.nickname) : null;
+  const actorUsername = ctx.from?.username ? sanitizeNlInput(ctx.from.username) : null;
+
+  const upcomingHostEventIds = candidates
+    .filter((event) => !event.cancelled && !event.registration_deleted)
+    .slice(0, 8)
+    .map((event) => event.id);
+
+  const hostsByEvent =
+    owner && upcomingHostEventIds.length && typeof eventDiscovery.hostNames === 'function'
+      ? ((await Promise.resolve(eventDiscovery.hostNames(owner, upcomingHostEventIds)).catch(
+          () => new Map<number, string[]>(),
+        )) ?? new Map<number, string[]>())
+      : new Map<number, string[]>();
+
+  const recentTurns =
+    ctx.chat && ctx.from ? conversationMemory.getRecent(ctx.chat.id, ctx.from.id) : [];
+
+  const knownNamesSet = new Set<string>();
+
+  if (actorName) {
+    knownNamesSet.add(actorName);
+  }
+
+  if (actorNickname) {
+    knownNamesSet.add(actorNickname);
+  }
+
+  if (actorUsername) {
+    knownNamesSet.add(actorUsername);
+  }
+
+  for (const list of hostsByEvent.values()) {
+    for (const host of list) {
+      const cleaned = sanitizeNlInput(host);
+
+      if (cleaned) {
+        knownNamesSet.add(cleaned);
+      }
+    }
+  }
 
   const needsPeople = /(админ|admin|administrator|созда.*организац|create.*organi)/i.test(request);
 
@@ -123,6 +176,16 @@ export async function loadAiContext(
   const connectTarget = session.form?.ai?.connectTarget;
 
   const choices: EventChoices = {
+    ...(actorName
+      ? {
+          actor: {
+            name: actorName,
+            nickname: actorNickname,
+            username: actorUsername,
+          },
+        }
+      : {}),
+    ...(recentTurns.length ? { recentTurns } : {}),
     organisations: allowedOrganisations
       .slice(0, 40)
       .map((org, i) => ({ ref: `O${i + 1}`, name: org.name })),
@@ -155,16 +218,23 @@ export async function loadAiContext(
       name: venue.name,
       aliases: venue.aliases,
     })),
-    events: candidates.map((event, i) => ({
-      ref: `E${i + 1}`,
-      venue: event.venue,
-      date: event.starts_at ? torontoDate(event.starts_at) : null,
-      startTime: event.starts_at ? torontoTime(event.starts_at) : null,
-      endTime: event.ends_at ? torontoTime(event.ends_at) : null,
-      startsAt: event.starts_at?.toISOString() ?? null,
-      endsAt: event.ends_at?.toISOString() ?? null,
-      ...(event.cancelled ? { cancelled: true } : {}),
-    })),
+    events: candidates.map((event, i) => {
+      const hosts = (hostsByEvent.get(event.id) ?? [])
+        .map((host) => sanitizeNlInput(host))
+        .filter(Boolean);
+
+      return {
+        ref: `E${i + 1}`,
+        venue: event.venue,
+        date: event.starts_at ? torontoDate(event.starts_at) : null,
+        startTime: event.starts_at ? torontoTime(event.starts_at) : null,
+        endTime: event.ends_at ? torontoTime(event.ends_at) : null,
+        startsAt: event.starts_at?.toISOString() ?? null,
+        endsAt: event.ends_at?.toISOString() ?? null,
+        ...(event.cancelled ? { cancelled: true } : {}),
+        ...(hosts.length ? { hosts } : {}),
+      };
+    }),
     contextEventRef: contextId
       ? `E${candidates.findIndex((row) => row.id === contextId) + 1}`
       : null,
@@ -181,6 +251,7 @@ export async function loadAiContext(
     people,
     connectTarget,
     choices,
+    knownNames: [...knownNamesSet],
     allowedOrganisations,
     appAdmin,
     topicId,

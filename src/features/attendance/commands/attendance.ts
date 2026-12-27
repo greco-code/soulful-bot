@@ -37,6 +37,7 @@ export function attendanceMessage(
         add_guest: MessageText.GuestAdded,
         remove_guest: MessageText.GuestRemoved,
         manual_add: MessageText.PlayerAdded,
+        manual_add_guests: MessageText.GuestAdded,
         manual_remove: MessageText.PlayerRemoved,
       }[action];
   }

@@ -15,8 +15,19 @@ export { isManualGuestOf } from './rosterGrouping';
 export type AttendanceAction =
   | { kind: 'register' | 'add_guest'; name: string }
   | { kind: 'manual_add'; name: string; guests?: number }
+  | { kind: 'manual_add_guests'; name: string; guests: number }
   | { kind: 'manual_remove'; name: string; attendeeId?: number; guests?: number }
   | { kind: 'unregister' | 'remove_guest' };
+
+export interface UpcomingRegisteredEvent {
+  id: number;
+  venue: string | null;
+  starts_at: Date | null;
+  ends_at: Date | null;
+  chat_id: string;
+  topic_id: number;
+  message_id: number;
+}
 
 export interface AttendanceRequest {
   organisationId: number;
@@ -54,6 +65,7 @@ interface Attendee {
   user_id: string | null;
   guest_of_user_id: string | null;
   name: string;
+  aliases?: string[];
 }
 
 export interface HistoryEntry {
@@ -177,6 +189,37 @@ export class AttendanceService {
     };
   }
 
+  async upcomingRegisteredEvents(
+    organisationId: number,
+    actorId: number,
+  ): Promise<UpcomingRegisteredEvent[]> {
+    positiveId(String(organisationId));
+    positiveId(String(actorId));
+
+    const result = await this.pool.query<UpcomingRegisteredEvent>(
+      `SELECT DISTINCT e.id,
+              e.snapshot->'snapshot'->'venue'->>'name' AS venue,
+              e.starts_at,
+              e.ends_at,
+              e.chat_id,
+              e.topic_id,
+              e.message_id
+       FROM events e
+       JOIN attendees a ON a.event_id = e.id
+       WHERE e.organisation_id = $1
+         AND a.user_id = $2
+         AND e.chat_id IS NOT NULL
+         AND e.message_id IS NOT NULL
+         AND NOT e.registration_deleted
+         AND NOT COALESCE((e.snapshot->>'cancelled')::boolean, false)
+         AND (COALESCE(e.ends_at, e.starts_at) IS NULL OR COALESCE(e.ends_at, e.starts_at) > CURRENT_TIMESTAMP)
+       ORDER BY e.starts_at ASC NULLS LAST, e.id ASC`,
+      [organisationId, actorId],
+    );
+
+    return result.rows;
+  }
+
   async change(request: AttendanceRequest): Promise<AttendanceResult> {
     positiveId(String(request.actorId));
     positiveId(String(request.eventId));
@@ -195,6 +238,7 @@ export class AttendanceService {
         'add_guest',
         'remove_guest',
         'manual_add',
+        'manual_add_guests',
         'manual_remove',
       ].includes(action.kind)
     ) {
@@ -211,12 +255,18 @@ export class AttendanceService {
     }
 
     const guests =
-      (action.kind === 'manual_add' || action.kind === 'manual_remove') &&
+      (action.kind === 'manual_add' ||
+        action.kind === 'manual_add_guests' ||
+        action.kind === 'manual_remove') &&
       action.guests !== undefined
         ? action.guests
         : undefined;
 
     if (guests !== undefined && (!Number.isInteger(guests) || guests < 1 || guests > 10)) {
+      throw new Error('Invalid guest count');
+    }
+
+    if (action.kind === 'manual_add_guests' && guests === undefined) {
       throw new Error('Invalid guest count');
     }
 
@@ -305,7 +355,9 @@ export class AttendanceService {
           saved.action.kind !== action.kind ||
           ('name' in saved.action ? saved.action.name : undefined) !==
             ('name' in action ? action.name : undefined) ||
-          (saved.action.kind === 'manual_add' || saved.action.kind === 'manual_remove'
+          (saved.action.kind === 'manual_add' ||
+          saved.action.kind === 'manual_add_guests' ||
+          saved.action.kind === 'manual_remove'
             ? saved.action.guests
             : undefined) !== guests ||
           saved.admin_source !== review.actor.adminSource
@@ -317,10 +369,41 @@ export class AttendanceService {
         await client.query('DELETE FROM attendance_reviews WHERE id=$1', [review.id]);
       }
 
-      const { rows } = await client.query<Attendee>(
-        'SELECT id, user_id, guest_of_user_id, name FROM attendees WHERE event_id = $1 ORDER BY id',
-        [request.eventId],
-      );
+      const rawRows = (
+        await client.query<{
+          id: number;
+          user_id: string | null;
+          guest_of_user_id: string | null;
+          name: string;
+          profile_nickname: string | null;
+          known_display_name: string | null;
+          known_username: string | null;
+        }>(
+          `SELECT a.id, a.user_id, a.guest_of_user_id, a.name,
+                  pp.nickname AS profile_nickname,
+                  ku.display_name AS known_display_name,
+                  ku.username AS known_username
+           FROM attendees a
+           LEFT JOIN player_profiles pp ON pp.user_id = a.user_id
+           LEFT JOIN known_users ku ON ku.user_id = a.user_id
+           WHERE a.event_id = $1
+           ORDER BY a.id`,
+          [request.eventId],
+        )
+      ).rows;
+
+      const rows: Attendee[] = rawRows.map((row) => ({
+        id: row.id,
+        user_id: row.user_id,
+        guest_of_user_id: row.guest_of_user_id,
+        name: row.name,
+        aliases: [
+          row.profile_nickname,
+          row.known_display_name,
+          row.known_username,
+          row.known_username ? `@${row.known_username}` : null,
+        ].filter((entry): entry is string => Boolean(entry)),
+      }));
       const own = rows.find((row) => row.user_id === String(request.actorId));
 
       const matchByName = (needle: string): Attendee[] => matchAttendeeByName(rows, needle);
@@ -344,15 +427,42 @@ export class AttendanceService {
       let removed: Attendee[] = [];
       let added: Attendee[] = [];
       let matchedName: string | undefined;
-      const adding = ['register', 'add_guest', 'manual_add'].includes(action.kind);
-      const seatsNeeded = action.kind === 'manual_add' ? 1 + (guests ?? 0) : 1;
+      let guestHostTarget: Attendee | undefined;
+
+      const adding = ['register', 'add_guest', 'manual_add', 'manual_add_guests'].includes(
+        action.kind,
+      );
+
+      const seatsNeeded =
+        action.kind === 'manual_add'
+          ? 1 + (guests ?? 0)
+          : action.kind === 'manual_add_guests'
+            ? (guests ?? 1)
+            : 1;
 
       if (action.kind === 'register' && own) {
         status = 'already_registered';
       } else if (['unregister', 'add_guest', 'remove_guest'].includes(action.kind) && !own) {
         status = 'not_registered';
-      } else if (action.kind === 'manual_add' && rows.some((row) => row.name === name)) {
+      } else if (
+        action.kind === 'manual_add' &&
+        (rows.some((row) => row.name === name) ||
+          matchByName(name).some((row) => row.user_id !== null && !row.guest_of_user_id))
+      ) {
         status = 'already_present';
+      } else if (action.kind === 'manual_add_guests') {
+        const matches = matchByName(name);
+
+        if (!matches.length) {
+          status = 'not_present';
+        } else if (matches.length > 1) {
+          status = 'ambiguous';
+        } else if (rows.length + seatsNeeded > event.max_attendees) {
+          status = 'full';
+        } else {
+          guestHostTarget = matches[0];
+          matchedName = guestHostTarget.name;
+        }
       } else if (adding && rows.length + seatsNeeded > event.max_attendees) {
         status = 'full';
       } else if (action.kind === 'unregister') {
@@ -417,7 +527,57 @@ export class AttendanceService {
         const userId = action.kind === 'register' ? request.actorId : null;
         const guestOf = action.kind === 'add_guest' ? request.actorId : null;
 
-        if (action.kind === 'manual_add' && guests) {
+        if (action.kind === 'manual_add_guests' && guestHostTarget) {
+          const guestCount = guests ?? 1;
+
+          if (guestHostTarget.user_id !== null) {
+            const hostUserId = Number(guestHostTarget.user_id);
+
+            for (let i = 0; i < guestCount; i++) {
+              const inserted = (
+                await client.query<Attendee>(
+                  `INSERT INTO attendees (event_id, user_id, guest_of_user_id, name)
+                VALUES ($1, $2, $3, $4) RETURNING id, user_id, guest_of_user_id, name`,
+                  [request.eventId, null, hostUserId, `${guestHostTarget.name} (+1)`],
+                )
+              ).rows;
+
+              added.push(...inserted);
+            }
+          } else {
+            const existingManualGuests = rows.filter((row) =>
+              isManualGuestOf(row, guestHostTarget!.name),
+            );
+            let maxIndex = existingManualGuests.length;
+
+            for (const existing of existingManualGuests) {
+              const m = / \(\+1 #([2-9]\d*)\)$/.exec(existing.name);
+
+              if (m) {
+                maxIndex = Math.max(maxIndex, Number(m[1]));
+              }
+            }
+
+            for (let i = 0; i < guestCount; i++) {
+              const nextIndex = maxIndex + i + 1;
+
+              const entryName =
+                nextIndex === 1 && !existingManualGuests.length
+                  ? `${guestHostTarget.name} (+1)`
+                  : `${guestHostTarget.name} (+1 #${nextIndex})`;
+
+              const inserted = (
+                await client.query<Attendee>(
+                  `INSERT INTO attendees (event_id, user_id, guest_of_user_id, name)
+                VALUES ($1, $2, $3, $4) RETURNING id, user_id, guest_of_user_id, name`,
+                  [request.eventId, null, null, entryName],
+                )
+              ).rows;
+
+              added.push(...inserted);
+            }
+          }
+        } else if (action.kind === 'manual_add' && guests) {
           const namesToInsert = [
             name,
             ...Array.from({ length: guests }, (_, index) =>

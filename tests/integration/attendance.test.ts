@@ -287,7 +287,7 @@ it('enforces user uniqueness and guest-host integrity in PostgreSQL and protects
   expect(await history(true)).toHaveLength(1);
 });
 
-it('snapshots personal nicknames for signup and guests, preserves replays/history and falls back after clearing', async () => {
+it('syncs personal nicknames across upcoming games and guests, preserves replays/history and falls back after clearing', async () => {
   const { PlayerProfileService } = await import('../../src/features/profiles/playerProfileService');
   const profiles = new PlayerProfileService(pool);
 
@@ -304,9 +304,10 @@ it('snapshots personal nicknames for signup and guests, preserves replays/histor
     (await change(100, { kind: 'register', name: 'Telegram Name' }, 'nickname-signup')).replayed,
   ).toBe(true);
   expect((await history()).map((r) => r.name)).toContain('Vesper');
-  expect((await pool.query('SELECT name FROM attendees WHERE user_id=100')).rows[0].name).toBe(
-    'Vesper',
-  );
+  rows = (
+    await pool.query('SELECT name FROM attendees WHERE event_id=$1 ORDER BY id', [base.eventId])
+  ).rows;
+  expect(rows.map((r) => r.name)).toEqual(['New Vesper', 'New Vesper (+1)']);
   await change(100, { kind: 'unregister' });
   await change(100, { kind: 'register', name: 'Telegram Name' });
   expect((await pool.query('SELECT name FROM attendees WHERE user_id=100')).rows[0].name).toBe(

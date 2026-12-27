@@ -197,17 +197,41 @@ export class AttendanceReviewService {
           let targets: { id: number; name: string }[];
 
           if (action.kind === 'manual_remove') {
-            const allRows = (
+            const rawRows = (
               await client.query<{
                 id: number;
                 name: string;
                 user_id: string | null;
                 guest_of_user_id: string | null;
+                profile_nickname: string | null;
+                known_display_name: string | null;
+                known_username: string | null;
               }>(
-                'SELECT id, name, user_id, guest_of_user_id FROM attendees WHERE event_id=$1 ORDER BY id DESC',
+                `SELECT a.id, a.name, a.user_id, a.guest_of_user_id,
+                        pp.nickname AS profile_nickname,
+                        ku.display_name AS known_display_name,
+                        ku.username AS known_username
+                 FROM attendees a
+                 LEFT JOIN player_profiles pp ON pp.user_id = a.user_id
+                 LEFT JOIN known_users ku ON ku.user_id = a.user_id
+                 WHERE a.event_id=$1
+                 ORDER BY a.id DESC`,
                 [eventId],
               )
             ).rows;
+
+            const allRows = rawRows.map((row) => ({
+              id: row.id,
+              name: row.name,
+              user_id: row.user_id,
+              guest_of_user_id: row.guest_of_user_id,
+              aliases: [
+                row.profile_nickname,
+                row.known_display_name,
+                row.known_username,
+                row.known_username ? `@${row.known_username}` : null,
+              ].filter((entry): entry is string => Boolean(entry)),
+            }));
 
             targets = matchAttendeeByName(allRows, action.name);
           } else {

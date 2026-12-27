@@ -355,7 +355,7 @@ it('runs full Player DM self-service: Home, Upcoming, Event Card, signup + roste
   // 9. Nickname flow: edit in place (no force_reply, no extra messages) -> type valid nickname -> edits same panel
   calls = [];
   await press('p:nick', panel(), player);
-  expect(panel().text).toContain('Используется для новых записей');
+  expect(panel().text).toContain('используется для новых записей');
 
   calls = [];
   await press('p:nick:edit', panel(), player);

@@ -255,18 +255,24 @@ describe('Fix 1: Human-language Russian NL understanding, declensions, translite
     expect(parseNameAndGuests('Alina and 5 guests')).toEqual({ name: 'Alina', guests: 5 });
   });
 
-  it('matches "Добавь Алину и 5 ее гостей" and executes manual_add(Алина, guests=5) directly', async () => {
-    expect(matchDirectRosterMutation('Добавь Алину и 5 ее гостей')).toEqual({
-      matched: true,
-      kind: 'manual_add',
-      name: 'Алина',
-      guests: 5,
+  it('matches "Добавь Алину и 5 ее гостей" and executes manual_add(Алина, guests=5) directly via AI', async () => {
+    jest.mocked(interpretEvent).mockResolvedValue({
+      action: 'attendance',
+      attendance: { kind: 'manual_add', name: 'Алина', guests: 5 },
+      venueRef: null,
+      eventRef: 'E1',
+      date: null,
+      endDate: null,
+      startTime: null,
+      endTime: null,
+      missing: null,
     });
 
     const { ctx, telegram } = makeAdminCtx('Добавь Алину и 5 ее гостей');
 
     await aiEvents(aiConfig)(ctx, jest.fn());
 
+    expect(interpretEvent).toHaveBeenCalledTimes(1);
     expect(attendance.change).toHaveBeenCalledWith(
       expect.objectContaining({
         eventId: 5,
@@ -335,10 +341,18 @@ describe('Fix 1: Human-language Russian NL understanding, declensions, translite
     expect(sentTexts(telegram)).not.toContain('/profile');
   });
 
-  it('handles contextual roster follow-ups like "и покажи новый состав"', async () => {
-    expect(matchDirectRosterQuery('и покажи новый состав')).toEqual({ matched: true });
-    expect(matchDirectRosterQuery('покажи новый состав')).toEqual({ matched: true });
-
+  it('handles contextual roster follow-ups like "и покажи новый состав" via AI', async () => {
+    jest.mocked(interpretEvent).mockResolvedValue({
+      action: 'attendance_query',
+      attendanceQuery: { kind: 'roster', page: 0 },
+      venueRef: null,
+      eventRef: 'E1',
+      date: null,
+      endDate: null,
+      startTime: null,
+      endTime: null,
+      missing: null,
+    });
     jest.mocked(eventDiscovery.roster).mockResolvedValue([
       { name: 'Алина', guest: false, total: 6, playerNumber: 1 },
       { name: 'Алина (+1)', guest: true, total: 6 },
@@ -348,6 +362,7 @@ describe('Fix 1: Human-language Russian NL understanding, declensions, translite
 
     await aiEvents(aiConfig)(ctx, jest.fn());
 
+    expect(interpretEvent).toHaveBeenCalledTimes(1);
     expect(eventDiscovery.roster).toHaveBeenCalledWith(expect.anything(), 5, 0);
     expect(sentTexts(telegram)).toContain('1. Алина');
     expect(sentTexts(telegram)).toContain('   ↳ Алина (+1)');
@@ -471,12 +486,23 @@ describe('Fixes 3, 4 & 5: No actor prefix, 12-hour AM/PM time, text dates, no "(
 });
 
 describe('Fix 6: Inline broadcast text extraction & deterministic reply-to-prompt handling', () => {
-  it('extracts inline broadcast text from "Теперь сообщи всем что я опаздываю" and jumps straight to preview', async () => {
+  it('extracts inline broadcast text from "Теперь сообщи всем что я опаздываю" via AI and jumps straight to preview', async () => {
     expect(extractBroadcastText('Теперь сообщи всем что я опаздываю')).toBe('Я опаздываю');
     expect(extractBroadcastText('Напиши всем: игра переносится на 7')).toBe(
       'игра переносится на 7',
     );
 
+    jest.mocked(interpretEvent).mockResolvedValue({
+      action: 'notify_attendees',
+      broadcast: { text: 'Я опаздываю' },
+      venueRef: null,
+      eventRef: 'E1',
+      date: null,
+      endDate: null,
+      startTime: null,
+      endTime: null,
+      missing: null,
+    });
     jest
       .mocked(broadcasts.prepare)
       .mockResolvedValue({ id: 'bcast-1', destination: 'Main Chat', count: 5 });
@@ -485,6 +511,7 @@ describe('Fix 6: Inline broadcast text extraction & deterministic reply-to-promp
 
     await aiEvents(aiConfig)(ctx, jest.fn());
 
+    expect(interpretEvent).toHaveBeenCalledTimes(1);
     expect(broadcasts.prepare).toHaveBeenCalledWith(expect.anything(), 5, 'Я опаздываю');
     expect(sentTexts(telegram)).toContain('Я опаздываю');
     expect(sentTexts(telegram)).not.toContain('Пришлите точный текст');
@@ -545,11 +572,18 @@ describe('Fix 6: Inline broadcast text extraction & deterministic reply-to-promp
 });
 
 describe('Fix 7: Confirmation & clarification audit rules', () => {
-  it('answers read-only club notification queries immediately without asking org vs event scope', async () => {
-    expect(
-      matchDirectClubSettingsQuery('какие у нас уведомления настроены в клубе?', '2026-12-27'),
-    ).toEqual({ matched: true, action: 'show_notifications' });
-
+  it('answers read-only club notification queries immediately via AI without asking org vs event scope', async () => {
+    jest.mocked(interpretEvent).mockResolvedValue({
+      action: 'show_notifications',
+      deliveryScope: 'org',
+      venueRef: null,
+      eventRef: null,
+      date: null,
+      endDate: null,
+      startTime: null,
+      endTime: null,
+      missing: null,
+    });
     jest.spyOn(notifications, 'configure').mockResolvedValue({
       effective: {
         announcement: { enabled: true },
@@ -568,6 +602,7 @@ describe('Fix 7: Confirmation & clarification audit rules', () => {
 
     await aiEvents(aiConfig)(ctx, jest.fn());
 
+    expect(interpretEvent).toHaveBeenCalledTimes(1);
     const out = sentTexts(telegram);
 
     expect(out).toContain('Настройки организации');
@@ -577,9 +612,18 @@ describe('Fix 7: Confirmation & clarification audit rules', () => {
     );
   });
 
-  it('executes unambiguous self sign-up ("Добавь меня") immediately with no Да/Нет prompt and no George · prefix', async () => {
-    expect(matchDirectSelfAttendance('Добавь меня')).toEqual({ matched: true, kind: 'register' });
-
+  it('executes unambiguous self sign-up ("Добавь меня") immediately via AI with no Да/Нет prompt and no George · prefix', async () => {
+    jest.mocked(interpretEvent).mockResolvedValue({
+      action: 'attendance',
+      attendance: { kind: 'register' },
+      venueRef: null,
+      eventRef: 'E1',
+      date: null,
+      endDate: null,
+      startTime: null,
+      endTime: null,
+      missing: null,
+    });
     jest.mocked(attendance.change).mockResolvedValue({
       status: 'changed',
       before: 0,
@@ -592,6 +636,7 @@ describe('Fix 7: Confirmation & clarification audit rules', () => {
 
     await aiEvents(aiConfig)(ctx, jest.fn());
 
+    expect(interpretEvent).toHaveBeenCalledTimes(1);
     expect(attendance.change).toHaveBeenCalledWith(
       expect.objectContaining({
         eventId: 5,
