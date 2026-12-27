@@ -83,8 +83,8 @@ beforeEach(() => {
     missing: null,
   });
 });
-it('sends only scoped public event choices to AI and waits for confirmation', async () => {
-  const { ctx } = participant('@test_bot запиши меня', 77);
+it('sends only scoped public event choices to AI and executes unambiguous self-registration immediately', async () => {
+  const { ctx, telegram } = participant('@test_bot запиши меня', 77);
 
   await aiAttendance(config)(ctx, jest.fn());
   expect(interpretEvent).toHaveBeenCalledWith(
@@ -92,14 +92,14 @@ it('sends only scoped public event choices to AI and waits for confirmation', as
     expect.any(String),
     expect.objectContaining({ participantOnly: true, repliedEventRef: 'E1', venues: [] }),
   );
-  expect(attendance.change).not.toHaveBeenCalled();
-  expect(attendanceReviews.prepare).toHaveBeenCalledWith(
-    expect.objectContaining({ actorId: 123, adminSource: false }),
-    expect.any(String),
-    1,
-    expect.objectContaining({ kind: 'register' }),
-    0,
+  expect(attendance.change).toHaveBeenCalledWith(
+    expect.objectContaining({
+      eventId: 1,
+      actorId: 123,
+      action: { kind: 'register', name: 'Test Player' },
+    }),
   );
+  expect(JSON.stringify(telegram.mock.calls)).not.toContain('Test · ');
 });
 it('rejects provider attempts to give participants administrator actions', async () => {
   jest.mocked(interpretEvent).mockResolvedValue({
@@ -157,7 +157,10 @@ it('rejects stale confirmation and keeps provider failures from changing attenda
   expect(attendance.change).not.toHaveBeenCalled();
 });
 
-it('persists clarification context and does not execute a missing-event request', async () => {
+it('persists clarification context with inline event choices when multiple upcoming events exist and does not execute', async () => {
+  jest
+    .mocked(attendanceReviews.events)
+    .mockResolvedValue([event, { ...event, id: 2, venue: 'Hall B', message_id: 78 }]);
   jest.mocked(interpretEvent).mockResolvedValue({
     action: 'attendance',
     attendance: { kind: 'register' },
@@ -169,15 +172,19 @@ it('persists clarification context and does not execute a missing-event request'
     endTime: null,
     missing: null,
   });
-  await aiAttendance(config)(participant('@test_bot запиши меня').ctx, jest.fn());
+  const { ctx, telegram } = participant('@test_bot запиши меня');
+
+  await aiAttendance(config)(ctx, jest.fn());
   expect(attendanceReviews.prepare).toHaveBeenCalledWith(
     expect.anything(),
-    expect.any(String),
+    expect.stringContaining('register'),
     undefined,
     undefined,
     undefined,
   );
   expect(attendance.change).not.toHaveBeenCalled();
+  expect(JSON.stringify(telegram.mock.calls)).toContain('aiatt:e:review:1');
+  expect(JSON.stringify(telegram.mock.calls)).toContain('aiatt:e:review:2');
 });
 
 it('does not trap administrator menu-form input in an older attendance question', async () => {

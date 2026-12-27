@@ -1,4 +1,5 @@
 import type { EventSnapshot } from './eventDraftValues';
+import { formatTimeRange12h, friendlyDate } from './eventPresentation';
 import type { Destination } from '../organisations/organisationService';
 import type { PinSettings } from '../delivery/pinService';
 import {
@@ -67,7 +68,7 @@ export function renderEventDraftPreview(input: {
     .join('\n');
 
   const context = registrationText
-    ? `\n\n📍 ${venue.name}\n🕐 ${snapshot.date}, ${settings.startTime}–${settings.endTime}\n💰 $${settings.price} ${settings.currency}`
+    ? `\n\n📍 ${venue.name}\n🕐 ${friendlyDate(snapshot.date, true, true)}, ${formatTimeRange12h(settings.startTime, settings.endTime)}\n💰 $${settings.price} ${settings.currency}`
     : '';
 
   const registrationTarget = registration ? `\nКуда: ${destinationLabel(registration)}` : '';

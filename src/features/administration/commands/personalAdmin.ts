@@ -499,12 +499,25 @@ export async function personalText(ctx: BotContext, next: () => Promise<void>): 
 
     if (activeForm.kind === 'broadcast') {
       correction = true;
+      const trimmedInput = ctx.message.text.trim();
+
+      if (/^(?:отмена|cancel)[.!]?$/i.test(trimmedInput)) {
+        const cleared = await adminSessions.change(ctx.adminSession, { form: null });
+
+        useSession(ctx, cleared);
+        await ctx.reply('Отправка сообщения отменена.', {
+          message_thread_id: ctx.destination?.topic_id || undefined,
+        });
+
+        return;
+      }
+
       const eventId = Number(activeForm.values.eventId);
-      const body = text(ctx.message.text, 'текст сообщения', 1500);
+      const body = text(trimmedInput, 'текст сообщения', 1500);
       const user = actor(ctx.adminSession);
       const prepared = await broadcasts.prepare(user, eventId, body);
 
-      const previewText = `📣 Предпросмотр сообщения в общий чат\n\n⚠️ Будет опубликовано ПУБЛИЧНО в чат (не в ЛС) с упоминанием участников.\nКуда: ${prepared.destination}\nУпоминаний: ${prepared.count}\n\n${body}`;
+      const previewText = `📣 Предпросмотр сообщения в общий чат\n\n⚠️ Будет опубликовано ПУБЛИЧНО в чат (не в ЛС) с упоминанием участников.\nКуда: ${prepared.destination}\nУпоминаний: ${prepared.count}\n\n────────────\n${body}\n────────────`;
 
       const updated = await adminSessions.change(ctx.adminSession, {
         form: {

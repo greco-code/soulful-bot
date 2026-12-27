@@ -8,6 +8,7 @@ import { eventDiscovery } from '../src/features/events/eventDiscovery';
 import { organisations } from '../src/features/organisations/organisations';
 import { broadcasts } from '../src/features/delivery/broadcasts';
 import { attendanceReviews } from '../src/features/attendance/attendanceReviews';
+import { attendance } from '../src/features/attendance/attendance';
 import { isManualGuestOf } from '../src/features/attendance/attendanceService';
 import { formattedClubEvent } from '../src/features/events/eventPresentation';
 import { eventRequestValues } from '../src/features/events/eventRequest';
@@ -174,6 +175,7 @@ function sentTexts(telegram: jest.Mock): string {
 
 beforeEach(() => {
   jest.clearAllMocks();
+  jest.mocked(interpretEvent).mockReset();
   jest.mocked(organisations.canManage).mockResolvedValue(true);
   jest.mocked(organisations.list).mockResolvedValue([{ id: 1, name: 'Soulful Mafclub' }]);
   jest.mocked(eventDrafts.configuration).mockResolvedValue(clubConfig);
@@ -461,7 +463,7 @@ describe('P6-BUG-05: Direct Russian roster add (+1) & remove + pending-state cro
     });
   });
 
-  it('handles "Добавь Тест Игрок +1 на игру 28 декабря" and creates a 2-slot attendance review', async () => {
+  it('handles "Добавь Тест Игрок +1 на игру 28 декабря" and executes 2-slot manual add immediately', async () => {
     jest.mocked(attendanceReviews.events).mockResolvedValue([
       {
         id: 5,
@@ -484,26 +486,23 @@ describe('P6-BUG-05: Direct Russian roster add (+1) & remove + pending-state cro
         message_id: 51,
       },
     ]);
-    jest.mocked(attendanceReviews.prepare).mockResolvedValue({
-      id: 'rev-1',
-      request: 'Добавь Тест Игрок +1 на игру 28 декабря',
-      event_id: 12,
-      event_revision: 1,
-      message_id: null,
-      target_id: null,
-      action: { kind: 'manual_add', name: 'Тест Игрок', guests: 1 },
+    jest.mocked(attendance.change).mockResolvedValue({
+      status: 'changed',
+      before: 2,
+      after: 4,
+      maxAttendees: 14,
+      replayed: false,
     });
 
     const { ctx, telegram } = makeAdminCtx('Добавь Тест Игрок +1 на игру 28 декабря');
 
     await aiEvents(aiConfig)(ctx, jest.fn());
 
-    expect(attendanceReviews.prepare).toHaveBeenCalledWith(
-      expect.anything(),
-      'Добавь Тест Игрок +1 на игру 28 декабря',
-      12,
-      { kind: 'manual_add', name: 'Тест Игрок', guests: 1 },
-      1,
+    expect(attendance.change).toHaveBeenCalledWith(
+      expect.objectContaining({
+        eventId: 12,
+        action: { kind: 'manual_add', name: 'Тест Игрок', guests: 1 },
+      }),
     );
     expect(sentTexts(telegram)).toContain('Тест Игрок (+1 гость)');
   });
@@ -531,14 +530,12 @@ describe('P6-BUG-05: Direct Russian roster add (+1) & remove + pending-state cro
       target_id: null,
       action: { kind: 'manual_add', name: 'Старый' },
     });
-    jest.mocked(attendanceReviews.prepare).mockResolvedValue({
-      id: 'new-remove-review',
-      request: 'убери Анна',
-      event_id: 12,
-      event_revision: 1,
-      message_id: null,
-      target_id: null,
-      action: { kind: 'manual_remove', name: 'Анна' },
+    jest.mocked(attendance.change).mockResolvedValue({
+      status: 'changed',
+      before: 3,
+      after: 2,
+      maxAttendees: 14,
+      replayed: false,
     });
 
     const { ctx } = makeAdminCtx('убери Анна');
@@ -549,21 +546,16 @@ describe('P6-BUG-05: Direct Russian roster add (+1) & remove + pending-state cro
     });
 
     expect(attendanceReviews.cancel).toHaveBeenCalledWith(expect.anything(), 'stale-add-review');
-    expect(attendanceReviews.prepare).toHaveBeenCalledWith(
-      expect.anything(),
-      'убери Анна',
-      12,
-      {
-        kind: 'manual_remove',
-        name: 'Анна',
-      },
-      1,
+    expect(attendance.change).toHaveBeenCalledWith(
+      expect.objectContaining({
+        eventId: 12,
+        action: { kind: 'manual_remove', name: 'Анна' },
+      }),
     );
-    expect(attendanceReviews.prepare).not.toHaveBeenCalledWith(
-      expect.anything(),
-      expect.anything(),
-      expect.anything(),
-      expect.objectContaining({ kind: 'manual_add' }),
+    expect(attendance.change).not.toHaveBeenCalledWith(
+      expect.objectContaining({
+        action: expect.objectContaining({ kind: 'manual_add' }),
+      }),
     );
   });
 });
@@ -917,7 +909,7 @@ describe('P8-BUG-01: Verbatim fragments like "15$" never hijack registrationText
 
     expect(rendered).toContain('[QA-TEST] AI Game');
     expect(rendered).toContain('31 декабря 2026');
-    expect(rendered).toContain('19:00–23:00');
+    expect(rendered).toContain('7:00 PM–11:00 PM');
     expect(rendered).toContain('50 High Park Ave');
     expect(rendered).toContain('$15 CAD');
     expect(rendered).toContain('E-transfer $15 CAD на soulful@example.com');

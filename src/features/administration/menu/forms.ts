@@ -12,6 +12,8 @@ import type { Settings } from '../../events/eventDraftValues';
 import {
   defaultEventTemplate,
   defaultAnnouncementTemplate,
+  formatTime12h,
+  formatTimeRange12h,
   friendlyDate,
 } from '../../events/eventPresentation';
 
@@ -96,7 +98,7 @@ export async function showTimePicker(
 
   const current =
     hours.startTime && hours.endTime
-      ? `${hours.startTime}–${hours.endTime} (по Торонто)`
+      ? formatTimeRange12h(hours.startTime, hours.endTime)
       : 'не задано';
   const keyboard = new InlineKeyboard();
 
@@ -165,16 +167,16 @@ async function showEventBasicForm(
 
   const startText =
     settings.startTime !== undefined
-      ? String(settings.startTime)
+      ? formatTime12h(String(settings.startTime))
       : hours.startTime
-        ? `${hours.startTime} (наследуется)`
+        ? `${formatTime12h(hours.startTime)} (наследуется)`
         : 'не задано';
 
   const endText =
     settings.endTime !== undefined
-      ? String(settings.endTime)
+      ? formatTime12h(String(settings.endTime))
       : hours.endTime
-        ? `${hours.endTime} (наследуется)`
+        ? `${formatTime12h(hours.endTime)} (наследуется)`
         : 'не задано';
 
   const effectivePrice = settings.price ?? shared.price;
@@ -264,7 +266,7 @@ async function showEventBasicForm(
 
   await panel(
     ctx,
-    `${notice ? `${notice}\n\n` : ''}${header}\n\n${summaryLines.join('\n')}\n\nВремя по Торонто.`,
+    `${notice ? `${notice}\n\n` : ''}${header}\n\n${summaryLines.join('\n')}`,
     keyboard,
   );
 }
@@ -478,7 +480,7 @@ export async function showForm(ctx: BotContext, session: AdminSession, notice = 
       `💳 Текст оплаты: ${formattedPayment}`,
       `👥 Минимум / Максимум: ${minValue ?? '—'} / ${maxValue ?? '—'}`,
       `📍 Площадка по умолчанию: ${defaultVenue ? defaultVenue.name : 'не выбрана'}`,
-      `🕐 Часы по умолчанию: ${startValue && endValue ? `${startValue}–${endValue}` : 'не заданы'}`,
+      `🕐 Часы по умолчанию: ${startValue && endValue ? formatTimeRange12h(String(startValue), String(endValue)) : 'не заданы'}`,
     ];
 
     keyboard
@@ -513,9 +515,21 @@ export async function showForm(ctx: BotContext, session: AdminSession, notice = 
     return;
   }
 
-  const formatScalar = (raw: unknown): string => {
+  const formatScalar = (field: string, raw: unknown): string => {
     if (typeof raw === 'boolean') {
       return raw ? 'вкл' : 'выкл';
+    }
+
+    if ((field === 'startTime' || field === 'endTime') && typeof raw === 'string') {
+      return formatTime12h(raw);
+    }
+
+    if (
+      (field === 'date' || field === 'endDate') &&
+      typeof raw === 'string' &&
+      /^\d{4}-\d{2}-\d{2}$/.test(raw)
+    ) {
+      return friendlyDate(raw, true, true);
     }
 
     return String(raw);
@@ -545,9 +559,9 @@ export async function showForm(ctx: BotContext, session: AdminSession, notice = 
 
     const displayed =
       isUnset && (inheritedHours !== undefined || inheritedSetting !== undefined)
-        ? `${formatScalar(inheritedHours ?? inheritedSetting)} (${form.kind === 'defaults' ? 'по умолчанию' : 'наследуется'})`
+        ? `${formatScalar(field, inheritedHours ?? inheritedSetting)} (${form.kind === 'defaults' ? 'по умолчанию' : 'наследуется'})`
         : isUnset && field === 'endDate' && typeof values.date === 'string'
-          ? `${values.date} (тот же день)`
+          ? `${friendlyDate(values.date, true, true)} (тот же день)`
           : isUnset
             ? isInheritableField
               ? 'не задано'
@@ -558,7 +572,7 @@ export async function showForm(ctx: BotContext, session: AdminSession, notice = 
                 : 'не задано'
               : typeof value === 'object'
                 ? 'настроено'
-                : formatScalar(value);
+                : formatScalar(field, value);
 
     const compact = displayed.replace(/\s*\n\s*/g, ' ');
     const summary = compact.length > 100 ? `${compact.slice(0, 99)}…` : compact;
@@ -633,11 +647,7 @@ export async function showForm(ctx: BotContext, session: AdminSession, notice = 
             ? '⚙️ Параметры клуба'
             : formTitle(form);
 
-  await panel(
-    ctx,
-    `${notice ? `${notice}\n\n` : ''}${title}\n\n${lines.join('\n\n')}${form.kind === 'event' || form.kind === 'edit' ? '\n\nВремя по Торонто.' : ''}`,
-    keyboard,
-  );
+  await panel(ctx, `${notice ? `${notice}\n\n` : ''}${title}\n\n${lines.join('\n\n')}`, keyboard);
 }
 
 export async function replaceForm(

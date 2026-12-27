@@ -65,7 +65,7 @@ async function send(
 
   const labelled =
     ctx.adminSession && ctx.chat?.type !== 'private' && ctx.from
-      ? `${ctx.from.first_name} · Панель администратора\n\n${body}`
+      ? `Панель администратора (${ctx.from.first_name})\n\n${body}`
       : body;
 
   const ids = await menuMessage(ctx, labelled, keyboard);
@@ -561,7 +561,10 @@ export async function showRoster(
 
   const names = rows
     .slice(0, 10)
-    .map((row, index) => `${row.guest ? '   ↳' : `${page * 10 + index + 1}.`} ${row.name}`)
+    .map(
+      (row, index) =>
+        `${row.guest ? '   ↳' : `${row.playerNumber ?? page * 10 + index + 1}.`} ${row.name}`,
+    )
     .join('\n');
 
   await send(

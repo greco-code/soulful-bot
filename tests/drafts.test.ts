@@ -89,6 +89,7 @@ it('renders all supplied details as plain text, without a seeded roster or inter
 
   expect(result).toContain('<Hall>{{date}}');
   expect(result).toContain('Synthetic payment instructions');
-  expect(result).toContain('America/Toronto');
+  expect(result).toContain('4 октября 2026, 5:00 PM — 4 октября 2026, 10:00 PM');
+  expect(result).not.toContain('America/Toronto');
   expect(result).not.toContain('Предварительный состав');
 });

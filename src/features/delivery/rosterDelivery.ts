@@ -2,6 +2,7 @@ import AbortController from 'abort-controller';
 import type { Api } from 'grammy';
 import type { PoolClient } from 'pg';
 import { renderRoster } from './rosterPresentation';
+import { groupAndOrderRoster } from '../attendance/rosterGrouping';
 import { isEventEnded } from '../events/eventDiscoveryValues';
 import { logger } from '../../utils/logger';
 import {
@@ -79,15 +80,16 @@ export async function refreshRoster(
     // Hold the event lock through the edit: attendance and other refreshes cannot overtake it.
     const attendees = (
       await db.query<{
+        id: number;
         name: string;
         user_id: string | null;
         guest_of_user_id: string | null;
         username: string | null;
       }>(
-        `SELECT a.name,a.user_id,a.guest_of_user_id,u.username
+        `SELECT a.id,a.name,a.user_id,a.guest_of_user_id,u.username
         FROM attendees a LEFT JOIN known_users u ON u.user_id=a.user_id
         WHERE a.event_id=$1
-        ORDER BY COALESCE(a.guest_of_user_id,a.user_id), CASE WHEN a.guest_of_user_id IS NULL THEN 0 ELSE 1 END, a.id`,
+        ORDER BY a.id`,
         [eventId],
       )
     ).rows;
@@ -97,11 +99,7 @@ export async function refreshRoster(
     const timeout = setTimeout(() => controller.abort(), 15000);
 
     try {
-      const names = attendees.map((row) => ({
-        name: row.name,
-        username: row.guest_of_user_id ? '' : (row.username ?? ''),
-        guest: Boolean(row.guest_of_user_id),
-      }));
+      const names = groupAndOrderRoster(attendees);
 
       const ended = isEventEnded(event);
       const body = renderRoster(event.description, names, event.max_attendees, ended);

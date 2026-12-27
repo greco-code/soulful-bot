@@ -1,5 +1,10 @@
 import { InlineKeyboard } from 'grammy';
-import { friendlyDate } from '../events/eventPresentation';
+import {
+  formatDateTime12h,
+  formatTimeRange12h,
+  formatTorontoDate,
+  friendlyDate,
+} from '../events/eventPresentation';
 import type {
   PlayerEventDetails,
   PlayerEventSummary,
@@ -34,11 +39,7 @@ function shortDateTime(startsAt: Date | null): string {
     .toLocaleDateString('ru-RU', { timeZone: TORONTO_TZ, day: 'numeric', month: 'short' })
     .replace(/\.$/, '');
 
-  const time = startsAt.toLocaleTimeString('ru-RU', {
-    timeZone: TORONTO_TZ,
-    hour: '2-digit',
-    minute: '2-digit',
-  });
+  const time = formatDateTime12h(startsAt);
 
   return `${weekday}, ${dayMonth} · ${time}`;
 }
@@ -195,35 +196,15 @@ function formatEventSchedule(event: PlayerEventDetails): string {
         ? `${startDate} — ${friendlyDate(event.endDate, true, false)}`
         : startDate;
 
-    return `🗓 ${dateLine}\n🕐 ${event.startTime}–${event.endTime} (по Торонто)`;
+    return `🗓 ${dateLine}\n🕐 ${formatTimeRange12h(event.startTime, event.endTime)}`;
   }
 
   if (event.startsAt) {
-    const date = capitalise(
-      event.startsAt.toLocaleDateString('ru-RU', {
-        timeZone: TORONTO_TZ,
-        weekday: 'long',
-        day: 'numeric',
-        month: 'long',
-        year: 'numeric',
-      }),
-    ).replace(/\s*г\.$/, '');
+    const date = formatTorontoDate(event.startsAt, { weekday: true, capitalised: true });
+    const startTime = formatDateTime12h(event.startsAt);
+    const endTime = event.endsAt ? formatDateTime12h(event.endsAt) : null;
 
-    const startTime = event.startsAt.toLocaleTimeString('ru-RU', {
-      timeZone: TORONTO_TZ,
-      hour: '2-digit',
-      minute: '2-digit',
-    });
-
-    const endTime = event.endsAt
-      ? event.endsAt.toLocaleTimeString('ru-RU', {
-          timeZone: TORONTO_TZ,
-          hour: '2-digit',
-          minute: '2-digit',
-        })
-      : null;
-
-    return `🗓 ${date}\n🕐 ${endTime ? `${startTime}–${endTime}` : startTime} (по Торонто)`;
+    return `🗓 ${date}\n🕐 ${endTime ? `${startTime}–${endTime}` : startTime}`;
   }
 
   return event.description.split('\n')[0]?.trim() || 'Дата уточняется';
@@ -239,7 +220,7 @@ function formatPlayerRoster(roster: NonNullable<PlayerEventDetails['roster']>): 
 
   const lines = roster
     .slice(0, maxVisible)
-    .map((entry) => (entry.guest ? `   └─ ${entry.name}` : `${++index}. ${entry.name}`));
+    .map((entry) => (entry.guest ? `   ↳ ${entry.name}` : `${++index}. ${entry.name}`));
 
   if (roster.length > maxVisible) {
     lines.push(`… и ещё ${roster.length - maxVisible}`);

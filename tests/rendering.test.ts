@@ -41,7 +41,7 @@ it('renders names, usernames, guests and total while preserving the description 
     {
       chat_id: -100123,
       message_id: 10,
-      text: "Game night\n\nПредварительный состав:\n1. Test Player (@test_player)\n   └─ Test Player's +1\n2. Manual Player\n\n<b>Всего участников: 3</b>",
+      text: "Game night\n\nПредварительный состав:\n1. Test Player (@test_player)\n   ↳ Test Player's +1\n2. Manual Player\n\n<b>Всего участников: 3</b>",
       reply_markup: expect.objectContaining({ inline_keyboard: expect.any(Array) }),
       parse_mode: 'HTML',
     },
@@ -124,7 +124,7 @@ it('escapes stored names, guests and the database description before HTML render
     'editMessageText',
     expect.objectContaining({
       text: expect.stringContaining(
-        '&lt;Venue&gt; &amp; parking\n\nПредварительный состав:\n1. &lt;b&gt;A &amp; B&lt;/b&gt;\n   └─ &lt;script&gt;guest&lt;/script&gt;',
+        '&lt;Venue&gt; &amp; parking\n\nПредварительный состав:\n1. &lt;b&gt;A &amp; B&lt;/b&gt;\n   ↳ &lt;script&gt;guest&lt;/script&gt;',
       ),
     }),
     expect.anything(),

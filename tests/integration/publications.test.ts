@@ -253,7 +253,7 @@ it('retains the new template, escaped participant names, guest nesting and bold 
 
   expect(editMessageText.mock.calls[0][2]).toContain('💰 Стоимость: $20 CAD');
   expect(editMessageText.mock.calls[0][2]).toContain('1. Player 20 (@&lt;synthetic&gt;)');
-  expect(editMessageText.mock.calls[0][2]).toContain('└─ Player 20 (+1)');
+  expect(editMessageText.mock.calls[0][2]).toContain('↳ Player 20 (+1)');
   expect(editMessageText.mock.calls[0][2]).toContain('<b>Всего участников: 2/20</b>');
   expect(editMessageText.mock.calls[0][2]).not.toContain('Максимум:');
   expect(getChatMember).not.toHaveBeenCalled();

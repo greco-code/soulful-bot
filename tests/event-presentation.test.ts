@@ -43,7 +43,8 @@ it('renders example-like Russian sections from saved facts, with no invented pay
 
   expect(result).toContain('Следующий игровой вечер состоится 11 октября 2026!');
   expect(result).toContain('🗓 воскресенье, 11 октября 2026');
-  expect(result).toContain('🕐 17:00–22:00 (по Торонто)');
+  expect(result).toContain('🕐 5:00 PM–10:00 PM');
+  expect(result).not.toContain('(по Торонто)');
   expect(result).toContain('📍 Локация: Test Hall\nАдрес: 1 Test Road');
   expect(result).toContain('💰 Стоимость: 20 CAD');
   expect(result).toContain('🚗 Паркинг: Visitor parking');
@@ -74,7 +75,8 @@ it('shows both full dates for an overnight interval including the year boundary'
 
   expect(result).toContain('31 декабря 2026');
   expect(result).toContain('1 января 2027');
-  expect(result).toContain('22:00–02:00 (по Торонто)');
+  expect(result).toContain('10:00 PM–2:00 AM');
+  expect(result).not.toContain('(по Торонто)');
 });
 
 it('preserves old snapshot rendering and custom template placeholder semantics', () => {
@@ -91,11 +93,11 @@ it('preserves old snapshot rendering and custom template placeholder semantics',
 
   expect(renderEvent(custom)).toContain('<Test Hall> 2026-10-11');
   expect(renderEvent(custom)).toContain(
-    'Дата: 2026-10-11, 17:00 — 2026-10-11, 22:00 (America/Toronto)',
+    'Дата: 11 октября 2026, 5:00 PM — 11 октября 2026, 10:00 PM',
   );
   expect(renderEvent({ ...custom, presentationVersion: 2 })).toContain('<Test Hall> 2026-10-11');
   expect(renderAnnouncement({ ...custom, presentationVersion: 2 })).toBe(
-    'Custom 2026-10-11 Test Hall 17:00',
+    'Custom 11 октября 2026 Test Hall 5:00 PM',
   );
 });
 
@@ -121,7 +123,7 @@ it('provides neutral defaults only when templates are omitted and labels setting
   expect(resolveSettings(settings, {}, {}).template).toBe(defaultEventTemplate);
   expect(resolveSettings(settings, {}, { template: '' }).template).toBe('');
   expect(settingsSummary({ startTime: '17:00', announcementLink: false, price: 0 })).toContain(
-    '🕐 Начало: 17:00',
+    '🕐 Начало: 5:00 PM',
   );
   expect(settingsSummary({ announcementLink: false })).toContain('Ссылка в анонсе: выкл');
   expect(
@@ -146,9 +148,9 @@ it('uses the approved layout with dynamic dollar fees and capitalised weekdays f
   const result = renderEvent(current);
 
   expect(result).toBe(
-    'Записываемся!\n\n🕐 Воскресенье, 11 октября 2026, 17:00–22:00 (по Торонто)\n\n📍 Адрес: 1 Test Road\n\n💰 Стоимость: $25 CAD\n\n🚗 Паркинг в билдинге (пишите @synthetic )\n\nНу и friendly reminder: игровой номерок за столом можно получить только после оплаты игрового вечера в размере $25 CAD (e-transfer)\n\nEmail для перевода:\n\npayment@example.test',
+    'Записываемся!\n\n🕐 Воскресенье, 11 октября 2026, 5:00 PM–10:00 PM\n\n📍 Адрес: 1 Test Road\n\n💰 Стоимость: $25 CAD\n\n🚗 Паркинг в билдинге (пишите @synthetic )\n\nНу и friendly reminder: игровой номерок за столом можно получить только после оплаты игрового вечера в размере $25 CAD (e-transfer)\n\nEmail для перевода:\n\npayment@example.test',
   );
-  expect(result).not.toMatch(/Минимум|Максимум|пятниц|Предварительный состав/);
+  expect(result).not.toMatch(/Минимум|Максимум|пятниц|Предварительный состав|\(по Торонто\)/);
   expect(renderEvent(snapshot)).toContain('💰 Стоимость: 20 CAD');
 });
 
@@ -167,9 +169,9 @@ it('handles noon, midnight, overnight dates and literal untrusted payment text w
     },
   });
 
-  expect(result).toContain('Четверг, 31 декабря 2026, 12:00');
-  expect(result).toContain('Пятница, 1 января 2027, 00:00');
-  expect(result).toContain('(по Торонто)');
+  expect(result).toContain('Четверг, 31 декабря 2026, 12:00 PM');
+  expect(result).toContain('Пятница, 1 января 2027, 12:00 AM');
+  expect(result).not.toContain('(по Торонто)');
   expect(result).toContain('<b>20</b> {{secret}}');
   expect(renderAnnouncement({ ...snapshot, presentationVersion: 3 })).toContain('Воскресенье');
   expect(renderAnnouncement(snapshot)).toContain('воскресенье');

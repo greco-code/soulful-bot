@@ -511,7 +511,7 @@ describe('Group signup toasts and AI attendance inline buttons', () => {
     ).toBe('Места закончились (25/25).');
   });
 
-  it('sends inline ✅ Да / ✖ Нет buttons for AI attendance confirmations', async () => {
+  it('sends inline event-selection buttons when multiple upcoming games are ambiguous', async () => {
     const reviewId = '00000000-0000-4000-8000-000000000099';
 
     jest.mocked(attendanceReviews.get).mockResolvedValue(undefined);
@@ -526,12 +526,22 @@ describe('Group signup toasts and AI attendance inline buttons', () => {
         topic_id: 5,
         message_id: 77,
       },
+      {
+        id: 2,
+        revision: 0,
+        venue: 'Club',
+        starts_at: null,
+        ends_at: null,
+        chat_id: '-100123',
+        topic_id: 5,
+        message_id: 78,
+      },
     ]);
     jest.mocked(attendanceReviews.prepare).mockResolvedValue({
       id: reviewId,
       request: '@test_bot запиши меня',
-      event_id: 1,
-      event_revision: 0,
+      event_id: null,
+      event_revision: null,
       message_id: null,
       target_id: null,
       action: { kind: 'register', name: 'Test' },
@@ -539,7 +549,7 @@ describe('Group signup toasts and AI attendance inline buttons', () => {
     jest.mocked(interpretEvent).mockResolvedValue({
       action: 'attendance',
       attendance: { kind: 'register' },
-      eventRef: 'E1',
+      eventRef: null,
       venueRef: null,
       date: null,
       endDate: null,
@@ -555,7 +565,6 @@ describe('Group signup toasts and AI attendance inline buttons', () => {
         from: user,
         text: '@test_bot запиши меня',
         entities: [{ type: 'mention', offset: 0, length: 9 }],
-        reply_to_message: { ...message, message_id: 77, from: botInfo },
       },
     });
 
@@ -570,9 +579,10 @@ describe('Group signup toasts and AI attendance inline buttons', () => {
 
     const out = JSON.stringify(fixture.telegram.mock.calls);
 
-    expect(out).toContain(`aiatt:y:${reviewId}`);
+    expect(out).toContain(`aiatt:e:${reviewId}:1`);
+    expect(out).toContain(`aiatt:e:${reviewId}:2`);
     expect(out).toContain(`aiatt:n:${reviewId}`);
-    expect(Buffer.byteLength(`aiatt:y:${reviewId}`, 'utf8')).toBeLessThanOrEqual(64);
+    expect(Buffer.byteLength(`aiatt:e:${reviewId}:1`, 'utf8')).toBeLessThanOrEqual(64);
   });
 
   it('rejects foreign-user taps on AI attendance inline buttons without modifying DB or message', async () => {

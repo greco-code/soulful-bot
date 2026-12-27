@@ -389,7 +389,7 @@ describe('QA Pass 1 functional bug regressions (BUG-01..BUG-11)', () => {
     const rendered = renderAnnouncement(snapshot);
 
     expect(rendered).toContain('Воскресенье, 11 октября 2026');
-    expect(rendered).toContain('19:00');
+    expect(rendered).toContain('7:00 PM');
     expect(rendered).not.toContain('2026-10-11');
 
     const defaultsForm: AdminForm = {
@@ -933,21 +933,23 @@ describe('QA Pass 1 UX regressions (UX-01..UX-16)', () => {
     expect(JSON.stringify(cardFix.telegram.mock.calls)).toContain('🗑 Отменить');
 
     expect(broadcasts.prepare).not.toHaveBeenCalled();
-    expect(
-      renderEvent({
-        presentationVersion: 3,
-        venue: sampleConfig.venues[0],
-        settings: {
-          ...sampleConfig.defaults,
-          template: defaultEventTemplate,
-          announcementTemplate: defaultAnnouncementTemplate,
-        },
-        date: '2099-10-10',
-        endDate: '2099-10-10',
-        startsAt: '2099-10-10T22:00:00.000Z',
-        endsAt: '2099-10-11T03:00:00.000Z',
-      }),
-    ).toContain('(по Торонто)');
+
+    const renderedDefault = renderEvent({
+      presentationVersion: 3,
+      venue: sampleConfig.venues[0],
+      settings: {
+        ...sampleConfig.defaults,
+        template: defaultEventTemplate,
+        announcementTemplate: defaultAnnouncementTemplate,
+      },
+      date: '2099-10-10',
+      endDate: '2099-10-10',
+      startsAt: '2099-10-10T22:00:00.000Z',
+      endsAt: '2099-10-11T03:00:00.000Z',
+    });
+
+    expect(renderedDefault).toContain('6:00 PM–11:00 PM');
+    expect(renderedDefault).not.toContain('(по Торонто)');
   });
 });
 
@@ -979,7 +981,7 @@ describe('QA Pass 2 regressions (P2-BUG-01..02, P2-UX-01..03)', () => {
     });
 
     expect(rendered).toContain('Среда, 30 декабря 2026');
-    expect(rendered).toContain('18:00');
+    expect(rendered).toContain('6:00 PM');
     expect(rendered).toContain('Soulful Hall');
     expect(rendered).toContain('50 High Park Ave');
 

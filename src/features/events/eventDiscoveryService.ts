@@ -5,6 +5,7 @@ import { requireAdminSource } from '../organisations/adminAccess';
 import type { Pool, PoolClient } from 'pg';
 
 import type { EventListPosition } from '../administration/adminSessionService';
+import { groupAndOrderRoster } from '../attendance/rosterGrouping';
 import { resolveRepliedEventId, type ReplyMessageRef } from './replyEventResolver';
 
 export interface EventCard {
@@ -55,6 +56,7 @@ export interface RosterEntry {
   name: string;
   guest: boolean;
   total: number;
+  playerNumber?: number;
 }
 
 export interface CardMapping {
@@ -439,16 +441,28 @@ export class EventDiscoveryService {
           throw new DraftInputError('Событие не найдено.');
         }
 
-        return (
-          await client.query<RosterEntry>(
-            `SELECT name,
-             (guest_of_user_id IS NOT NULL
-               OR (user_id IS NULL AND guest_of_user_id IS NULL AND name ~ ' \\(\\+1(?: #[2-9]\\d*)?\\)$')) AS guest,
-             count(*) OVER()::INTEGER AS total
-         FROM attendees WHERE event_id=$1 ORDER BY COALESCE(guest_of_user_id,user_id),user_id NULLS LAST,id LIMIT 11 OFFSET $2`,
-            [eventId, page * 10],
+        const raw = (
+          await client.query<{
+            id: number;
+            name: string;
+            user_id: string | null;
+            guest_of_user_id: string | null;
+          }>(
+            'SELECT id, name, user_id, guest_of_user_id FROM attendees WHERE event_id=$1 ORDER BY id',
+            [eventId],
           )
         ).rows;
+
+        const grouped = groupAndOrderRoster(raw);
+        const total = grouped.length;
+        const offset = page * 10;
+
+        return grouped.slice(offset, offset + 11).map((entry) => ({
+          name: entry.name,
+          guest: entry.guest,
+          total,
+          ...(entry.playerNumber !== undefined ? { playerNumber: entry.playerNumber } : {}),
+        }));
       },
       true,
     );

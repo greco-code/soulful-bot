@@ -25,9 +25,9 @@ it('fits 25 long names beside the full event description without changing totals
 
   expect(result.length).toBeLessThanOrEqual(4096);
   expect(result).toContain('x'.repeat(2500));
-  expect(result).toContain('└─');
+  expect(result).toContain('↳');
   expect(result).toContain('<b>Всего участников: 25</b>');
-  expect(result.split('\n').filter((line) => /^\d+\.|^   └─/.test(line))).toHaveLength(25);
+  expect(result.split('\n').filter((line) => /^\d+\.|^   ↳/.test(line))).toHaveLength(25);
 });
 
 it('preserves normal names, optional usernames and HTML escaping', () => {

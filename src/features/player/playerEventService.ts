@@ -1,6 +1,7 @@
 import type { Pool } from 'pg';
 import { DraftInputError, positiveId } from '../../utils/input';
 import type { EventSnapshot } from '../events/eventDraftValues';
+import { groupAndOrderRoster } from '../attendance/rosterGrouping';
 import { registrationLink } from '../delivery/publicationValues';
 
 export interface PlayerEventSummary {
@@ -286,17 +287,25 @@ export class PlayerEventService {
       return null;
     }
 
-    const roster = (
-      await this.pool.query<PlayerRosterEntry>(
-        `SELECT name, guest_of_user_id IS NOT NULL AS guest
+    const rawRoster = (
+      await this.pool.query<{
+        id: number;
+        name: string;
+        user_id: string | null;
+        guest_of_user_id: string | null;
+      }>(
+        `SELECT id, name, user_id, guest_of_user_id
          FROM attendees
          WHERE event_id = $1
-         ORDER BY COALESCE(guest_of_user_id, user_id),
-                  CASE WHEN guest_of_user_id IS NULL THEN 0 ELSE 1 END,
-                  id`,
+         ORDER BY id`,
         [eventId],
       )
     ).rows;
+
+    const roster: PlayerRosterEntry[] = groupAndOrderRoster(rawRoster).map((entry) => ({
+      name: entry.name,
+      guest: entry.guest,
+    }));
 
     return toDetails(row, roster);
   }

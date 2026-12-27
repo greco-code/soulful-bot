@@ -439,11 +439,19 @@ it('enforces multi-club isolation for players and blocks forged admin callbacks'
 });
 
 it('handles group AI attendance inline buttons with strict actor verification and in-place result', async () => {
+  // Seed a second upcoming event so "@test_bot запиши меня" without reply is genuinely ambiguous -> renders 1-tap inline event buttons
+  await pool.query(
+    `INSERT INTO events (organisation_id, description, chat_id, topic_id, message_id, starts_at, ends_at, max_attendees, snapshot)
+     VALUES ($1, 'Second Game', -100500, 10, 888, '2099-10-12T22:00:00Z', '2099-10-13T03:00:00Z', 20,
+     jsonb_build_object('snapshot', jsonb_build_object('venue', jsonb_build_object('name', 'Club B'))))`,
+    [orgId],
+  );
+
   generate.mockResolvedValueOnce({
     text: JSON.stringify({
       action: 'attendance',
       attendance: { kind: 'register' },
-      eventRef: 'E1',
+      eventRef: null,
       venueRef: null,
       date: null,
       endDate: null,
@@ -453,10 +461,10 @@ it('handles group AI attendance inline buttons with strict actor verification an
     }),
   });
 
-  await sendText('@test_bot запиши меня', player, -100500, 10, regMessage);
+  await sendText('@test_bot запиши меня', player, -100500, 10);
 
   const confirmCall = calls.find(
-    (c) => c.method === 'sendMessage' && JSON.stringify(c.payload).includes('aiatt:y:'),
+    (c) => c.method === 'sendMessage' && JSON.stringify(c.payload).includes(`aiatt:e:`),
   );
 
   expect(confirmCall).toBeDefined();
@@ -466,15 +474,18 @@ it('handles group AI attendance inline buttons with strict actor verification an
       inline_keyboard: { text: string; callback_data: string }[][];
     }
   ).inline_keyboard;
-  const yesData = keyboard[0][0].callback_data;
+
+  const pickData = keyboard
+    .flat()
+    .find((btn) => btn.callback_data.endsWith(`:${eventId}`))!.callback_data;
 
   const confirmMsg = [...messages.values()].find(
-    (m) => m.chat.id === -100500 && m.text.includes('Записать вас'),
+    (m) => m.chat.id === -100500 && m.text.includes('Выберите игру'),
   )!;
 
-  // Foreign user taps ✅ Да -> rejected with exact toast, no DB mutation
+  // Foreign user taps event button -> rejected with exact toast, no DB mutation
   calls = [];
-  await press(yesData, confirmMsg, otherPlayer);
+  await press(pickData, confirmMsg, otherPlayer);
   expect(calls).toContainEqual(
     expect.objectContaining({
       method: 'answerCallbackQuery',
@@ -485,9 +496,9 @@ it('handles group AI attendance inline buttons with strict actor verification an
     0,
   );
 
-  // Requesting player taps ✅ Да -> registered, roster refreshed, confirmation message edited in place
+  // Requesting player taps event button -> registered, roster refreshed, message edited in place
   calls = [];
-  await press(yesData, confirmMsg, player);
+  await press(pickData, confirmMsg, player);
   expect(
     (
       await pool.query('SELECT 1 FROM attendees WHERE event_id=$1 AND user_id=$2', [

@@ -493,8 +493,8 @@ it('displays effective venue hours after selection and retains explicit event ho
   const { ctx, telegram } = privateCallback(`ui:${session.token}:venuepick:2`);
 
   await personalCallback(ctx);
-  expect(JSON.stringify(telegram.mock.calls)).toContain('Начало: 19:00');
-  expect(JSON.stringify(telegram.mock.calls)).toContain('Конец: 23:00 (наследуется)');
+  expect(JSON.stringify(telegram.mock.calls)).toContain('Начало: 7:00 PM');
+  expect(JSON.stringify(telegram.mock.calls)).toContain('Конец: 11:00 PM (наследуется)');
   expect(ctx.adminSession?.form?.values.settings).toEqual({ startTime: '19:00' });
 });
 

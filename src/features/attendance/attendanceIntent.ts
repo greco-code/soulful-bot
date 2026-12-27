@@ -2,6 +2,7 @@ import { DraftInputError } from '../../utils/input';
 import type { EventIntent } from '../../ai/eventIntent';
 import type { AttendanceAction } from './attendanceService';
 import { parseNameAndGuests } from '../events/nlEventParser';
+import { isNameGroundedInRequest, normalizeRussianNameToNominative } from '../events/russianNames';
 
 export function attendanceAction(
   input: NonNullable<EventIntent['attendance']>,
@@ -10,21 +11,26 @@ export function attendanceAction(
   request: string,
 ): AttendanceAction {
   if (input.kind === 'manual_add' || input.kind === 'manual_remove') {
-    if (!admin || !input.name || /[\p{Cc}\p{Cf}]/u.test(input.name)) {
-      throw new DraftInputError(
-        'Укажите точное имя участника. Управлять другими участниками может только администратор.',
-      );
+    if (!admin) {
+      throw new DraftInputError('Управлять другими участниками может только администратор.');
+    }
+
+    if (!input.name || /[\p{Cc}\p{Cf}]/u.test(input.name)) {
+      throw new DraftInputError('Укажите точное имя участника.');
     }
 
     const parsed =
       input.kind === 'manual_add' ? parseNameAndGuests(input.name) : { name: input.name.trim() };
-    const name = parsed.name.trim();
+    const rawName = parsed.name.trim();
+
+    const name = input.kind === 'manual_add' ? normalizeRussianNameToNominative(rawName) : rawName;
     const guests = input.kind === 'manual_add' ? (input.guests ?? parsed.guests) : undefined;
 
-    if (!name || !request.toLocaleLowerCase('ru-RU').includes(name.toLocaleLowerCase('ru-RU'))) {
-      throw new DraftInputError(
-        'Укажите точное имя участника. Управлять другими участниками может только администратор.',
-      );
+    if (
+      !name ||
+      (!isNameGroundedInRequest(rawName, request) && !isNameGroundedInRequest(name, request))
+    ) {
+      throw new DraftInputError('Укажите точное имя участника.');
     }
 
     if (guests !== undefined && (!Number.isInteger(guests) || guests < 1 || guests > 10)) {

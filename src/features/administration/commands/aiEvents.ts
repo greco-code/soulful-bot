@@ -9,11 +9,14 @@ import { adminSessions } from '../adminSessions';
 import { eventDiscovery } from '../../events/eventDiscovery';
 import { buildReplyMessageRef } from '../../events/replyEventResolver';
 import {
+  extractBroadcastText,
   extractExplicitDates,
   matchDirectCancelRequest,
+  matchDirectClubSettingsQuery,
   matchDirectDeleteVenueRequest,
   matchDirectRosterMutation,
   matchDirectRosterQuery,
+  matchDirectSelfAttendance,
   matchVenueFromText,
 } from '../../events/nlEventParser';
 import { torontoDate } from '../../events/eventDraftValues';
@@ -38,7 +41,11 @@ function emptyIntentFields(): Omit<EventIntent, 'action'> {
   };
 }
 
-function deterministicFallbackIntent(input: string, context: AiContext): EventIntent | null {
+function deterministicFallbackIntent(
+  input: string,
+  context: AiContext,
+  referenceDate: string,
+): EventIntent | null {
   const deleteVenue = matchDirectDeleteVenueRequest(input);
 
   if (deleteVenue.matched) {
@@ -58,6 +65,16 @@ function deterministicFallbackIntent(input: string, context: AiContext): EventIn
     };
   }
 
+  const clubSettings = matchDirectClubSettingsQuery(input, referenceDate);
+
+  if (clubSettings.matched && clubSettings.action) {
+    return {
+      ...emptyIntentFields(),
+      action: clubSettings.action,
+      deliveryScope: 'org',
+    };
+  }
+
   const rosterQuery = matchDirectRosterQuery(input);
 
   if (rosterQuery.matched) {
@@ -65,6 +82,16 @@ function deterministicFallbackIntent(input: string, context: AiContext): EventIn
       ...emptyIntentFields(),
       action: 'attendance_query',
       attendanceQuery: { kind: 'roster', page: 0 },
+    };
+  }
+
+  const selfAttendance = matchDirectSelfAttendance(input);
+
+  if (selfAttendance.matched && selfAttendance.kind) {
+    return {
+      ...emptyIntentFields(),
+      action: 'attendance',
+      attendance: { kind: selfAttendance.kind },
     };
   }
 
@@ -82,6 +109,16 @@ function deterministicFallbackIntent(input: string, context: AiContext): EventIn
     };
   }
 
+  const broadcastText = extractBroadcastText(input);
+
+  if (broadcastText) {
+    return {
+      ...emptyIntentFields(),
+      action: 'notify_attendees',
+      broadcast: { text: broadcastText },
+    };
+  }
+
   return null;
 }
 
@@ -90,12 +127,13 @@ function refineIntentWithDeterministicParsers(
   input: string,
   context: AiContext,
   refiningDraft: boolean,
+  referenceDate: string,
 ): EventIntent {
   if (refiningDraft) {
     return raw;
   }
 
-  // If Gemini returned unsupported/clarify for a clear Russian roster query, roster add/remove, or venue delete, recover cleanly.
+  // If Gemini returned unsupported/clarify for a clear Russian roster query, roster add/remove, club settings query, or venue delete, recover cleanly.
   if (
     raw.action === 'unsupported' ||
     (raw.action === 'clarify' &&
@@ -105,14 +143,14 @@ function refineIntentWithDeterministicParsers(
       !raw.broadcast &&
       !raw.setup)
   ) {
-    const fallback = deterministicFallbackIntent(input, context);
+    const fallback = deterministicFallbackIntent(input, context, referenceDate);
 
     if (fallback) {
       return fallback;
     }
   }
 
-  // Ensure "+N" guests on manual_add are never dropped by the LLM.
+  // Ensure "+N" / "и N ее гостей" on manual_add are never dropped by the LLM.
   if (
     raw.action === 'attendance' &&
     raw.attendance?.kind === 'manual_add' &&
@@ -128,6 +166,18 @@ function refineIntentWithDeterministicParsers(
           name: mutation.name ?? raw.attendance.name,
           guests: mutation.guests,
         },
+      };
+    }
+  }
+
+  // Ensure inline broadcast text is extracted if the LLM left broadcast null or mismatched casing.
+  if (raw.action === 'notify_attendees' && !raw.broadcast) {
+    const extracted = extractBroadcastText(input);
+
+    if (extracted) {
+      return {
+        ...raw,
+        broadcast: { text: extracted },
       };
     }
   }
@@ -281,15 +331,10 @@ export function aiEvents(config: AppConfig['ai'], mode: 'all' | 'review' | 'inte
       }
 
       try {
-        const text = '⏳ Обрабатываю запрос… Пожалуйста, подождите.';
-
-        const progress = await ctx.reply(
-          ctx.chat?.type === 'private' ? text : `${ctx.from!.first_name} · ${text}`,
-          {
-            message_thread_id: user.topicId || undefined,
-            disable_notification: true,
-          },
-        );
+        const progress = await ctx.reply('⏳ Обрабатываю запрос… Пожалуйста, подождите.', {
+          message_thread_id: user.topicId || undefined,
+          disable_notification: true,
+        });
 
         progressId = progress.message_id;
       } catch (error) {
@@ -310,28 +355,39 @@ export function aiEvents(config: AppConfig['ai'], mode: 'all' | 'review' | 'inte
         topicId: user.topicId,
       });
 
+      const referenceDate = torontoDate(new Date(referenceTime));
+
       const directCancel = !refiningDraft
         ? matchDirectCancelRequest(input, Boolean(context.choices.repliedEventRef))
         : { matched: false, explicitEventId: null };
 
       const directDeterministic =
         !refiningDraft && !responding && owner && !directCancel.matched
-          ? deterministicFallbackIntent(input, context)
+          ? deterministicFallbackIntent(input, context, referenceDate)
           : null;
 
-      const hasExplicitDateInInput = extractExplicitDates(
-        input,
-        torontoDate(new Date(referenceTime)),
-        'lookup',
-      ).some((entry) => Boolean(entry.iso) && !entry.invalid);
+      const hasExplicitDateInInput = extractExplicitDates(input, referenceDate, 'lookup').some(
+        (entry) => Boolean(entry.iso) && !entry.invalid,
+      );
 
-      // Fast-path unambiguous venue delete, dated roster queries, and dated/+N/remove roster mutations without burning LLM quota.
+      // Fast-path unambiguous deterministic intents without burning LLM quota.
       const useDirectDeterministic =
         directDeterministic !== null &&
         (directDeterministic.action === 'delete_venue' ||
-          (directDeterministic.action === 'attendance_query' && hasExplicitDateInInput) ||
+          directDeterministic.action === 'show_notifications' ||
+          directDeterministic.action === 'show_pins' ||
+          directDeterministic.action === 'notify_attendees' ||
+          (directDeterministic.action === 'attendance_query' &&
+            (hasExplicitDateInInput ||
+              /(?:новый|текущий|актуальный|обновл[её]нный)\s+состав|^\s*(?:и|а|теперь)\s+покажи\s+(?:новый\s+)?состав/iu.test(
+                input,
+              ))) ||
           (directDeterministic.action === 'attendance' &&
             (directDeterministic.attendance?.kind === 'manual_remove' ||
+              directDeterministic.attendance?.kind === 'register' ||
+              directDeterministic.attendance?.kind === 'unregister' ||
+              directDeterministic.attendance?.kind === 'add_guest' ||
+              directDeterministic.attendance?.kind === 'remove_guest' ||
               Boolean(directDeterministic.attendance?.guests) ||
               hasExplicitDateInInput)));
 
@@ -375,7 +431,7 @@ export function aiEvents(config: AppConfig['ai'], mode: 'all' | 'review' | 'inte
           rawIntent = await interpretEvent(config, request, context.choices);
         } catch (error) {
           if (error instanceof AiError && error.code === 'ai_invalid_response' && !refiningDraft) {
-            const fallback = deterministicFallbackIntent(input, context);
+            const fallback = deterministicFallbackIntent(input, context, referenceDate);
 
             if (fallback) {
               rawIntent = fallback;
@@ -388,7 +444,13 @@ export function aiEvents(config: AppConfig['ai'], mode: 'all' | 'review' | 'inte
         }
 
         intent = toAdminAction(
-          refineIntentWithDeterministicParsers(rawIntent, input, context, refiningDraft),
+          refineIntentWithDeterministicParsers(
+            rawIntent,
+            input,
+            context,
+            refiningDraft,
+            referenceDate,
+          ),
         );
       }
 

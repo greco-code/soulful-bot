@@ -29,9 +29,9 @@ export interface QuickTimePreset {
 }
 
 export const QUICK_TIME_PRESETS: readonly QuickTimePreset[] = [
-  { id: '1700-2200', startTime: '17:00', endTime: '22:00', label: '17:00–22:00' },
-  { id: '1800-2300', startTime: '18:00', endTime: '23:00', label: '18:00–23:00' },
-  { id: '1900-2300', startTime: '19:00', endTime: '23:00', label: '19:00–23:00' },
+  { id: '1700-2200', startTime: '17:00', endTime: '22:00', label: '5:00 PM–10:00 PM' },
+  { id: '1800-2300', startTime: '18:00', endTime: '23:00', label: '6:00 PM–11:00 PM' },
+  { id: '1900-2300', startTime: '19:00', endTime: '23:00', label: '7:00 PM–11:00 PM' },
 ];
 
 function addCalendarDays(isoDate: string, days: number): string {

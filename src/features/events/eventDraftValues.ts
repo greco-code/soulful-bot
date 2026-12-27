@@ -2,6 +2,7 @@ import { DraftInputError, object, keys, text } from '../../utils/input';
 import {
   defaultEventTemplate,
   defaultAnnouncementTemplate,
+  formatTime12h,
   formattedEvent,
   formattedClubEvent,
   friendlyDate,
@@ -401,12 +402,14 @@ function isValidCalendarDate(date: string): boolean {
 export function torontoInstant(date: string, time: string): string {
   if (!/^(20\d{2}|2100)-\d{2}-\d{2}$/.test(date) || !/^([01]\d|2[0-3]):[0-5]\d$/.test(time)) {
     throw new DraftInputError(
-      'Укажите корректную дату (ДД.ММ.ГГГГ или ГГГГ-ММ-ДД) и время (ЧЧ:ММ по Торонто).',
+      'Укажите корректную дату (например, 31 декабря 2026) и время (например, 6:00 PM или 18:00).',
     );
   }
 
   if (!isValidCalendarDate(date)) {
-    throw new DraftInputError('Некорректная дата. Проверьте день и месяц (например, 29.12.2026).');
+    throw new DraftInputError(
+      'Некорректная дата. Проверьте день и месяц (например, 31 декабря 2026).',
+    );
   }
 
   const matches = [4, 5]
@@ -453,7 +456,7 @@ export function renderEvent(snapshot: EventSnapshot): string {
   return [
     intro,
     `Локация: ${venue.name}`,
-    `Дата: ${date}, ${settings.startTime} — ${endDate}, ${settings.endTime} (America/Toronto)`,
+    `Дата: ${friendlyDate(date, false)}, ${formatTime12h(settings.startTime)} — ${friendlyDate(endDate, false)}, ${formatTime12h(settings.endTime)}`,
     `Адрес: ${venue.address}`,
     `Стоимость: ${settings.price.toFixed(2)} ${settings.currency}`,
     venue.parking && `Паркинг: ${venue.parking}`,
@@ -475,16 +478,16 @@ export function renderAnnouncement(snapshot: EventSnapshot): string {
         : snapshot.presentationVersion === 2 &&
             snapshot.settings.announcementTemplate === defaultAnnouncementTemplate
           ? friendlyDate(snapshot.date, true, false)
-          : snapshot.date,
-    startTime: snapshot.settings.startTime,
+          : friendlyDate(snapshot.date, false),
+    startTime: formatTime12h(snapshot.settings.startTime),
   };
 
-  return (
-    snapshot.settings.announcementTemplate ?? 'Регистрация открыта на {{date}}! {{venue}}'
-  ).replace(
-    /\{\{(venue|address|date|startTime)\}\}/g,
-    (_, field: 'venue' | 'address' | 'date' | 'startTime') => values[field],
-  );
+  return (snapshot.settings.announcementTemplate ?? 'Регистрация открыта на {{date}}! {{venue}}')
+    .replace(/\s*\(по Торонто\)/g, '')
+    .replace(
+      /\{\{(venue|address|date|startTime)\}\}/g,
+      (_, field: 'venue' | 'address' | 'date' | 'startTime') => values[field],
+    );
 }
 
 export const unavailable = () =>

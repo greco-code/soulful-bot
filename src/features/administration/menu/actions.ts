@@ -15,6 +15,7 @@ import { object } from '../../../utils/input';
 import { actor } from './context';
 import type { AdvancedGroup } from '../adminSessionService';
 import { eventMenuAction, confirmEventForm } from '../../events/commands/eventMenu';
+import { formatTime12h, formatTimeRange12h } from '../../events/eventPresentation';
 import {
   organisationMenuAction,
   confirmOrganisationForm,
@@ -280,7 +281,7 @@ export async function dispatch(
         typeof updatedSettings.endTime === 'string' &&
         hours.startTime &&
         updatedSettings.startTime !== hours.startTime
-          ? `🕐 Время сдвинуто на ${updatedSettings.startTime}–${updatedSettings.endTime}, так как ${hours.startTime} сегодня уже прошло.`
+          ? `🕐 Время сдвинуто на ${formatTimeRange12h(updatedSettings.startTime, updatedSettings.endTime)}, так как ${formatTime12h(hours.startTime)} сегодня уже прошло.`
           : '';
 
       session = await adminSessions.change(session, { form: updated });

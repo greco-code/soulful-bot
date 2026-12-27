@@ -401,7 +401,7 @@ export const setupBotCommands = (bot: Bot<Context>, aiConfig?: AppConfig['ai']) 
   bot.callbackQuery(RECOVERY_HOME_CALLBACK, recoveryHomeCallback);
   bot.callbackQuery(/^p:/, playerCallback);
   bot.callbackQuery(/^profile:(edit|clear|show|(?:yes|no):[a-f0-9-]{36})$/, profileCallback);
-  bot.callbackQuery(/^aiatt:(y|n):[a-f0-9-]{36}$/, aiAttendanceCallback);
+  bot.callbackQuery(/^aiatt:(y|n|e):[a-f0-9-]{36}(?::[1-9]\d{0,9})?$/, aiAttendanceCallback);
   setupPersonalAdministration(bot);
   setupEventDiscovery(bot);
   // Attendance callbacks retain transactional replay protection for legacy registration posts.

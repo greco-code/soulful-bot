@@ -2,6 +2,7 @@ import { aiEvents } from '../src/features/administration/commands/aiEvents';
 import { interpretEvent } from '../src/ai/gemini';
 import { AiError } from '../src/ai/eventIntent';
 import { adminSessions } from '../src/features/administration/adminSessions';
+import { attendance } from '../src/features/attendance/attendance';
 import { eventDrafts } from '../src/features/events/eventDrafts';
 import { eventDiscovery } from '../src/features/events/eventDiscovery';
 import { organisations } from '../src/features/organisations/organisations';
@@ -343,7 +344,8 @@ it('accepts an explicit bot mention only in its actor-bound configured admin top
   ctx.adminSession = { ...session, chat_id: '-100123', topic_id: 5 };
   await aiEvents(config)(ctx, jest.fn());
   expect(eventDrafts.prepare).toHaveBeenCalled();
-  expect(JSON.stringify(telegram.mock.calls)).toContain('Test · ⏳ Обрабатываю запрос');
+  expect(JSON.stringify(telegram.mock.calls)).toContain('⏳ Обрабатываю запрос');
+  expect(JSON.stringify(telegram.mock.calls)).not.toContain('Test · ');
   expect(JSON.stringify(telegram.mock.calls)).toContain('"message_thread_id":5');
 });
 
@@ -647,12 +649,12 @@ it('routes admin attendance to one reviewed operation without a second AI call',
   });
   await aiEvents(config)(ctx, jest.fn());
   expect(interpretEvent).toHaveBeenCalledTimes(1);
-  expect(attendanceReviews.prepare).toHaveBeenCalledWith(
-    expect.objectContaining({ adminSource: true, actorId: 123 }),
-    expect.any(String),
-    1,
-    { kind: 'manual_add', name: 'Vesper' },
-    0,
+  expect(attendance.change).toHaveBeenCalledWith(
+    expect.objectContaining({
+      eventId: 1,
+      actorId: 123,
+      action: { kind: 'manual_add', name: 'Vesper' },
+    }),
   );
   expect(eventDrafts.prepare).not.toHaveBeenCalled();
 });

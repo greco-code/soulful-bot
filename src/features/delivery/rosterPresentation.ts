@@ -49,7 +49,7 @@ export function renderRoster(
 
   const names = rows.map((row) => ({
     ...row,
-    prefix: row.guest ? '   └─ ' : `${++index}. `,
+    prefix: row.guest ? '   ↳ ' : `${++index}. `,
     name: row.name.replace(/\s+/g, ' '),
   }));
 

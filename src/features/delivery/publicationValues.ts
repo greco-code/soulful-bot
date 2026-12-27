@@ -1,5 +1,6 @@
 import { GrammyError, InlineKeyboard } from 'grammy';
 import { Action, ButtonText } from '../../const/index';
+import { formatTorontoDateTime } from '../events/eventPresentation';
 
 export function registrationKeyboard(eventId: number): InlineKeyboard {
   return new InlineKeyboard()
@@ -141,7 +142,7 @@ export function publicationReport(
       ),
     ...(details ? status.destinations : status.destinations.filter((d) => d.state !== 'sent')).map(
       (destination) =>
-        `${destination.kind === 'registration' ? 'Регистрация' : destination.kind === 'announcement' ? 'Анонс' : 'Уведомление'} — ${destination.destination_name}: ${labels[destination.state]}${destination.retry_at && destination.retry_at.getTime() > Date.now() ? `; повтор после ${destination.retry_at.toLocaleString('ru-RU', { timeZone: 'America/Toronto' })} (по Торонто)` : ''}${destination.error_code ? ` [${destination.error_code}]` : ''}`,
+        `${destination.kind === 'registration' ? 'Регистрация' : destination.kind === 'announcement' ? 'Анонс' : 'Уведомление'} — ${destination.destination_name}: ${labels[destination.state]}${destination.retry_at && destination.retry_at.getTime() > Date.now() ? `; повтор после ${formatTorontoDateTime(destination.retry_at)}` : ''}${destination.error_code ? ` [${destination.error_code}]` : ''}`,
     ),
     !status.destinations.length ? 'Публикации не настроены.' : '',
     link ? `🔗 Пост регистрации\n${link}` : '',

@@ -70,7 +70,7 @@ export async function panel(
 
   const labelled =
     ctx.chat?.type !== 'private' && ctx.from
-      ? `${ctx.from.first_name} · Панель администратора\n\n${body}`
+      ? `Панель администратора (${ctx.from.first_name})\n\n${body}`
       : body;
 
   const ids = await menuMessage(

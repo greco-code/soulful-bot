@@ -7,6 +7,10 @@ import type { Pool, PoolClient } from 'pg';
 
 import { requireAttendanceSource, type AttendanceActor } from './attendanceReviewService';
 import { isEventEnded } from '../events/eventDiscoveryValues';
+import { matchAttendeeByName } from '../events/russianNames';
+import { isManualGuestOf } from './rosterGrouping';
+
+export { isManualGuestOf } from './rosterGrouping';
 
 export type AttendanceAction =
   | { kind: 'register' | 'add_guest'; name: string }
@@ -42,25 +46,6 @@ export interface AttendanceResult {
   after: number;
   maxAttendees?: number;
   replayed: boolean;
-}
-
-const MANUAL_GUEST_SUFFIX_RE = / \(\+1(?: #[2-9]\d*)?\)$/;
-
-export function isManualGuestOf(
-  row: { user_id: string | null; guest_of_user_id: string | null; name: string },
-  hostName: string,
-): boolean {
-  if (row.user_id !== null || row.guest_of_user_id !== null) {
-    return false;
-  }
-
-  if (!MANUAL_GUEST_SUFFIX_RE.test(row.name)) {
-    return false;
-  }
-
-  const stripped = row.name.replace(MANUAL_GUEST_SUFFIX_RE, '');
-
-  return stripped.toLocaleLowerCase('ru-RU') === hostName.toLocaleLowerCase('ru-RU');
 }
 
 interface Attendee {
@@ -332,17 +317,7 @@ export class AttendanceService {
       );
       const own = rows.find((row) => row.user_id === String(request.actorId));
 
-      const matchByName = (needle: string): Attendee[] => {
-        const exact = rows.filter((row) => row.name === needle);
-
-        if (exact.length > 0) {
-          return exact;
-        }
-
-        const lower = needle.toLocaleLowerCase('ru-RU');
-
-        return rows.filter((row) => row.name.toLocaleLowerCase('ru-RU') === lower);
-      };
+      const matchByName = (needle: string): Attendee[] => matchAttendeeByName(rows, needle);
 
       if (expectedTarget !== null) {
         const target =

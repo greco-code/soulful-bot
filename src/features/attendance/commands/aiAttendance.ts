@@ -9,10 +9,17 @@ import { interpretEvent } from '../../../ai/gemini';
 import { attendanceReviews } from '../attendanceReviews';
 import type { AttendanceActor, AttendanceEvent } from '../attendanceReviewService';
 import { attendance } from '../attendance';
+import type { AttendanceAction, AttendanceResult } from '../attendanceService';
 import { attendanceMessage } from './attendance';
 import { torontoDate, torontoTime } from '../../events/eventDraftValues';
+import { formatDateTime12h, formatTorontoDate } from '../../events/eventPresentation';
 import { buildReplyMessageRef } from '../../events/replyEventResolver';
-import { hasOppositeAttendanceIntent, isStandaloneCommand } from '../../events/nlEventParser';
+import {
+  hasOppositeAttendanceIntent,
+  isStandaloneCommand,
+  parseNameAndGuests,
+} from '../../events/nlEventParser';
+import { normalizeRussianNameToNominative } from '../../events/russianNames';
 import { mentionsBot } from '../../../utils/botMention';
 import { chatTopic } from '../../organisations/organisation';
 import { adminSessions } from '../../administration/adminSessions';
@@ -22,14 +29,105 @@ import { logger } from '../../../utils/logger';
 const yes = /^(да|yes|confirm|подтверждаю)[.!]?$/i;
 const no = /^(нет|no|cancel|отмена)[.!]?$/i;
 
-const labels = {
-  register: 'Записать вас',
-  unregister: 'Отменить вашу запись вместе с гостями',
-  add_guest: 'Добавить вашего гостя (+1)',
-  remove_guest: 'Удалить вашего последнего гостя',
-  manual_add: 'Добавить участника',
-  manual_remove: 'Удалить участника и его гостей',
-};
+const PENDING_ACTION_MARKER = '\n\u2063action:';
+
+function encodePendingAction(request: string, action?: AttendanceAction): string {
+  if (!action) {
+    return request;
+  }
+
+  const encoded = `${request}${PENDING_ACTION_MARKER}${JSON.stringify(action)}`;
+
+  return encoded.length <= 3000 ? encoded : request;
+}
+
+function decodePendingAction(stored: string): { request: string; action?: AttendanceAction } {
+  const idx = stored.indexOf(PENDING_ACTION_MARKER);
+
+  if (idx < 0) {
+    return { request: stored };
+  }
+
+  const baseRequest = stored.slice(0, idx);
+
+  try {
+    const parsed = JSON.parse(stored.slice(idx + PENDING_ACTION_MARKER.length)) as AttendanceAction;
+
+    if (parsed && typeof parsed === 'object' && typeof parsed.kind === 'string') {
+      return { request: baseRequest, action: parsed };
+    }
+  } catch {
+    // Ignore malformed marker and fall back to plain request text.
+  }
+
+  return { request: baseRequest };
+}
+
+function formatEventHeading(event: Pick<AttendanceEvent, 'venue' | 'starts_at'>): string {
+  const venue = event.venue ?? 'Событие';
+
+  if (!event.starts_at) {
+    return venue;
+  }
+
+  return `${venue} · ${formatTorontoDate(event.starts_at, { weekday: false })}, ${formatDateTime12h(event.starts_at)}`;
+}
+
+function formatCompactEventButton(event: Pick<AttendanceEvent, 'venue' | 'starts_at'>): string {
+  const venue = (event.venue ?? 'Игра').slice(0, 24);
+
+  if (!event.starts_at) {
+    return venue;
+  }
+
+  const weekdayRaw = event.starts_at
+    .toLocaleDateString('ru-RU', { timeZone: 'America/Toronto', weekday: 'short' })
+    .replace(/\.$/, '');
+
+  const weekday = weekdayRaw ? weekdayRaw[0].toLocaleUpperCase('ru-RU') + weekdayRaw.slice(1) : '';
+
+  const dayMonth = event.starts_at
+    .toLocaleDateString('ru-RU', { timeZone: 'America/Toronto', day: 'numeric', month: 'short' })
+    .replace(/\.$/, '');
+  const time = formatDateTime12h(event.starts_at);
+
+  return `${weekday}, ${dayMonth} · ${time} — ${venue}`;
+}
+
+function formatGuestsCount(count: number): string {
+  return `+${count} ${count === 1 ? 'гость' : count <= 4 ? 'гостя' : 'гостей'}`;
+}
+
+function formatImmediateResult(
+  event: Pick<AttendanceEvent, 'venue' | 'starts_at'>,
+  action: AttendanceAction,
+  result: AttendanceResult,
+): string {
+  const header = formatEventHeading(event);
+  const summary = attendanceMessage(result, action.kind);
+
+  if (result.status !== 'changed') {
+    return `${header}\n\n${summary}`;
+  }
+
+  const capacity =
+    result.maxAttendees !== undefined ? ` (${result.after}/${result.maxAttendees})` : '';
+
+  if (action.kind === 'manual_add') {
+    const guestSuffix = action.guests ? ` (${formatGuestsCount(action.guests)})` : '';
+
+    return `${header}\n\n✅ ${action.name}${guestSuffix} добавлен(а) на игру${capacity}.`;
+  }
+
+  if (action.kind === 'manual_remove') {
+    const removedGuests = Math.max(0, result.before - result.after - 1);
+    const guestSuffix = removedGuests > 0 ? ` и гости (${formatGuestsCount(removedGuests)})` : '';
+
+    return `${header}\n\n✅ ${action.name}${guestSuffix} удалён(а) с игры${capacity}.`;
+  }
+
+  return `${header}\n\n✅ ${summary}${capacity}`;
+}
 
 function currentActor(ctx: BotContext): AttendanceActor | undefined {
   if (!ctx.from || !ctx.chat) {
@@ -52,6 +150,53 @@ function currentActor(ctx: BotContext): AttendanceActor | undefined {
   };
 }
 
+function tryResolvePendingManualFollowUp(
+  previousRequest: string,
+  followUpInput: string,
+): AttendanceAction | null {
+  const trimmed = followUpInput.trim();
+
+  if (!trimmed || trimmed.length > 100 || /[\p{Cc}\p{Cf}]/u.test(trimmed)) {
+    return null;
+  }
+
+  const prevLower = previousRequest.toLocaleLowerCase('ru-RU');
+  const isRemove = /(?:убер|убрат|удал|исключ|вычерк|remove|delete)/u.test(prevLower);
+  const isAdd = /(?:добав|запиш|запис|внес|add|register)/u.test(prevLower);
+
+  if (isRemove && !isAdd) {
+    return { kind: 'manual_remove', name: trimmed };
+  }
+
+  if (isAdd) {
+    const parsed = parseNameAndGuests(trimmed);
+    const name = normalizeRussianNameToNominative(parsed.name);
+
+    if (!name) {
+      return null;
+    }
+
+    // Also inherit explicit guest count from original request if follow-up gave only the name (e.g. "Алина").
+    const prevGuestsMatch = previousRequest.match(
+      /(?:\+\s*(\d{1,2})|(?:и|с|со|плюс)\s+(?:(?:е[её]|его|их|своих)\s+)?(\d{1,2})\s+(?:(?:е[её]|его|их|своих)\s+)?гост)/iu,
+    );
+
+    const inheritedGuests = prevGuestsMatch
+      ? Number(prevGuestsMatch[1] ?? prevGuestsMatch[2])
+      : undefined;
+
+    const guests =
+      parsed.guests ??
+      (inheritedGuests !== undefined && inheritedGuests >= 1 && inheritedGuests <= 10
+        ? inheritedGuests
+        : undefined);
+
+    return guests ? { kind: 'manual_add', name, guests } : { kind: 'manual_add', name };
+  }
+
+  return null;
+}
+
 export async function handleAiAttendance(
   ctx: BotContext,
   intent: EventIntent,
@@ -68,7 +213,10 @@ export async function handleAiAttendance(
   }
 
   const available = events ?? (await attendanceReviews.events(actor));
-  const selected = intent.eventRef ? available[Number(intent.eventRef.slice(1)) - 1] : undefined;
+
+  const explicitSelected = intent.eventRef
+    ? available[Number(intent.eventRef.slice(1)) - 1]
+    : undefined;
 
   if (
     intent.action === 'attendance' &&
@@ -84,30 +232,91 @@ export async function handleAiAttendance(
     throw new AiError('ai_invalid_response');
   }
 
-  const missingManualName =
-    actor.adminSource && intent.attendance?.kind.startsWith('manual_') && !intent.attendance.name;
-
-  const action =
-    intent.action === 'attendance' && intent.attendance && !missingManualName
-      ? attendanceAction(
-          intent.attendance,
-          actor.adminSource,
-          `${ctx.from!.first_name} ${ctx.from!.last_name || ''}`.trim(),
-          request,
-        )
-      : undefined;
-
   if (ctx.adminSession) {
     ctx.adminSession = await adminSessions.change(ctx.adminSession, { form: null });
   }
 
+  const missingManualName =
+    actor.adminSource && intent.attendance?.kind.startsWith('manual_') && !intent.attendance.name;
+
+  let action: AttendanceAction | undefined;
   let question: string | undefined;
+
+  if (intent.action === 'attendance' && intent.attendance && !missingManualName) {
+    try {
+      action = attendanceAction(
+        intent.attendance,
+        actor.adminSource,
+        `${ctx.from!.first_name} ${ctx.from!.last_name || ''}`.trim(),
+        request,
+      );
+    } catch (error) {
+      if (!(error instanceof DraftInputError)) {
+        throw error;
+      }
+
+      if (!actor.adminSource && intent.attendance.kind.startsWith('manual_')) {
+        throw error;
+      }
+
+      question = error.message;
+    }
+  } else if (missingManualName) {
+    question = 'Укажите имя участника.';
+  }
+
+  // If only one open registration exists and the user didn't specify another, resolve unambiguously.
+  const selected =
+    explicitSelected ?? (!intent.eventRef && available.length === 1 ? available[0] : undefined);
+
+  // Execute unambiguous attendance actions immediately without asking "Да / Нет".
+  if (selected && action && !question) {
+    const existing = await attendanceReviews.get(actor);
+
+    if (existing) {
+      await attendanceReviews.cancel(actor, existing.id);
+    }
+
+    const result = await attendance.change({
+      organisationId: actor.organisationId,
+      eventId: selected.id,
+      actorId: actor.actorId,
+      actorName: `${ctx.from!.first_name} ${ctx.from!.last_name || ''}`.trim(),
+      actorUsername: ctx.from!.username,
+      requestKey: `ai-attendance:${ctx.me.id}:${ctx.update.update_id}`,
+      source: {
+        chatId: Number(selected.chat_id),
+        topicId: selected.topic_id,
+        messageId: selected.message_id,
+      },
+      action,
+    });
+
+    if (result.status === 'changed') {
+      await updateAttendeeList(
+        ctx,
+        selected.id,
+        Number(selected.chat_id),
+        selected.message_id,
+        actor.organisationId,
+      );
+    }
+
+    await ctx.reply(formatImmediateResult(selected, action, result), {
+      message_thread_id: actor.topicId || undefined,
+    });
+
+    return true;
+  }
+
+  // Genuine ambiguity (multiple upcoming events) or missing participant name -> save pending review.
+  const storedRequest = !selected && action ? encodePendingAction(request, action) : request;
   let review;
 
   try {
     review = await attendanceReviews.prepare(
       actor,
-      request,
+      storedRequest,
       selected?.id,
       selected ? action : undefined,
       selected?.revision,
@@ -121,40 +330,42 @@ export async function handleAiAttendance(
     review = await attendanceReviews.prepare(actor, request);
   }
 
-  const eventLabel = selected
-    ? `${selected.venue ?? 'Событие'}${selected.starts_at ? ` · ${selected.starts_at.toLocaleString('ru-RU', { timeZone: 'America/Toronto' })}` : ''}`
-    : '';
+  const keyboard = new InlineKeyboard();
+  const showEventChoices = !selected && available.length > 1 && Boolean(action) && !question;
 
-  const ready = Boolean(selected && action && !question);
+  if (showEventChoices) {
+    for (const candidate of available.slice(0, 5)) {
+      keyboard
+        .text(formatCompactEventButton(candidate), `aiatt:e:${review.id}:${candidate.id}`)
+        .row();
+    }
+  }
 
-  const guestSuffix =
-    action?.kind === 'manual_add' && action.guests
-      ? ` (+${action.guests} ${action.guests === 1 ? 'гость' : action.guests <= 4 ? 'гостя' : 'гостей'})`
-      : '';
+  keyboard.text('✖ Отмена', `aiatt:n:${review.id}`);
 
-  const text = ready
-    ? `${eventLabel}\n\n${labels[action!.kind]}${action!.kind.startsWith('manual_') && 'name' in action! ? `: ${action!.name}${guestSuffix}` : ''}.`
-    : `${question ?? 'Уточните событие или точное имя участника.'} ${available.length ? 'Укажите дату/площадку либо ответьте на пост регистрации.' : 'Открытых регистраций здесь нет.'}\n\nОтветьте на это сообщение или нажмите «Отмена».`;
+  const text = showEventChoices
+    ? 'Выберите игру:'
+    : !available.length
+      ? 'Открытых регистраций сейчас нет.'
+      : `${question ?? 'Уточните событие или имя участника.'}${actor.privateChat ? '' : '\n\nОтветьте на это сообщение или нажмите «Отмена».'}`;
 
-  const keyboard = ready
-    ? new InlineKeyboard()
-        .text('✅ Да', `aiatt:y:${review.id}`)
-        .text('✖ Нет', `aiatt:n:${review.id}`)
-    : new InlineKeyboard().text('✖ Отмена', `aiatt:n:${review.id}`);
-
-  const sent = await ctx.reply(`${ctx.from!.first_name} · ${text}`, {
+  const sent = await ctx.reply(text, {
     message_thread_id: actor.topicId || undefined,
-    reply_markup: keyboard,
+    reply_markup: available.length ? keyboard : undefined,
   });
 
-  await attendanceReviews.message(actor, review.id, sent.message_id);
+  if (available.length) {
+    await attendanceReviews.message(actor, review.id, sent.message_id);
+  } else {
+    await attendanceReviews.cancel(actor, review.id);
+  }
 
   return true;
 }
 
 export async function aiAttendanceCallback(ctx: BotContext): Promise<void> {
   const data = ctx.callbackQuery?.data || '';
-  const match = /^aiatt:(y|n):([a-f0-9-]{36})$/.exec(data);
+  const match = /^aiatt:(y|n|e):([a-f0-9-]{36})(?::([1-9]\d{0,9}))?$/.exec(data);
   const messageId = ctx.callbackQuery?.message?.message_id;
 
   if (!match || !ctx.from || !ctx.chat || !messageId) {
@@ -163,7 +374,7 @@ export async function aiAttendanceCallback(ctx: BotContext): Promise<void> {
     return;
   }
 
-  const [, choice, reviewId] = match;
+  const [, choice, reviewId, pickedEventIdRaw] = match;
   const topicId = chatTopic(ctx);
 
   try {
@@ -197,7 +408,7 @@ export async function aiAttendanceCallback(ctx: BotContext): Promise<void> {
       await attendanceReviews.cancel(actor, review.id);
       await ctx.answerCallbackQuery({ text: 'Отменено' }).catch(() => {});
       await ctx
-        .editMessageText(`${ctx.from.first_name} · Действие отменено.`, {
+        .editMessageText('Действие отменено.', {
           reply_markup: { inline_keyboard: [] },
         })
         .catch(() => {});
@@ -205,16 +416,25 @@ export async function aiAttendanceCallback(ctx: BotContext): Promise<void> {
       return;
     }
 
-    if (!review.action || !review.event_id) {
+    const resolvedAction = review.action ?? decodePendingAction(review.request).action;
+
+    const targetEventId =
+      choice === 'e' && pickedEventIdRaw ? Number(pickedEventIdRaw) : review.event_id;
+
+    if (!resolvedAction || !targetEventId) {
       throw new DraftInputError('Сначала уточните действие и событие.');
     }
 
-    const event = (await attendanceReviews.events(actor, undefined, review.event_id)).find(
-      (row) => row.id === review.event_id,
+    const event = (await attendanceReviews.events(actor, undefined, targetEventId)).find(
+      (row) => row.id === targetEventId,
     );
 
     if (!event) {
       throw new DraftInputError('Регистрация события недоступна.');
+    }
+
+    if (choice === 'e') {
+      await attendanceReviews.cancel(actor, review.id);
     }
 
     const result = await attendance.change({
@@ -223,17 +443,18 @@ export async function aiAttendanceCallback(ctx: BotContext): Promise<void> {
       actorId: actor.actorId,
       actorName: `${ctx.from.first_name} ${ctx.from.last_name || ''}`.trim(),
       actorUsername: ctx.from.username,
-      requestKey: `ai-attendance:${review.id}`,
+      requestKey:
+        choice === 'e' ? `ai-attendance:${review.id}:${event.id}` : `ai-attendance:${review.id}`,
       source: {
         chatId: Number(event.chat_id),
         topicId: event.topic_id,
         messageId: event.message_id,
       },
-      action: review.action,
-      review: { id: review.id, actor, messageId },
+      action: resolvedAction,
+      ...(choice === 'y' ? { review: { id: review.id, actor, messageId } } : {}),
     });
 
-    const summary = attendanceMessage(result, review.action.kind);
+    const summary = attendanceMessage(result, resolvedAction.kind);
 
     await ctx.answerCallbackQuery({ text: summary }).catch(() => {});
 
@@ -248,7 +469,7 @@ export async function aiAttendanceCallback(ctx: BotContext): Promise<void> {
     }
 
     await ctx
-      .editMessageText(`${ctx.from.first_name} · ${summary}`, {
+      .editMessageText(formatImmediateResult(event, resolvedAction, result), {
         reply_markup: { inline_keyboard: [] },
       })
       .catch(() => {});
@@ -266,7 +487,7 @@ export async function aiAttendanceCallback(ctx: BotContext): Promise<void> {
 
     await ctx.answerCallbackQuery({ text: message }).catch(() => {});
     await ctx
-      .editMessageText(`${ctx.from.first_name} · ${message}`, {
+      .editMessageText(message, {
         reply_markup: { inline_keyboard: [] },
       })
       .catch(() => {});
@@ -341,19 +562,27 @@ export function aiAttendance(config: AppConfig['ai'], mode: 'all' | 'review' | '
         }
       }
 
-      if (responding && review && reply && (yes.test(input) || no.test(input))) {
-        if (no.test(input)) {
-          await attendanceReviews.cancel(actor, review.id);
+      if (
+        review &&
+        (responding || (ctx.chat?.type === 'private' && !review.action)) &&
+        no.test(input)
+      ) {
+        await attendanceReviews.cancel(actor, review.id);
+
+        if (reply) {
           await ctx.api
             .editMessageReplyMarkup(actor.chatId, reply.message_id, {
               reply_markup: { inline_keyboard: [] },
             })
             .catch(() => {});
-          await ctx.reply('Действие отменено.', { message_thread_id: actor.topicId || undefined });
-
-          return;
         }
 
+        await ctx.reply('Действие отменено.', { message_thread_id: actor.topicId || undefined });
+
+        return;
+      }
+
+      if (responding && review && reply && yes.test(input)) {
         if (!review.action || !review.event_id) {
           throw new DraftInputError('Сначала уточните действие и событие.');
         }
@@ -398,11 +627,63 @@ export function aiAttendance(config: AppConfig['ai'], mode: 'all' | 'review' | '
           );
         }
 
-        await ctx.reply(attendanceMessage(result, review.action.kind), {
+        await ctx.reply(formatImmediateResult(event, review.action, result), {
           message_thread_id: actor.topicId || undefined,
         });
 
         return;
+      }
+
+      // Direct deterministic resolution when admin replies with a participant name (e.g. "Алина") to a pending manual_add/manual_remove clarification.
+      if (
+        actor.adminSource &&
+        review &&
+        !review.action &&
+        !decodePendingAction(review.request).action &&
+        (responding || ctx.chat?.type === 'private')
+      ) {
+        const directFollowUp = tryResolvePendingManualFollowUp(review.request, input);
+
+        if (directFollowUp) {
+          const events = await attendanceReviews.events(
+            actor,
+            undefined,
+            review.event_id ?? undefined,
+          );
+
+          const idx = review.event_id
+            ? events.findIndex((row) => row.id === review.event_id)
+            : events.length === 1
+              ? 0
+              : -1;
+
+          await handleAiAttendance(
+            ctx,
+            {
+              action: 'attendance',
+              venueRef: null,
+              eventRef: idx >= 0 ? `E${idx + 1}` : null,
+              date: null,
+              endDate: null,
+              startTime: null,
+              endTime: null,
+              missing: null,
+              attendance:
+                directFollowUp.kind === 'manual_add'
+                  ? {
+                      kind: 'manual_add',
+                      name: directFollowUp.name,
+                      ...(directFollowUp.guests ? { guests: directFollowUp.guests } : {}),
+                    }
+                  : { kind: 'manual_remove', name: (directFollowUp as { name: string }).name },
+            },
+            `${review.request}\nУточнение: ${input}`,
+            actor,
+            events,
+          );
+
+          return;
+        }
       }
 
       // Other admin workflows retain their own interpretation and confirmation routing.
@@ -423,10 +704,12 @@ export function aiAttendance(config: AppConfig['ai'], mode: 'all' | 'review' | '
         throw new AiError('ai_unavailable');
       }
 
+      const baseReviewRequest = review ? decodePendingAction(review.request).request : '';
+
       const request =
         responding ||
         (actor.adminSource && review && !review.action && ctx.chat?.type === 'private')
-          ? `${review!.request}\nУточнение: ${input}`
+          ? `${baseReviewRequest}\nУточнение: ${input}`
           : input;
 
       if (request.length > 3000) {
@@ -435,10 +718,10 @@ export function aiAttendance(config: AppConfig['ai'], mode: 'all' | 'review' | '
 
       try {
         progressId = (
-          await ctx.reply(
-            `${ctx.from!.first_name} · ⏳ Обрабатываю запрос… Пожалуйста, подождите.`,
-            { message_thread_id: actor.topicId || undefined, disable_notification: true },
-          )
+          await ctx.reply('⏳ Обрабатываю запрос… Пожалуйста, подождите.', {
+            message_thread_id: actor.topicId || undefined,
+            disable_notification: true,
+          })
         ).message_id;
       } catch (error) {
         logger.warn('Attendance AI processing message could not be sent', {

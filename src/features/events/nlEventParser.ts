@@ -2,6 +2,7 @@ import { DraftInputError } from '../../utils/input';
 import { eventLabel, isEventEnded } from './eventDiscoveryValues';
 import { torontoDate } from './eventDraftValues';
 import { parseEventIdFromMessageText } from './replyEventResolver';
+import { normalizeRussianNameToNominative } from './russianNames';
 
 const RUSSIAN_MONTHS: Record<string, number> = {
   января: 1,
@@ -1008,12 +1009,14 @@ function formatEventChoiceList(events: readonly TargetableEvent[]): string {
 function formatRussianCalendarDate(isoDate: string): string {
   const value = new Date(`${isoDate}T12:00:00Z`);
 
-  return value.toLocaleDateString('ru-RU', {
-    timeZone: 'UTC',
-    day: 'numeric',
-    month: 'long',
-    year: 'numeric',
-  });
+  return value
+    .toLocaleDateString('ru-RU', {
+      timeZone: 'UTC',
+      day: 'numeric',
+      month: 'long',
+      year: 'numeric',
+    })
+    .replace(/\s*г\.?$/u, '');
 }
 
 export type EventTargetResolution<T extends TargetableEvent> =
@@ -1291,12 +1294,12 @@ export function matchDirectRosterQuery(rawText: string): { matched: boolean } {
   }
 
   // Exclude summary/count queries ("сколько мест", "сколько записалось")
-  if (/^(?:сколько|how\s+many)/iu.test(cleaned)) {
+  if (/^(?:(?:и|а|ну|теперь)\s+)?(?:сколько|how\s+many)/iu.test(cleaned)) {
     return { matched: false };
   }
 
   const rosterRe =
-    /^(?:(?:покажи|выведи|дай|скажи|подскажи|show|list)\s+)?(?:кто\s+(?:записан\p{L}*|записал\p{L}*|ид[её]т|прид[её]т|участву\p{L}*|в\s+списке|в\s+составе)|список\s+(?:игроков|участников|записанных|записавшихся)|состав\s+(?:игр[ыу]|события|участников|игроков|на\s+)|участники\s+(?:игр[ыу]|события|на\s+)|who(?:'s|\s+is|\s+are)\s+(?:registered|signed\s+up|going|attending)|roster\b)/iu;
+    /^(?:(?:и|а|ну|теперь|потом|ещ[её]|также|пожалуйста|пж)[,\s]+)*(?:(?:покажи|выведи|дай|скажи|подскажи|скинь|пришли|show|list)\s+)?(?:(?:новый|текущий|актуальный|обновл[её]нный|свежий|полный|итоговый|current|updated|new)\s+)?(?:кто\s+(?:записан\p{L}*|записал\p{L}*|ид[её]т|прид[её]т|участву\p{L}*|в\s+списке|в\s+составе)|список\s+(?:игроков|участников|записанных|записавшихся)|состав(?:\s+(?:игр[ыу]|события|участников|игроков|на\s+.*)|$|[?!.\s]*$)|участники\s+(?:игр[ыу]|события|на\s+)|who(?:'s|\s+is|\s+are)\s+(?:registered|signed\s+up|going|attending)|roster\b)/iu;
 
   return { matched: rosterRe.test(cleaned) };
 }
@@ -1311,6 +1314,55 @@ export interface DirectRosterMutationMatch {
 const ROSTER_EXCLUDED_OBJECTS =
   /^(?:площадк\p{L}*|админ\p{L}*|организац\p{L}*|чат\p{L}*|тем\p{L}*|событи\p{L}*|игр\p{L}*|встреч\p{L}*|ник(?=$|[^\p{L}])|никнейм\p{L}*|меня|себя|моего\s+гостя|гостя|своего\s+гостя|уведомлен\p{L}*|закреп\p{L}*)/iu;
 
+const RUSSIAN_GUEST_WORDS: Record<string, number> = {
+  один: 1,
+  одного: 1,
+  одним: 1,
+  одной: 1,
+  одну: 1,
+  два: 2,
+  двух: 2,
+  двумя: 2,
+  три: 3,
+  трёх: 3,
+  трех: 3,
+  тремя: 3,
+  четыре: 4,
+  четырёх: 4,
+  четырех: 4,
+  четырьмя: 4,
+  пять: 5,
+  пяти: 5,
+  пятью: 5,
+  шесть: 6,
+  шести: 6,
+  шестью: 6,
+  семь: 7,
+  семи: 7,
+  семью: 7,
+  восемь: 8,
+  восьми: 8,
+  восемью: 8,
+  девять: 9,
+  девяти: 9,
+  девятью: 9,
+  десять: 10,
+  десяти: 10,
+  десятью: 10,
+};
+
+function parseGuestCountToken(token: string): number | null {
+  const lower = token.trim().toLowerCase();
+
+  if (/^\d{1,2}$/.test(lower)) {
+    const parsed = Number(lower);
+
+    return Number.isInteger(parsed) ? parsed : null;
+  }
+
+  return RUSSIAN_GUEST_WORDS[lower] ?? null;
+}
+
 export function matchDirectRosterMutation(rawText: string): DirectRosterMutationMatch {
   const cleaned = rawText
     .replace(/@[a-z0-9_]{3,}/giu, ' ')
@@ -1321,9 +1373,9 @@ export function matchDirectRosterMutation(rawText: string): DirectRosterMutation
     return { matched: false };
   }
 
-  // Add: "Добавь Тест Игрок +1 на игру 28 декабря", "Запиши Анна на игру 28 декабря", "Добавь Vesper"
+  // Add: "Добавь Тест Игрок +1 на игру 28 декабря", "Добавь Алину и 5 ее гостей", "Добавь Vesper"
   const addMatch = cleaned.match(
-    /^(?:(?:пожалуйста|пж)[,\s]+)?(?:добав(?:ь|ить|ьте)|запиш(?:и|ите)|записать|внес(?:и|ти|ите))\s+(?:(?:игрока|участника)\s+)?(.+?)(?:\s+(?:на|в)\s+(?:(?:эт[уо]\s+)?(?:игр[уы]|событи[ея]|вечер|встреч[уы])(?:\s+.*)?))?[!.\s]*$/iu,
+    /^(?:(?:пожалуйста|пж|теперь|и|а)[,\s]+)*(?:добав(?:ь|ить|ьте)|запиш(?:и|ите)|записать|внес(?:и|ти|ите))\s+(?:(?:игрока|участника)\s+)?(.+?)(?:\s+(?:на|в)\s+(?:(?:эт[уо]\s+)?(?:игр[уы]|событи[ея]|вечер|встреч[уы])(?:\s+.*)?))?[!.\s]*$/iu,
   );
 
   if (addMatch) {
@@ -1339,17 +1391,19 @@ export function matchDirectRosterMutation(rawText: string): DirectRosterMutation
       return { matched: false };
     }
 
+    const normalizedName = normalizeRussianNameToNominative(parsed.name);
+
     return {
       matched: true,
       kind: 'manual_add',
-      name: parsed.name,
+      name: normalizedName,
       ...(parsed.guests ? { guests: parsed.guests } : {}),
     };
   }
 
-  // Remove: "Убери Анна с игры 28 декабря", "Удали Иван из игры 28 декабря", "Убери Анна"
+  // Remove: "Убери Анна с игры 28 декабря", "Удали джорджа", "Убери Анна"
   const removeMatch = cleaned.match(
-    /^(?:(?:пожалуйста|пж)[,\s]+)?(?:убер(?:и|ите)|убрать|удал(?:и|ить|ите)|исключ(?:и|ить|ите)|вычеркн(?:и|уть|ите))\s+(?:(?:игрока|участника)\s+)?(.+?)(?:\s+(?:с|со|из)\s+(?:(?:эт(?:ой|ого)\s+)?(?:игр[ыу]|событи[яе]|вечера|встречи)(?:\s+.*)?))?[!.\s]*$/iu,
+    /^(?:(?:пожалуйста|пж|теперь|и|а)[,\s]+)*(?:убер(?:и|ите)|убрать|удал(?:и|ить|ите)|исключ(?:и|ить|ите)|вычеркн(?:и|уть|ите))\s+(?:(?:игрока|участника)\s+)?(.+?)(?:\s+(?:с|со|из)\s+(?:(?:эт(?:ой|ого)\s+)?(?:игр[ыу]|событи[яе]|вечера|встречи)(?:\s+.*)?))?[!.\s]*$/iu,
   );
 
   if (removeMatch) {
@@ -1371,18 +1425,121 @@ export function matchDirectRosterMutation(rawText: string): DirectRosterMutation
   return { matched: false };
 }
 
+export function matchDirectSelfAttendance(rawText: string): {
+  matched: boolean;
+  kind?: 'register' | 'unregister' | 'add_guest' | 'remove_guest';
+} {
+  const cleaned = rawText
+    .replace(/@[a-z0-9_]{3,}/giu, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+
+  if (!cleaned) {
+    return { matched: false };
+  }
+
+  const tailRe =
+    '(?:\\s+(?:на|в|с|со|из)\\s+(?:(?:эт(?:у|о|ой|ого)\\s+)?(?:игр[уы]|событи[ея]|вечер\\p{L}*|встреч[уи])(?:\\s+.*)?))?[!.\s]*$';
+
+  // Reject combined multi-op phrases like "запиши меня и гостя" / "добавь меня +1"
+  if (/(?:\+\s*\d|и\s+(?:ещ[её]\s+)?(?:моего\s+|своего\s+)?гост|с\s+гост)/iu.test(cleaned)) {
+    return { matched: false };
+  }
+
+  if (
+    new RegExp(
+      `^(?:(?:пожалуйста|пж|теперь)[,\\s]+)*(?:добав(?:ь|ьте)|запиш(?:и|ите)|внеси(?:те)?)\\s+(?:меня|себя)${tailRe}`,
+      'iu',
+    ).test(cleaned)
+  ) {
+    return { matched: true, kind: 'register' };
+  }
+
+  if (
+    new RegExp(
+      `^(?:(?:пожалуйста|пж|теперь)[,\\s]+)*(?:(?:отмен(?:и|ите)|убер(?:и|ите)|удал(?:и|ите))\\s+(?:мою\\s+запись|свою\\s+запись|меня|себя)|выпиш(?:и|ите)\\s+(?:меня|себя))${tailRe}`,
+      'iu',
+    ).test(cleaned)
+  ) {
+    return { matched: true, kind: 'unregister' };
+  }
+
+  if (
+    new RegExp(
+      `^(?:(?:пожалуйста|пж|теперь)[,\\s]+)*(?:добав(?:ь|ьте)|запиш(?:и|ите))\\s+(?:(?:мне|моего|своего)\\s+)?(?:гостя|\\+\\s*1)${tailRe}`,
+      'iu',
+    ).test(cleaned)
+  ) {
+    return { matched: true, kind: 'add_guest' };
+  }
+
+  if (
+    new RegExp(
+      `^(?:(?:пожалуйста|пж|теперь)[,\\s]+)*(?:убер(?:и|ите)|удал(?:и|ите))\\s+(?:(?:моего|своего|последнего)\\s+)?гостя${tailRe}`,
+      'iu',
+    ).test(cleaned)
+  ) {
+    return { matched: true, kind: 'remove_guest' };
+  }
+
+  return { matched: false };
+}
+
 export function parseNameAndGuests(raw: string): { name: string; guests?: number } {
   const trimmed = raw
     .trim()
     .replace(/[.,!?]+$/, '')
     .trim();
 
-  // Match trailing "+1", "+2", "(+1)", "+ 1"
-  const guestMatch = trimmed.match(/^(.+?)\s*(?:\(\s*\+\s*(\d{1,2})\s*\)|\+\s*(\d{1,2}))$/u);
+  // 1. Trailing "+1", "+2", "(+1)", "+ 5 гостей", "плюс 5 гостей"
+  const plusMatch = trimmed.match(
+    /^(.+?)\s*(?:\(\s*\+\s*(\d{1,2})\s*\)|(?:\+|плюс)\s*(\d{1,2}|[а-яё]+)(?:\s+(?:е[её]|его|их|своих)?\s*гост(?:ь|я|ей|ем|ями))?)$/iu,
+  );
 
-  if (guestMatch) {
-    const baseName = guestMatch[1].trim();
-    const guestCount = Number(guestMatch[2] ?? guestMatch[3]);
+  if (plusMatch) {
+    const baseName = plusMatch[1].trim();
+    const guestCount = parseGuestCountToken(plusMatch[2] ?? plusMatch[3]);
+
+    if (baseName && guestCount !== null && guestCount >= 1 && guestCount <= 10) {
+      return { name: baseName, guests: guestCount };
+    }
+  }
+
+  // 2. Natural Russian phrases: "Алину и 5 ее гостей", "Алину и 5 её гостей", "Ивана и 3 его гостя", "Алину с 5 гостями", "Алину и двух гостей"
+  const ruNaturalMatch = trimmed.match(
+    /^(.+?)\s+(?:и|с|со)\s+(?:(?:е[её]|его|их|своих|своим[и]?)\s+)?(\d{1,2}|[а-яё]+)\s+(?:(?:е[её]|его|их|своих|своим[и]?)\s+)?гост(?:ь|я|ей|ем|ями)$/iu,
+  );
+
+  if (ruNaturalMatch) {
+    const baseName = ruNaturalMatch[1].trim();
+    const guestCount = parseGuestCountToken(ruNaturalMatch[2]);
+
+    if (baseName && guestCount !== null && guestCount >= 1 && guestCount <= 10) {
+      return { name: baseName, guests: guestCount };
+    }
+  }
+
+  // 3. Singular Russian guest without numeral: "Алину и ее гостя", "Алину с гостем"
+  const ruSingleGuest = trimmed.match(
+    /^(.+?)\s+(?:и|с|со)\s+(?:(?:е[её]|его|сво(?:его|им))\s+)?гост(?:я|ем)$/iu,
+  );
+
+  if (ruSingleGuest) {
+    const baseName = ruSingleGuest[1].trim();
+
+    if (baseName) {
+      return { name: baseName, guests: 1 };
+    }
+  }
+
+  // 4. English phrases: "Alina and 5 guests", "Alina with 5 guests", "Alina + 5 guests"
+  const enNaturalMatch = trimmed.match(
+    /^(.+?)\s+(?:and|with|\+)\s+(?:(?:her|his|their)\s+)?(\d{1,2})\s+guests?$/iu,
+  );
+
+  if (enNaturalMatch) {
+    const baseName = enNaturalMatch[1].trim();
+    const guestCount = Number(enNaturalMatch[2]);
 
     if (baseName && Number.isInteger(guestCount) && guestCount >= 1 && guestCount <= 10) {
       return { name: baseName, guests: guestCount };
@@ -1390,6 +1547,108 @@ export function parseNameAndGuests(raw: string): { name: string; guests?: number
   }
 
   return { name: trimmed };
+}
+
+function capitaliseFirst(value: string): string {
+  return value ? value[0].toLocaleUpperCase('ru-RU') + value.slice(1) : value;
+}
+
+export function extractBroadcastText(rawText: string): string | null {
+  const cleaned = rawText
+    .replace(/@[a-z0-9_]{3,}/giu, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+
+  if (!cleaned) {
+    return null;
+  }
+
+  // 1. Explicit colon or quoted message: "Напиши всем: я опаздываю", "Сообщи участникам «Игра в 7»"
+  const quotedOrColon = cleaned.match(
+    /(?:сообщ(?:и|ить|ите)|напиш(?:и|ите)|отправ(?:ь|ить|ьте)|переда(?:й|йте)|оповест(?:и|ите)|предупред(?:и|ите)|разошл(?:и|ите)|notify|broadcast|message|tell)\s+(?:всем|участникам|игрокам|записанным|записавшимся|everyone|all|attendees|players)(?:[^:«"„]{0,80})?\s*(?::\s*(.+)|[«"„]([^»"“]+)[»"“])\s*$/iu,
+  );
+
+  if (quotedOrColon) {
+    const extracted = (quotedOrColon[1] ?? quotedOrColon[2] ?? '').trim();
+
+    if (extracted.length >= 2 && extracted.length <= 1500) {
+      return extracted;
+    }
+  }
+
+  // 2. Subordinate clause: "Теперь сообщи всем что я опаздываю", "Напиши участникам, что игра в 7"
+  const clauseMatch = cleaned.match(
+    /(?:сообщ(?:и|ить|ите)|напиш(?:и|ите)|отправ(?:ь|ить|ьте)|переда(?:й|йте)|оповест(?:и|ите)|предупред(?:и|ите)|разошл(?:и|ите)|notify|broadcast|message|tell)\s+(?:(?:всем|участникам|игрокам|записанным|записавшимся|everyone|all|attendees|players)(?:\s+(?:участникам|игрокам|записанным|на\s+игр[уе]|игры|события))?\s*)?(?:,\s*)?(?:что|о\s+том[,\s]+что|that)\s+(.+)$/iu,
+  );
+
+  if (clauseMatch) {
+    const extracted = clauseMatch[1].trim();
+
+    if (extracted.length >= 2 && extracted.length <= 1500) {
+      return capitaliseFirst(extracted);
+    }
+  }
+
+  return null;
+}
+
+export function hasClubScopeCue(rawText: string): boolean {
+  return /(?:^|[^\p{L}])(?:в\s+клубе|клуба|для\s+клуба|у\s+клуба|организаци[июя]|всей\s+организации|общи[ех]|по\s+умолчанию|у\s+нас|in\s+the\s+club|club|organisation|organization|org-wide|default)(?=$|[^\p{L}])/iu.test(
+    rawText,
+  );
+}
+
+export function matchDirectClubSettingsQuery(
+  rawText: string,
+  referenceDate: string,
+): { matched: boolean; action?: 'show_notifications' | 'show_pins' } {
+  const cleaned = rawText
+    .replace(/@[a-z0-9_]{3,}/giu, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+
+  if (!cleaned) {
+    return { matched: false };
+  }
+
+  // Must NOT be a mutation request
+  if (
+    /(?:включ|выключ|отключ|измен|поменя|настро[йя]|установ|переключ|сброс|enable|disable|turn\s+(?:on|off)|set|change|update)/iu.test(
+      cleaned,
+    )
+  ) {
+    return { matched: false };
+  }
+
+  // Must NOT reference a specific event by date or ID
+  if (
+    parseEventIdFromMessageText(cleaned) !== null ||
+    extractExplicitDates(cleaned, referenceDate, 'lookup').length > 0 ||
+    /(?:для\s+(?:эт(?:ой|ого)\s+)?(?:игр[ыу]|событи[яе])|на\s+(?:эт[уо]\s+)?(?:игр[уы]|событи[ея]))/iu.test(
+      cleaned,
+    )
+  ) {
+    return { matched: false };
+  }
+
+  const isQuestion =
+    /^(?:(?:какие|что|покаж(?:и|ите)|вывед(?:и|ите)|расскаж(?:и|ите)|список|настройки|статус|show|list|what)\b)/iu.test(
+      cleaned,
+    ) || cleaned.endsWith('?');
+
+  if (!isQuestion) {
+    return { matched: false };
+  }
+
+  if (/(?:уведомлен\p{L}*|оповещен\p{L}*|notifications?)/iu.test(cleaned)) {
+    return { matched: true, action: 'show_notifications' };
+  }
+
+  if (/(?:закреп\p{L}*|пины|pins?)/iu.test(cleaned)) {
+    return { matched: true, action: 'show_pins' };
+  }
+
+  return { matched: false };
 }
 
 export function matchDirectDeleteVenueRequest(rawText: string): {

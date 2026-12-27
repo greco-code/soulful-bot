@@ -7,6 +7,7 @@ import { randomUUID } from 'node:crypto';
 import type { AttendanceAction } from './attendanceService';
 import { requireAdminSource } from '../organisations/adminAccess';
 import { resolveRepliedEventId, type ReplyMessageRef } from '../events/replyEventResolver';
+import { matchAttendeeByName } from '../events/russianNames';
 
 export interface AttendanceActor extends DraftActor {
   adminSource: boolean;
@@ -193,20 +194,29 @@ export class AttendanceReviewService {
         }
 
         if (['unregister', 'add_guest', 'remove_guest', 'manual_remove'].includes(action.kind)) {
-          let targets = (
-            await client.query<{ id: number; name: string }>(
-              `SELECT id, name FROM attendees WHERE event_id=$1 AND
-             (CASE WHEN $2='manual_remove' THEN name=$4 WHEN $2='remove_guest' THEN guest_of_user_id=$3 ELSE user_id=$3 END)
-             ORDER BY id DESC`,
-              [eventId, action.kind, actor.actorId, 'name' in action ? action.name : null],
-            )
-          ).rows;
+          let targets: { id: number; name: string }[];
 
-          if (!targets.length && action.kind === 'manual_remove') {
+          if (action.kind === 'manual_remove') {
+            const allRows = (
+              await client.query<{
+                id: number;
+                name: string;
+                user_id: string | null;
+                guest_of_user_id: string | null;
+              }>(
+                'SELECT id, name, user_id, guest_of_user_id FROM attendees WHERE event_id=$1 ORDER BY id DESC',
+                [eventId],
+              )
+            ).rows;
+
+            targets = matchAttendeeByName(allRows, action.name);
+          } else {
             targets = (
               await client.query<{ id: number; name: string }>(
-                `SELECT id, name FROM attendees WHERE event_id=$1 AND lower(name)=lower($2) ORDER BY id DESC`,
-                [eventId, action.name],
+                `SELECT id, name FROM attendees WHERE event_id=$1 AND
+               (CASE WHEN $2='remove_guest' THEN guest_of_user_id=$3 ELSE user_id=$3 END)
+               ORDER BY id DESC`,
+                [eventId, action.kind, actor.actorId],
               )
             ).rows;
           }

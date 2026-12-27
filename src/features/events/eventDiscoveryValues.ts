@@ -1,4 +1,5 @@
 import type { EventCard, HistoryOperation } from './eventDiscoveryService';
+import { formatDateTime12h, formatTorontoDate, formatTorontoDateTime } from './eventPresentation';
 
 export function eventCutoff(event: {
   starts_at?: Date | null;
@@ -36,31 +37,20 @@ export function eventLabel(
     return `${prefix}Дата не указана — ${event.description.split('\n')[0].slice(0, 80)}`;
   }
 
-  const date = event.starts_at.toLocaleDateString('ru-RU', {
-    timeZone: 'America/Toronto',
-    day: 'numeric',
-    month: 'long',
-    year: 'numeric',
-  });
-
-  const time = (value: Date) =>
-    value.toLocaleTimeString('ru-RU', {
-      timeZone: 'America/Toronto',
-      hour: '2-digit',
-      minute: '2-digit',
-    });
+  const date = formatTorontoDate(event.starts_at, { weekday: false });
+  const start = formatDateTime12h(event.starts_at);
 
   const sameDay =
     event.starts_at.toLocaleDateString('en-CA', { timeZone: 'America/Toronto' }) ===
     event.ends_at.toLocaleDateString('en-CA', { timeZone: 'America/Toronto' });
 
   const end = sameDay
-    ? time(event.ends_at)
-    : `${event.ends_at.toLocaleDateString('ru-RU', { timeZone: 'America/Toronto', day: 'numeric', month: 'long' })}, ${time(event.ends_at)}`;
+    ? formatDateTime12h(event.ends_at)
+    : `${formatTorontoDate(event.ends_at, { weekday: false, includeYear: false })}, ${formatDateTime12h(event.ends_at)}`;
 
   return multiline
-    ? `${prefix}🗓 ${date}\n📍 ${event.venue || 'Площадка не указана'}\n🕐 ${time(event.starts_at)}–${end}`
-    : `${prefix}${date} — ${event.venue || 'Площадка не указана'} — ${time(event.starts_at)}–${end}`;
+    ? `${prefix}🗓 ${date}\n📍 ${event.venue || 'Площадка не указана'}\n🕐 ${start}–${end}`
+    : `${prefix}${date} — ${event.venue || 'Площадка не указана'} — ${start}–${end}`;
 }
 
 export function historyText(rows: HistoryOperation[]): string {
@@ -82,7 +72,7 @@ export function historyText(rows: HistoryOperation[]): string {
         ]
           .filter(Boolean)
           .join(' ');
-        const date = row.created_at.toLocaleString('ru-RU', { timeZone: 'America/Toronto' });
+        const date = formatTorontoDateTime(row.created_at);
 
         return `${labels[row.action] || 'Изменение'}\n${date}\nИнициатор: ${actor}\n${row.names.map((name) => `  • ${name}`).join('\n')}`;
       })

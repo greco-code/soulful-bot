@@ -630,7 +630,7 @@ it('prefills the default venue in a new menu event and uses its inherited hours'
   const session = await sessions.load(10, 10);
 
   expect(session.form?.values).toMatchObject({ venueId, venue: 'Test Hall' });
-  expect(storedMessage(10, session.panel_message_id!).text).toContain('17:00');
+  expect(storedMessage(10, session.panel_message_id!).text).toContain('5:00 PM');
   expect(await eventCount()).toBe(0);
 });
 

@@ -94,5 +94,5 @@ it('validates announcement templates separately and respects a disabled optional
       startsAt: '',
       endsAt: '',
     }),
-  ).toBe('<A & B> on 2099-10-04');
+  ).toBe('<A & B> on 4 октября 2099');
 });

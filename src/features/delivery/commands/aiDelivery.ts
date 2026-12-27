@@ -30,6 +30,7 @@ import {
 } from '../../events/commands/eventDiscovery';
 import { broadcasts } from '../broadcasts';
 import { eventDiscovery } from '../../events/eventDiscovery';
+import { extractBroadcastText, hasClubScopeCue } from '../../events/nlEventParser';
 
 type Configuration = Awaited<ReturnType<EventDraftService['configuration']>>;
 
@@ -170,15 +171,25 @@ export async function handleAiDelivery(
     'set_pins',
   ].includes(intent.action);
 
-  if (
-    settingsAction &&
-    (!intent.deliveryScope || (intent.deliveryScope === 'event' && !selected))
-  ) {
+  const isReadOnlySettings =
+    intent.action === 'show_notifications' || intent.action === 'show_pins';
+
+  let resolvedScope = intent.deliveryScope;
+
+  if (settingsAction && !resolvedScope) {
+    if (selected) {
+      resolvedScope = 'event';
+    } else if (isReadOnlySettings || hasClubScopeCue(request)) {
+      resolvedScope = 'org';
+    }
+  }
+
+  if (settingsAction && (!resolvedScope || (resolvedScope === 'event' && !selected))) {
     await question(
       ctx,
       session,
       request,
-      !intent.deliveryScope
+      !resolvedScope
         ? 'Изменить/показать настройки всей организации или отдельного события? Для события укажите дату и площадку.'
         : 'Какое событие? Укажите дату и площадку или ответьте на его карточку.',
     );
@@ -201,11 +212,11 @@ export async function handleAiDelivery(
     return true;
   }
 
-  if (settingsAction && intent.deliveryScope === 'org' && selected) {
+  if (settingsAction && resolvedScope === 'org' && selected) {
     throw new AiError('ai_invalid_response');
   }
 
-  const eventId = settingsAction && intent.deliveryScope === 'org' ? null : selected!.id;
+  const eventId = settingsAction && resolvedScope === 'org' ? null : selected!.id;
 
   if (intent.action === 'show_event') {
     const current = await adminSessions.change(session, {});
@@ -241,21 +252,54 @@ export async function handleAiDelivery(
   if (intent.action === 'notify_attendees') {
     await requirePrivateAttendance(ctx);
 
-    if (!intent.broadcast || !request.includes(intent.broadcast.text)) {
-      await question(
+    const requestLower = request.toLocaleLowerCase('ru-RU');
+    const modelText = intent.broadcast?.text?.trim();
+
+    const groundedModelText =
+      modelText && requestLower.includes(modelText.toLocaleLowerCase('ru-RU')) ? modelText : null;
+    const broadcastText = groundedModelText ?? extractBroadcastText(request);
+
+    if (!broadcastText) {
+      const current = await adminSessions.change(session, {
+        newForm: !session.form,
+        form: {
+          kind: 'broadcast',
+          field: 'body',
+          values: {
+            eventId: eventId!,
+            destinationName: selected?.destination_name ?? '',
+            recipientCount: selected?.registered ?? 0,
+          },
+          returnTo: 'event',
+          ai: { request },
+        },
+      });
+
+      useSession(ctx, current);
+
+      const promptHint =
+        ctx.chat?.type === 'private'
+          ? 'Пришлите точный текст сообщения участникам.'
+          : 'Пришлите точный текст сообщения участникам.\n\nОтветьте на это сообщение.';
+
+      const ids = await menuMessage(
         ctx,
-        session,
-        request,
-        'Пришлите точный текст сообщения участникам.',
-        eventId!,
+        promptHint,
+        new InlineKeyboard().text('Отмена', button(current, 'cancel')),
       );
+
+      const lastId = ids[ids.length - 1];
+
+      await adminSessions.rememberPrompt(current, lastId);
+      await adminSessions.rememberAiMessage(current, lastId);
+      await eventDiscovery.saveCard(actor(current), lastId, eventId!);
 
       return true;
     }
 
-    const prepared = await broadcasts.prepare(owner, eventId!, intent.broadcast.text);
+    const prepared = await broadcasts.prepare(owner, eventId!, broadcastText);
 
-    text = `${label}\n\n📣 Сообщение участникам\nКуда: ${prepared.destination}\nУпоминаний: ${prepared.count}\n\n────────────\n${intent.broadcast.text}\n────────────`;
+    text = `${label}\n\n📣 Сообщение участникам\nКуда: ${prepared.destination}\nУпоминаний: ${prepared.count}\n\n────────────\n${broadcastText}\n────────────`;
     review = { kind: 'broadcast', id: prepared.id, eventId: eventId!, ...expected, text };
   } else if (intent.action === 'set_notifications' || intent.action === 'show_notifications') {
     const patch =

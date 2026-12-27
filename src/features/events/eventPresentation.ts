@@ -1,9 +1,11 @@
 import type { EventSnapshot, Settings, Venue } from './eventDraftValues';
 
+const TORONTO_TZ = 'America/Toronto';
+
 export const defaultEventTemplate = 'Следующий игровой вечер состоится {{date}}!';
 
 export const defaultAnnouncementTemplate =
-  '📣 Регистрация открыта!\n\n🗓 {{date}}\n🕐 {{startTime}} (по Торонто)\n📍 {{venue}}';
+  '📣 Регистрация открыта!\n\n🗓 {{date}}\n🕐 {{startTime}}\n📍 {{venue}}';
 
 export const settingLabels: Record<string, string> = {
   startTime: '🕐 Начало',
@@ -17,6 +19,79 @@ export const settingLabels: Record<string, string> = {
   announcementTemplate: 'Текст анонса',
   announcementLink: 'Ссылка в анонсе',
 };
+
+export function formatTime12h(time24: string): string {
+  const match = /^(\d{1,2}):(\d{2})$/.exec(time24.trim());
+
+  if (!match) {
+    return time24;
+  }
+
+  const hour = Number(match[1]);
+  const minute = match[2];
+
+  if (!Number.isInteger(hour) || hour < 0 || hour > 23) {
+    return time24;
+  }
+
+  const period = hour < 12 ? 'AM' : 'PM';
+  const hour12 = hour % 12 || 12;
+
+  return `${hour12}:${minute} ${period}`;
+}
+
+export function formatTimeRange12h(startTime: string, endTime?: string | null): string {
+  const start = formatTime12h(startTime);
+
+  return endTime ? `${start}–${formatTime12h(endTime)}` : start;
+}
+
+export function formatDateTime12h(value: Date): string {
+  const parts = Object.fromEntries(
+    new Intl.DateTimeFormat('en-US', {
+      timeZone: TORONTO_TZ,
+      hour12: false,
+      hour: '2-digit',
+      minute: '2-digit',
+    })
+      .formatToParts(value)
+      .map((part) => [part.type, part.value]),
+  );
+
+  const rawHour = Number(parts.hour);
+  const hour = rawHour === 24 ? 0 : rawHour;
+
+  return formatTime12h(`${String(hour).padStart(2, '0')}:${parts.minute}`);
+}
+
+export function formatTorontoDate(
+  value: Date,
+  options?: { weekday?: boolean; capitalised?: boolean; includeYear?: boolean },
+): string {
+  const weekday = options?.weekday ?? false;
+  const capitalised = options?.capitalised ?? false;
+  const includeYear = options?.includeYear ?? true;
+
+  const parts = new Intl.DateTimeFormat('ru-RU', {
+    timeZone: TORONTO_TZ,
+    ...(weekday ? { weekday: 'long' } : {}),
+    day: 'numeric',
+    month: 'long',
+    ...(includeYear ? { year: 'numeric' } : {}),
+  }).formatToParts(value);
+
+  const result = parts
+    .filter((part) => part.type !== 'literal' || !part.value.includes('г.'))
+    .map((part) => part.value)
+    .join('')
+    .trim();
+
+  return capitalised ? result.charAt(0).toLocaleUpperCase('ru-RU') + result.slice(1) : result;
+}
+
+export function formatTorontoDateTime(value: Date): string {
+  return `${formatTorontoDate(value, { weekday: false })}, ${formatDateTime12h(value)}`;
+}
 
 export function friendlyDate(date: string, weekday = true, capitalised = false): string {
   // Dates are already calendar-validated; noon UTC prevents host timezone shifts.
@@ -44,7 +119,7 @@ export function eventSchedule(snapshot: EventSnapshot): string {
   const dates =
     snapshot.date === snapshot.endDate ? date : `${date} — ${friendlyDate(snapshot.endDate)}`;
 
-  return `🗓 ${dates}\n🕐 ${snapshot.settings.startTime}–${snapshot.settings.endTime} (по Торонто)`;
+  return `🗓 ${dates}\n🕐 ${formatTimeRange12h(snapshot.settings.startTime, snapshot.settings.endTime)}`;
 }
 
 export function settingsSummary(settings: Partial<Settings>): string {
@@ -61,7 +136,9 @@ export function settingsSummary(settings: Partial<Settings>): string {
               : 'выкл'
             : value === ''
               ? 'без вступления'
-              : String(value);
+              : (key === 'startTime' || key === 'endTime') && typeof value === 'string'
+                ? formatTime12h(value)
+                : String(value);
 
       return `${label}: ${displayed}`;
     })
@@ -74,17 +151,14 @@ export function venueSummary(venue: Venue): string {
     venue.aliases.length ? `Альтернативные названия: ${venue.aliases.join(', ')}` : '',
     venue.parking ? `🚗 Паркинг: ${venue.parking}` : '',
     venue.contact ? `☎️ Контакт: ${venue.contact}` : '',
-    `Обычное время:\n🕐 Начало: ${venue.defaults.startTime ?? 'наследуется от клуба'}\n🕐 Конец: ${venue.defaults.endTime ?? 'наследуется от клуба'}`,
+    `Обычное время:\n🕐 Начало: ${venue.defaults.startTime ? formatTime12h(venue.defaults.startTime) : 'наследуется от клуба'}\n🕐 Конец: ${venue.defaults.endTime ? formatTime12h(venue.defaults.endTime) : 'наследуется от клуба'}`,
   ]
     .filter(Boolean)
     .join('\n\n');
 }
 
 export function readableTime(time: string): string {
-  const [hours, minutes] = time.split(':');
-  const hour = Number(hours);
-
-  return `${hour % 12 || 12}.${minutes} ${hour < 12 ? 'am' : 'pm'}`;
+  return formatTime12h(time);
 }
 
 export function formattedClubEvent(snapshot: EventSnapshot): string {
@@ -101,8 +175,8 @@ export function formattedClubEvent(snapshot: EventSnapshot): string {
 
   const scheduleLine =
     snapshot.endDate === snapshot.date
-      ? `🕐 ${friendlyDate(snapshot.date, true, true)}, ${settings.startTime}–${settings.endTime} (по Торонто)`
-      : `🕐 ${friendlyDate(snapshot.date, true, true)}, ${settings.startTime} — ${friendlyDate(snapshot.endDate, true, true)}, ${settings.endTime} (по Торонто)`;
+      ? `🕐 ${friendlyDate(snapshot.date, true, true)}, ${formatTimeRange12h(settings.startTime, settings.endTime)}`
+      : `🕐 ${friendlyDate(snapshot.date, true, true)}, ${formatTime12h(settings.startTime)} — ${friendlyDate(snapshot.endDate, true, true)}, ${formatTime12h(settings.endTime)}`;
 
   const payment = settings.payment.replace(/\{\{(price|currency)\}\}/g, (_, field: string) =>
     field === 'price' ? price : settings.currency,

@@ -151,6 +151,7 @@ const fakeTelegram: Transformer = async (_prev, method, payload) => {
 };
 
 async function resetData(): Promise<void> {
+  jest.mocked(interpretEvent).mockReset();
   await pool.query(
     'TRUNCATE organisations, destinations, events, attendees, known_users, admin_sessions, admin_drafts, event_publications, event_cards, attendance_reviews, attendee_broadcasts, player_profiles, venues RESTART IDENTITY CASCADE',
   );
@@ -399,12 +400,8 @@ describe('Pass 6 PostgreSQL integration regressions', () => {
       action: { kind: 'register', name: 'Анна' },
     });
 
-    // 1/3 taken -> adding "Тест Игрок +1" takes 2 slots -> 3/3 full
+    // 1/3 taken -> adding "Тест Игрок +1" executes immediately and takes 2 slots -> 3/3 full
     await sendAdminDm('Добавь Тест Игрок +1 на игру 28 декабря 2029');
-
-    const confirmAdd = findCallback((t) => t.includes('Да'));
-
-    await clickButton(confirmAdd.data, confirmAdd.messageId);
 
     expect(await attendeeNames(dec28Id)).toEqual(['Анна', 'Тест Игрок', 'Тест Игрок (+1)']);
 
@@ -432,13 +429,9 @@ describe('Pass 6 PostgreSQL integration regressions', () => {
     expect(dm).toContain('Тест Игрок (+1)');
     expect(dm).toContain('3/3');
 
-    // Direct Russian remove works without reply_to_message
+    // Direct Russian remove works immediately without reply_to_message or Да/Нет confirmation
     calls = [];
     await sendAdminDm('Убери Анна с игры 28 декабря 2029');
-
-    const confirmRemove = findCallback((t) => t.includes('Да'));
-
-    await clickButton(confirmRemove.data, confirmRemove.messageId);
 
     expect(await attendeeNames(dec28Id)).toEqual(['Тест Игрок', 'Тест Игрок (+1)']);
   });
@@ -584,12 +577,8 @@ describe('Pass 6 PostgreSQL integration regressions', () => {
   it('P7-BUG-02: manual_add +1 reports игроков: 1, гостей: 1 and manual_remove cascades to delete both rows leaving 0 attendees', async () => {
     const dec31Id = await createEvent('2029-12-31', '19:00', '23:00', venue1Id, 8);
 
-    // 1. Add manual player +1 via NL
+    // 1. Add manual player +1 via NL (executes immediately)
     await sendAdminDm('Добавь Тест Игрок +1 на игру 31 декабря 2029');
-
-    const confirmAdd = findCallback((t) => t.includes('Да'));
-
-    await clickButton(confirmAdd.data, confirmAdd.messageId);
 
     expect(await attendeeNames(dec31Id)).toEqual(['Тест Игрок', 'Тест Игрок (+1)']);
 
@@ -612,13 +601,9 @@ describe('Pass 6 PostgreSQL integration regressions', () => {
     expect(removable).toHaveLength(1);
     expect(removable[0]).toMatchObject({ name: 'Тест Игрок', guests: 1 });
 
-    // 2. Remove manual player via NL -> MUST cascade-delete Тест Игрок (+1) too (0/8, zero orphans!)
+    // 2. Remove manual player via NL -> MUST cascade-delete Тест Игрок (+1) immediately (0/8, zero orphans!)
     calls = [];
     await sendAdminDm('Убери Тест Игрок с игры 31 декабря 2029');
-
-    const confirmRemove = findCallback((t) => t.includes('Да'));
-
-    await clickButton(confirmRemove.data, confirmRemove.messageId);
 
     expect(await attendeeNames(dec31Id)).toEqual([]);
 

@@ -238,9 +238,9 @@ describe('Quick Date & Time Chips in America/Toronto', () => {
 
   it('provides the 3 standard quick time presets', () => {
     expect(QUICK_TIME_PRESETS.map((p) => p.label)).toEqual([
-      '17:00–22:00',
-      '18:00–23:00',
-      '19:00–23:00',
+      '5:00 PM–10:00 PM',
+      '6:00 PM–11:00 PM',
+      '7:00 PM–11:00 PM',
     ]);
   });
 });

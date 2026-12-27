@@ -105,8 +105,8 @@ it('preserves exact defaults, venue, event and edit preview copy during structur
   }).toMatchInlineSnapshot(`
     {
       "defaults": "Новые параметры клуба:
-    🕐 Начало: 17:00
-    🕐 Конец: 22:00
+    🕐 Начало: 5:00 PM
+    🕐 Конец: 10:00 PM
     💰 Стоимость: 25
     Валюта: CAD
     💳 Оплата: Synthetic payment
@@ -122,7 +122,7 @@ it('preserves exact defaults, venue, event and edit preview copy during structur
     ────────────
     Test Hall: 4 октября 2099
 
-    🕐 Воскресенье, 4 октября 2099, 17:00–22:00 (по Торонто)
+    🕐 Воскресенье, 4 октября 2099, 5:00 PM–10:00 PM
 
     📍 Адрес: 1 Test Road
 
@@ -153,7 +153,7 @@ it('preserves exact defaults, venue, event and edit preview copy during structur
     ────────────
     Test Hall: 4 октября 2099
 
-    🕐 Воскресенье, 4 октября 2099, 17:00–22:00 (по Торонто)
+    🕐 Воскресенье, 4 октября 2099, 5:00 PM–10:00 PM
 
     📍 Адрес: 1 Test Road
 
@@ -172,7 +172,7 @@ it('preserves exact defaults, venue, event and edit preview copy during structur
     📣 Регистрация открыта!
 
     🗓 Воскресенье, 4 октября 2099
-    🕐 17:00 (по Торонто)
+    🕐 5:00 PM
     📍 Test Hall
     ────────────
 
@@ -290,7 +290,8 @@ it('persists inferred dates and venue hours in reviewed snapshots without replac
   const preview = await service.prepare(actor, 'event', { venue: 'hall', date: '11.10' });
 
   expect(preview.text).toContain('11 октября 2026');
-  expect(preview.text).toContain('18:00–23:00 (по Торонто)');
+  expect(preview.text).toContain('6:00 PM–11:00 PM');
+  expect(preview.text).not.toContain('(по Торонто)');
   const { eventId } = await service.confirm(actor, preview.id);
 
   const saved = (await pool.query('SELECT snapshot FROM events WHERE id=$1', [eventId])).rows[0]
@@ -308,7 +309,8 @@ it('persists inferred dates and venue hours in reviewed snapshots without replac
     settings: { startTime: '19:00' },
   });
 
-  expect(explicit.text).toContain('19:00–23:00 (по Торонто)');
+  expect(explicit.text).toContain('7:00 PM–11:00 PM');
+  expect(explicit.text).not.toContain('(по Торонто)');
 });
 
 it('resolves overnight end dates from the inferred start year and finds leap-year dates', async () => {
@@ -551,8 +553,8 @@ it('requires an explicit next-day end date for overnight events and rejects past
   });
 
   expect(draft.text).toContain('5 октября 2099');
-  expect(draft.text).toContain('22:00');
-  expect(draft.text).toContain('02:00');
+  expect(draft.text).toContain('10:00 PM');
+  expect(draft.text).toContain('2:00 AM');
   await expect(
     service.prepare(actor, 'event', { ...eventInput, date: '2000-01-01' }),
   ).rejects.toThrow('будущем');
@@ -624,7 +626,7 @@ it('retains old reviewed draft text and recognises legacy generated text when pr
     )
   ).rows[0];
 
-  expect(row.description).toContain('Дата: 2099-10-04');
+  expect(row.description).toContain('Дата: 4 октября 2099, 5:00 PM');
   expect(row.description).not.toContain('🗓');
   expect((await service.editable(actor, eventId!)).registrationText).toBeUndefined();
 
@@ -763,7 +765,8 @@ it('uses the organisation default venue and its hours only when creation omits a
   const implicit = await service.prepare(actor, 'event', { date: '2099-10-04' });
 
   expect(implicit.text).toContain('50 High Park Ave');
-  expect(implicit.text).toContain('17:00–22:00 (по Торонто)');
+  expect(implicit.text).toContain('5:00 PM–10:00 PM');
+  expect(implicit.text).not.toContain('(по Торонто)');
   const explicit = await service.prepare(actor, 'event', eventInput);
 
   expect(explicit.text).toContain('1 Test Road');

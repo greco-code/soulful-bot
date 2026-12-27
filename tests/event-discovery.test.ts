@@ -144,7 +144,7 @@ it('shows a plain-text event card with useful ID fallback, history and status bu
 });
 
 it('formats Toronto dates and handles undated legacy events without guessing', () => {
-  expect(eventLabel(card)).toContain('17:00–22:00');
+  expect(eventLabel(card)).toContain('5:00 PM–10:00 PM');
   expect(eventLabel({ ...card, starts_at: null, ends_at: null })).toContain('Дата не указана');
 });
 
@@ -180,6 +180,6 @@ it('summarises sent deliveries while destination details remain available', () =
 
 it('labels an overnight event with the actual Toronto end date', () => {
   expect(eventLabel({ ...card, ends_at: new Date('2099-10-05T06:00Z') })).toContain(
-    '5 октября, 02:00',
+    '5 октября, 2:00 AM',
   );
 });

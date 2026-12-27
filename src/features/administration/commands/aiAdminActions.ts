@@ -212,18 +212,23 @@ export async function dispatchAiAction(
     } else if (target.status === 'not_found') {
       throw new DraftInputError(target.message);
     } else if (target.status === 'ambiguous') {
-      await ask(
-        ctx,
-        session,
-        effectiveAction === 'edit_event' || effectiveAction === 'cancel_event'
-          ? 'edit'
-          : 'defaults',
-        request,
-        target.message,
-        referenceTime,
-      );
+      if (effectiveAction === 'attendance') {
+        // Let handleAiAttendance show 1-tap inline event selection buttons.
+        intent = { ...intent, eventRef: null };
+      } else {
+        await ask(
+          ctx,
+          session,
+          effectiveAction === 'edit_event' || effectiveAction === 'cancel_event'
+            ? 'edit'
+            : 'defaults',
+          request,
+          target.message,
+          referenceTime,
+        );
 
-      return;
+        return;
+      }
     } else {
       intent = { ...intent, eventRef: null };
     }

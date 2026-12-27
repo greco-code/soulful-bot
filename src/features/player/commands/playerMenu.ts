@@ -330,10 +330,12 @@ export async function playerCallback(ctx: BotContext): Promise<void> {
           return;
         }
 
-        await answer();
-        await renderPlayerPanel(ctx, renderCancelRegistrationConfirm(event, from, page));
+        if (event.guestCount > 0) {
+          await answer();
+          await renderPlayerPanel(ctx, renderCancelRegistrationConfirm(event, from, page));
 
-        return;
+          return;
+        }
       }
 
       const actorName = `${ctx.from!.first_name} ${ctx.from!.last_name || ''}`.trim();
@@ -343,6 +345,7 @@ export async function playerCallback(ctx: BotContext): Promise<void> {
         case 'r':
           action = { kind: 'register', name: actorName };
           break;
+        case 'u':
         case 'uk':
           action = { kind: 'unregister' };
           break;
