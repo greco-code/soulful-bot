@@ -107,18 +107,3 @@ export async function resolveOrganisation(
 
   await next();
 }
-
-export async function requireRegistrationDestination(
-  ctx: BotContext,
-  next: () => Promise<void>,
-): Promise<void> {
-  if (!eventScope(ctx) || !ctx.destination?.purposes.includes('registrations')) {
-    await ctx.reply('Этот чат/тема не настроены для регистрации.', {
-      message_thread_id: chatTopic(ctx) || undefined,
-    });
-
-    return;
-  }
-
-  await next();
-}

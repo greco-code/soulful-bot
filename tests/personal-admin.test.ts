@@ -378,7 +378,7 @@ it('preserves the active form without sending obsolete remove_keyboard when retu
   );
 });
 
-it('handles the bottom Menu button before date input without altering form values', async () => {
+it('does not treat plain text "Меню" as a special shortcut during active date input', async () => {
   const form = { kind: 'event' as const, field: 'date', values: { venue: 'Hall' } };
 
   jest.mocked(adminSessions.load).mockResolvedValue({ ...session, form });
@@ -387,8 +387,7 @@ it('handles the bottom Menu button before date input without altering form value
   ctx.adminSession = { ...session, form };
 
   await personalText(ctx, jest.fn());
-  expect(JSON.stringify(telegram.mock.calls)).toContain('Продолжить черновик');
-  expect(JSON.stringify(telegram.mock.calls)).not.toContain('Некорректная дата');
+  expect(JSON.stringify(telegram.mock.calls)).toContain('Укажите дату');
   expect(adminSessions.change).not.toHaveBeenCalledWith(
     expect.anything(),
     expect.objectContaining({ form: null }),

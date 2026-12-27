@@ -1,14 +1,10 @@
 export enum Commands {
   Start = 'start',
+  Menu = 'menu',
+  Events = 'events',
+  Profile = 'profile',
   Help = 'help',
-  Event = 'event',
-  AddAdmin = 'addAdmin',
-  RemoveAdmin = 'removeAdmin',
-  AddPlayer = 'addPlayer',
-  RemovePlayer = 'removePlayer',
-  UpdateDescription = 'updateDescription',
-  UpdateMax = 'updateMax',
-  NotifyAll = 'notifyAll',
+  Bind = 'bind',
 }
 
 export enum EventTypes {

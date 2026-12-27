@@ -51,14 +51,30 @@ it('gives non-admin Start Player Home without passing through to AI or administr
   expect(JSON.stringify(telegram.mock.calls)).not.toContain('Панель администратора');
 });
 
-it('sets and clears only the actual private user nickname', async () => {
-  const { ctx } = privateContext('/nickname Vesper');
+it('opens the private profile screen via /profile and clears via callback', async () => {
+  const { ctx, telegram } = privateContext('/profile');
 
   await profileText(ctx, jest.fn());
-  expect(playerProfiles.save).toHaveBeenCalledWith(123, 'Vesper');
-  const clear = privateContext('/nickname -');
+  expect(playerProfiles.cancel).toHaveBeenCalledWith(123);
+  expect(JSON.stringify(telegram.mock.calls)).toContain('Игровой ник');
 
-  await profileText(clear.ctx, jest.fn());
+  const clear = context({
+    update_id: 2,
+    callback_query: {
+      id: 'cb-clear',
+      from: user,
+      chat_instance: 'test',
+      data: 'profile:clear',
+      message: {
+        message_id: 10,
+        date: 0,
+        chat: { id: 123, type: 'private', first_name: 'Test' },
+        text: 'profile',
+      },
+    },
+  });
+
+  await profileCallback(clear.ctx);
   expect(playerProfiles.save).toHaveBeenCalledWith(123, null);
 });
 

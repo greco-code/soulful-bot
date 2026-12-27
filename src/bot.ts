@@ -1,66 +1,53 @@
-import { pinCommand } from './features/delivery/commands/pins';
-import { aiEvents } from './features/administration/commands/aiEvents';
+import { Api, Bot, Context, InlineKeyboard } from 'grammy';
+import type { AppConfig } from './config/config';
+import { Commands, EventTypes, MessageText } from './const/index';
+import { orderUpdates } from './polling';
+import type { BotContext } from './types/index';
+import { handleBotError } from './utils/botErrors';
+import { RECOVERY_HOME_CALLBACK } from './utils/menuMessage';
+import { logger } from './utils/index';
+import { organisations } from './features/organisations/organisations';
+import { resolveOrganisation } from './features/organisations/organisation';
+import { bindCommand } from './features/organisations/commands/bindWizard';
+import { aiConnect } from './features/organisations/commands/aiConnect';
+import { handleCallbackQuery } from './features/attendance/commands/callback_query';
 import { aiAttendance, aiAttendanceCallback } from './features/attendance/commands/aiAttendance';
-import { profileText, profileCallback } from './features/profiles/commands/playerProfile';
+import { adminSessions } from './features/administration/adminSessions';
+import { useSession } from './features/administration/menu/context';
+import {
+  personalMenu,
+  personalText,
+  setupPersonalAdministration,
+} from './features/administration/commands/personalAdmin';
+import { aiEvents } from './features/administration/commands/aiEvents';
+import { eventsCommand, setupEventDiscovery } from './features/events/commands/eventDiscovery';
+import { playerProfiles } from './features/profiles/playerProfiles';
+import {
+  handlePendingProfileInput,
+  handleProfileAiStage,
+  profileCallback,
+  profileCommand,
+} from './features/profiles/commands/playerProfile';
 import {
   isBotAdmin,
   playerCallback,
   showPlayerHelp,
   showPlayerHome,
+  showPlayerUpcoming,
 } from './features/player/commands/playerMenu';
-import { aiConnect } from './features/organisations/commands/aiConnect';
-import type { AppConfig } from './config/config';
-import {
-  personalMenu,
-  setupPersonalAdministration,
-} from './features/administration/commands/personalAdmin';
-import { setupEventDiscovery } from './features/events/commands/eventDiscovery';
-import { handleBotError } from './utils/botErrors';
-import { RECOVERY_HOME_CALLBACK } from './utils/menuMessage';
-import { notificationCommand } from './features/delivery/commands/notifications';
-import { setupDraftCommands, draftCommands, draftHelp } from './features/events/commands/drafts';
-import { attendanceHistoryCommand, eventIdCommand } from './features/attendance/commands/history';
-import { Api, Bot, Context } from 'grammy';
-import { orderUpdates } from './polling';
-import { eventCommand } from './features/events/commands/event';
-import { handleCallbackQuery } from './features/attendance/commands/callback_query';
-import { addAdminCommand } from './features/organisations/commands/addAdmin';
-import { removeAdminCommand } from './features/organisations/commands/removeAdmin';
-import { addPlayerCommand } from './features/attendance/commands/addPlayer';
-import { removePlayerCommand } from './features/attendance/commands/removePlayer';
-import { updateDescriptionCommand } from './features/events/commands/updateDescription';
-import { updateMaxAttendeesCommand } from './features/attendance/commands/updateMaxAttendees';
-import { notifyAllCommand } from './features/delivery/commands/notifyAll';
-import {
-  validateUserId,
-  validateEventMessage,
-  validatePlayerName,
-  validateNotificationText,
-} from './middleware/inputValidation';
-import { requireAdmin } from './features/organisations/adminAuth';
-import { Commands, EventTypes, MessageText } from './const/index';
-import { organisations } from './features/organisations/organisations';
-import { BotContext } from './types/index';
-import {
-  resolveOrganisation,
-  requireRegistrationDestination,
-} from './features/organisations/organisation';
-import {
-  setupOrganisationCommands,
-  organisationCommands,
-  organisationHelp,
-} from './features/organisations/commands/organisations';
-import { bindCommand } from './features/organisations/commands/bindWizard';
-import { logger } from './utils/index';
+
+export const REGISTERED_COMMANDS: readonly string[] = Object.values(Commands);
 
 export const privateChatCommands = [
-  { command: 'start', description: 'Открыть меню бота' },
-  { command: 'events', description: 'Ближайшие игры' },
-  { command: 'profile', description: 'Мой игровой ник' },
-  { command: 'help', description: 'Как пользоваться ботом' },
+  { command: Commands.Start, description: 'Открыть меню бота' },
+  { command: Commands.Events, description: 'Ближайшие игры' },
+  { command: Commands.Profile, description: 'Мой игровой ник' },
+  { command: Commands.Help, description: 'Как пользоваться ботом' },
 ];
 
-export const groupChatCommands = [{ command: 'help', description: 'Краткая справка для игроков' }];
+export const groupChatCommands = [
+  { command: Commands.Help, description: 'Краткая справка для игроков' },
+];
 
 export async function registerBotCommands(api: Pick<Api, 'setMyCommands'>): Promise<void> {
   const scopes = [
@@ -81,6 +68,103 @@ export async function registerBotCommands(api: Pick<Api, 'setMyCommands'>): Prom
   }
 }
 
+async function runStage(
+  ctx: BotContext,
+  handler: (ctx: BotContext, next: () => Promise<void>) => Promise<void>,
+): Promise<boolean> {
+  let fellThrough = false;
+
+  await handler(ctx, async () => {
+    fellThrough = true;
+  });
+
+  return !fellThrough;
+}
+
+const startMenuCommand = async (ctx: BotContext) => {
+  const userId = ctx.from?.id;
+
+  if (!userId) {
+    await ctx.reply(MessageText.Welcome, {
+      message_thread_id: ctx.message?.message_thread_id,
+    });
+
+    return;
+  }
+
+  if (ctx.chat?.type === 'private') {
+    await playerProfiles.cancel(userId);
+
+    if (await isBotAdmin(userId)) {
+      await personalMenu(ctx);
+
+      return;
+    }
+
+    await showPlayerHome(ctx);
+
+    return;
+  }
+
+  if (ctx.destination?.purposes.includes('admin')) {
+    await personalMenu(ctx);
+
+    return;
+  }
+
+  await ctx.reply(MessageText.Welcome, {
+    message_thread_id: ctx.message?.message_thread_id,
+  });
+};
+
+const eventsEntryCommand = async (ctx: BotContext) => {
+  const userId = ctx.from?.id;
+
+  if (!userId) {
+    return;
+  }
+
+  if (ctx.chat?.type === 'private') {
+    await playerProfiles.cancel(userId);
+
+    if (!(await isBotAdmin(userId))) {
+      await showPlayerUpcoming(ctx, 0);
+
+      return;
+    }
+
+    if (ctx.adminSession && ctx.adminSession.organisation_id === null) {
+      const list = await organisations.list(userId);
+
+      if (list.length === 1) {
+        const selected = await adminSessions.change(ctx.adminSession, {
+          organisationId: list[0].id,
+        });
+
+        useSession(ctx, selected);
+      } else {
+        await personalMenu(ctx);
+
+        return;
+      }
+    }
+
+    await eventsCommand(ctx);
+
+    return;
+  }
+
+  if (ctx.destination?.purposes.includes('admin')) {
+    await eventsCommand(ctx);
+
+    return;
+  }
+
+  await ctx.reply('Ближайшие игры доступны в личном чате с ботом.', {
+    message_thread_id: ctx.message?.message_thread_id,
+  });
+};
+
 const helpCommand = async (ctx: BotContext) => {
   const userId = ctx.from?.id;
 
@@ -94,8 +178,10 @@ const helpCommand = async (ctx: BotContext) => {
   }
 
   if (ctx.chat?.type === 'private') {
+    await playerProfiles.cancel(userId);
+
     if (await isBotAdmin(userId)) {
-      await ctx.reply(`${MessageText.HelpAdmin}\n\n${organisationHelp}\n\n${draftHelp}`, {
+      await ctx.reply(MessageText.HelpAdmin, {
         parse_mode: 'HTML',
       });
 
@@ -111,9 +197,7 @@ const helpCommand = async (ctx: BotContext) => {
     Boolean(ctx.destination?.purposes.includes('admin')) &&
     (await organisations.canManage(userId, ctx.destination!.organisation_id));
 
-  const helpText = isAdminGroup
-    ? `${MessageText.HelpAdmin}\n\n${organisationHelp}\n\n${draftHelp}`
-    : MessageText.Help;
+  const helpText = isAdminGroup ? MessageText.HelpAdmin : MessageText.Help;
 
   await ctx.reply(helpText, {
     parse_mode: 'HTML',
@@ -153,102 +237,29 @@ const recoveryHomeCallback = async (ctx: BotContext) => {
   await ctx.answerCallbackQuery({ text: 'Откройте меню в личном чате с ботом.' }).catch(() => {});
 };
 
-export const setupBotCommands = (bot: Bot<Context>, aiConfig?: AppConfig['ai']) => {
-  bot.catch(handleBotError);
-  // Profiles span organisations; order each actor globally before loading any session.
-  bot.use(orderUpdates());
-  bot.use(resolveOrganisation);
-  bot.on('message:text', (ctx, next) => profileText(ctx, next, aiConfig));
-  bot.callbackQuery(RECOVERY_HOME_CALLBACK, recoveryHomeCallback);
-  bot.callbackQuery(/^p:/, playerCallback);
-  bot.callbackQuery(/^profile:(edit|clear|show|(?:yes|no):[a-f0-9-]{36})$/, profileCallback);
-  bot.callbackQuery(/^aiatt:(y|n):[a-f0-9-]{36}$/, aiAttendanceCallback);
-  bot.on('message:text', aiAttendance(aiConfig));
-  bot.on('message:text', aiConnect(aiConfig));
-  bot.on('message:text', aiEvents(aiConfig));
-  setupPersonalAdministration(bot);
-  setupOrganisationCommands(bot);
-  setupDraftCommands(bot);
-  setupEventDiscovery(bot);
-  bot.command('notifications', notificationCommand);
-  bot.command('pins', pinCommand);
+function createTextDispatcher(aiConfig?: AppConfig['ai']) {
+  const attendanceReview = aiAttendance(aiConfig, 'review');
+  const attendanceIntent = aiAttendance(aiConfig, 'intent');
+  const adminAiReview = aiEvents(aiConfig, 'review');
+  const adminAiIntent = aiEvents(aiConfig, 'intent');
+  const connectIntent = aiConnect(aiConfig);
 
-  // Basic commands
-
-  bot.command(Commands.Help, helpCommand);
-  bot.command('bind', bindCommand);
-  bot.command(Commands.Event, requireAdmin, requireRegistrationDestination, eventCommand);
-
-  bot.command('attendance_history', attendanceHistoryCommand);
-  bot.command('cancellations', attendanceHistoryCommand);
-  bot.command('event_id', eventIdCommand);
-
-  // Admin commands with validation middleware
-  bot.command(Commands.AddAdmin, validateUserId, requireAdmin, addAdminCommand);
-  bot.command(Commands.RemoveAdmin, validateUserId, requireAdmin, removeAdminCommand);
-  bot.command(
-    Commands.AddPlayer,
-    validatePlayerName,
-    validateEventMessage,
-    requireAdmin,
-    addPlayerCommand,
-  );
-  bot.command(
-    Commands.RemovePlayer,
-    validatePlayerName,
-    validateEventMessage,
-    requireAdmin,
-    removePlayerCommand,
-  );
-  bot.command(
-    Commands.UpdateDescription,
-    validateEventMessage,
-    requireAdmin,
-    updateDescriptionCommand,
-  );
-  bot.command(Commands.UpdateMax, validateEventMessage, requireAdmin, updateMaxAttendeesCommand);
-  bot.command(
-    Commands.NotifyAll,
-    validateNotificationText,
-    validateEventMessage,
-    requireAdmin,
-    notifyAllCommand,
-  );
-
-  // Attendance callbacks retain transactional replay protection.
-  bot.on(EventTypes.CallbackQueryData, handleCallbackQuery);
-
-  // Handle unknown commands (must be last, after all command handlers)
-  // Only catch messages that are actual commands (have command entities) but weren't handled by Grammy
-  bot.on('message:text', async (ctx, next) => {
+  return async (ctx: BotContext, next: () => Promise<void>): Promise<void> => {
     const text = ctx.message?.text;
-    const entities = ctx.message?.entities;
 
-    // Check if this message has a command entity (bot_command)
-    const isCommand = entities?.some((entity) => entity.type === 'bot_command');
+    if (!text) {
+      await next();
 
-    if (isCommand && text?.startsWith('/')) {
-      // Extract command name (everything before space or @), remove leading /
+      return;
+    }
+
+    // Reject unregistered slash commands (including all removed legacy/JSON commands).
+    const isCommand = ctx.message?.entities?.some((entity) => entity.type === 'bot_command');
+
+    if (isCommand && text.startsWith('/')) {
       const commandName = text.split(/[\s@]/)[0].substring(1);
 
-      const registeredCommands: string[] = [
-        ...Object.values(Commands),
-        ...organisationCommands,
-        ...draftCommands,
-        'notifications',
-        'pins',
-        'attendance_history',
-        'cancellations',
-        'event_id',
-        'events',
-        'menu',
-        'profile',
-        'nickname',
-        'bind',
-      ];
-
-      // Only show unknown command if it's not in our registered commands (case-sensitive check)
-      if (!registeredCommands.includes(commandName as Commands)) {
+      if (!REGISTERED_COMMANDS.includes(commandName)) {
         logger.warn('Unknown bot command received', {
           userId: ctx.from?.id,
           updateId: ctx.update.update_id,
@@ -257,12 +268,96 @@ export const setupBotCommands = (bot: Bot<Context>, aiConfig?: AppConfig['ai']) 
         await ctx.reply(MessageText.UnknownCommand, {
           message_thread_id: ctx.message?.message_thread_id,
         });
+      }
 
+      return;
+    }
+
+    // Stage 1: Active profile nickname input (DM).
+    if (await handlePendingProfileInput(ctx)) {
+      return;
+    }
+
+    // Stage 2: Active admin form / search / add-player / broadcast / bind-label text input.
+    if (await runStage(ctx, personalText)) {
+      return;
+    }
+
+    // Stage 3: Active AI confirmation / clarification reply.
+    if (await handleProfileAiStage(ctx, aiConfig, 'review')) {
+      return;
+    }
+
+    if (await runStage(ctx, attendanceReview)) {
+      return;
+    }
+
+    if (await runStage(ctx, adminAiReview)) {
+      return;
+    }
+
+    // Stage 4: Natural-language AI intent (when aiConfig is present & addressed).
+    if (aiConfig) {
+      if (await runStage(ctx, connectIntent)) {
+        return;
+      }
+
+      if (await handleProfileAiStage(ctx, aiConfig, 'intent')) {
+        return;
+      }
+
+      if (await runStage(ctx, attendanceIntent)) {
+        return;
+      }
+
+      if (await runStage(ctx, adminAiIntent)) {
         return;
       }
     }
 
-    // If it's not a command or it's a known command, pass to next handler
+    // Stage 5: Friendly fallback (clean DM menu hint / Player Home; silent in groups).
+    if (ctx.chat?.type === 'private' && ctx.from) {
+      if (await isBotAdmin(ctx.from.id)) {
+        await ctx.reply('Используйте меню для управления клубом или отправьте /menu.', {
+          reply_markup: new InlineKeyboard().text('🏠 Открыть меню', RECOVERY_HOME_CALLBACK),
+        });
+
+        return;
+      }
+
+      await playerProfiles.cancel(ctx.from.id);
+      await showPlayerHome(ctx);
+
+      return;
+    }
+
     await next();
-  });
+  };
+}
+
+export const setupBotCommands = (bot: Bot<Context>, aiConfig?: AppConfig['ai']) => {
+  bot.catch(handleBotError);
+  // Profiles span organisations; order each actor globally before loading any session.
+  bot.use(orderUpdates());
+  bot.use(resolveOrganisation);
+
+  // Clean callback routers (including legacy registration post callbacks).
+  bot.callbackQuery(RECOVERY_HOME_CALLBACK, recoveryHomeCallback);
+  bot.callbackQuery(/^p:/, playerCallback);
+  bot.callbackQuery(/^profile:(edit|clear|show|(?:yes|no):[a-f0-9-]{36})$/, profileCallback);
+  bot.callbackQuery(/^aiatt:(y|n):[a-f0-9-]{36}$/, aiAttendanceCallback);
+  setupPersonalAdministration(bot);
+  setupEventDiscovery(bot);
+  // Attendance callbacks retain transactional replay protection for legacy registration posts.
+  bot.on(EventTypes.CallbackQueryData, handleCallbackQuery);
+
+  // The 6 clean slash commands: /start, /menu, /events, /profile, /help, /bind.
+  bot.command([Commands.Start, Commands.Menu], startMenuCommand);
+  bot.command(Commands.Events, eventsEntryCommand);
+  bot.command(Commands.Profile, profileCommand);
+  bot.command(Commands.Help, helpCommand);
+  bot.command(Commands.Bind, bindCommand);
+
+  // Single explicit ordered text dispatcher.
+  bot.on('message:text', createTextDispatcher(aiConfig));
 };

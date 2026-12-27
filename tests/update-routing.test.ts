@@ -3,7 +3,6 @@ import { setupBotCommands } from '../src/bot';
 import { handleBotError } from '../src/utils/botErrors';
 import { organisations } from '../src/features/organisations/organisations';
 import { attendance } from '../src/features/attendance/attendance';
-import { publications } from '../src/features/delivery/publications';
 import { adminSessions } from '../src/features/administration/adminSessions';
 import { eventDrafts } from '../src/features/events/eventDrafts';
 import { logger } from '../src/utils/logger';
@@ -88,10 +87,12 @@ it.each([true, false])(
 it('allows consecutive messages and commands from the same user without a cooldown', async () => {
   const instance = bot();
 
-  jest.mocked(publications.createLegacy).mockResolvedValue(7);
-  jest
-    .mocked(publications.publish)
-    .mockResolvedValue({ eventId: 7, deleted: false, destinations: [] });
+  const telegram = jest.fn(async (_prev: unknown, _method: string) => ({
+    ok: true as const,
+    result: true,
+  }));
+
+  instance.api.config.use(telegram as Transformer);
   await instance.handleUpdate({
     update_id: 1,
     message: { ...message, text: 'Hello', entities: [] },
@@ -102,17 +103,13 @@ it('allows consecutive messages and commands from the same user without a cooldo
       update_id: id,
       message: {
         ...message,
-        text: '/event "Test" 3',
-        entities: [{ type: 'bot_command', offset: 0, length: 6 }],
+        text: '/help',
+        entities: [{ type: 'bot_command', offset: 0, length: 5 }],
       },
     });
   }
 
-  expect(publications.createLegacy).toHaveBeenCalledTimes(2);
-  expect(jest.mocked(publications.createLegacy).mock.calls.map((call) => call[3])).toEqual([
-    'telegram:999:2',
-    'telegram:999:3',
-  ]);
+  expect(telegram.mock.calls.filter((call) => call[1] === 'sendMessage').length).toBe(2);
 });
 
 it('allows consecutive button actions and preserves each transactional update key', async () => {

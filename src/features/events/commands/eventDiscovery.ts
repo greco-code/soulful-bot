@@ -597,6 +597,5 @@ export async function discoveryCallback(ctx: BotContext): Promise<void> {
 }
 
 export function setupEventDiscovery(bot: Bot<Context>): void {
-  bot.command('events', eventsCommand);
   bot.callbackQuery(/^ev:/, discoveryCallback);
 }

@@ -13,7 +13,7 @@ import { confirmConversation, continuationRequest } from './aiConversation';
 import { loadAiContext } from './aiContext';
 import { dispatchAiAction } from './aiAdminActions';
 
-export function aiEvents(config: AppConfig['ai']) {
+export function aiEvents(config: AppConfig['ai'], mode: 'all' | 'review' | 'intent' = 'all') {
   return async (ctx: BotContext, next: () => Promise<void>): Promise<void> => {
     const input = ctx.message?.text?.trim();
     let session = ctx.adminSession;
@@ -22,13 +22,19 @@ export function aiEvents(config: AppConfig['ai']) {
     const addressed =
       ctx.chat?.type === 'private' || mentionsBot(ctx) || reply?.from?.id === ctx.me.id;
 
-    if (!input || input.startsWith('/') || input === 'Меню' || !addressed || session?.form?.field) {
+    if (!input || input.startsWith('/') || !addressed || session?.form?.field) {
       await next();
 
       return;
     }
 
-    if (!config && !session?.form?.ai) {
+    if (mode === 'review' && !session?.form?.ai) {
+      await next();
+
+      return;
+    }
+
+    if ((mode === 'intent' && !config) || (!config && !session?.form?.ai)) {
       await next();
 
       return;

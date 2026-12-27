@@ -382,106 +382,7 @@ it('routes signup, guest addition and host cancellation through transactions and
   expect(publicationsSent()).toHaveLength(2);
 });
 
-it('keeps legacy description edits immediate and scoped, without altering snapshots or announcements', async () => {
-  const review = await preview();
-
-  await text('yes', admin, 10, 0, review);
-  const before = (await pool.query('SELECT * FROM events')).rows[0];
-  const post = storedMessage(-1001, Number(before.message_id));
-
-  const publicationsBefore = (
-    await pool.query('SELECT id,body,state FROM event_publications ORDER BY id')
-  ).rows;
-  const description = '🦊 <Hall> & friends\nDeux  espaces';
-
-  calls = [];
-  await text(`/updateDescription ${description}`, admin, -1001, 5, post);
-  const after = (await pool.query('SELECT * FROM events WHERE id=$1', [before.id])).rows[0];
-
-  expect(after.description).toBe(description);
-  expect(after.revision).toBe(before.revision + 1);
-  expect(after.snapshot).toEqual(before.snapshot);
-  expect(after.max_attendees).toBe(before.max_attendees);
-  expect(
-    (await pool.query('SELECT id,body,state FROM event_publications ORDER BY id')).rows,
-  ).toEqual(publicationsBefore);
-  expect(calls.some((call) => call.method === 'sendMessage')).toBe(false);
-  expect(calls.find((call) => call.method === 'editMessageText')?.payload).toMatchObject({
-    chat_id: -1001,
-    message_id: Number(before.message_id),
-    text: expect.stringContaining('🦊 &lt;Hall&gt; &amp; friends'),
-  });
-  expect(calls.some((call) => call.method === 'deleteMessage')).toBe(true);
-
-  for (const [sender, chatId, topic] of [
-    [participant, -1001, 5],
-    [admin, -1001, 6],
-    [admin, -2001, 5],
-  ] as const) {
-    await text('/updateDescription Forged change', sender, chatId, topic, post);
-    expect(
-      (await pool.query('SELECT description,revision FROM events WHERE id=$1', [before.id]))
-        .rows[0],
-    ).toEqual({
-      description,
-      revision: after.revision,
-    });
-  }
-});
-
-it('rejects an in-flight legacy description edit after the admin is revoked', async () => {
-  const {
-    EventService,
-  }: typeof import('../../src/features/events/eventService') = require('../../src/features/events/eventService');
-  const review = await preview();
-
-  await text('yes', admin, 10, 0, review);
-
-  const event = (await pool.query('SELECT * FROM events')).rows[0];
-  const post = storedMessage(-1001, Number(event.message_id));
-
-  calls = [];
-  const originalLookup = EventService.getEventByMessageId.bind(EventService);
-  let resume!: () => void;
-  let reached!: () => void;
-
-  const paused = new Promise<void>((resolve) => {
-    resume = resolve;
-  });
-
-  const entered = new Promise<void>((resolve) => {
-    reached = resolve;
-  });
-
-  const lookup = jest
-    .spyOn(EventService, 'getEventByMessageId')
-    .mockImplementation(async (...args) => {
-      const found = await originalLookup(...args);
-
-      reached();
-      await paused;
-
-      return found;
-    });
-  const updating = text('/updateDescription Revoked edit', admin, -1001, 5, post);
-
-  try {
-    await entered;
-    await organisations.setAdmin(11, actor.organisationId, 10, false);
-    resume();
-    await updating;
-  } finally {
-    resume();
-    lookup.mockRestore();
-  }
-
-  expect(
-    (await pool.query('SELECT description,revision FROM events WHERE id=$1', [event.id])).rows[0],
-  ).toEqual({ description: event.description, revision: event.revision });
-  expect(calls.some((call) => call.method === 'editMessageText')).toBe(false);
-});
-
-it('notifies real registered accounts immediately, excluding guests and preserving legacy repeats', async () => {
+it('rejects removed legacy slash commands while preserving legacy registration post callbacks', async () => {
   const review = await preview();
 
   await text('yes', admin, 10, 0, review);
@@ -493,31 +394,20 @@ it('notifies real registered accounts immediately, excluding guests and preservi
   expect(Number((await pool.query('SELECT count(*) FROM attendees')).rows[0].count)).toBe(2);
 
   calls = [];
+  await text('/updateDescription Forged change', admin, -1001, 5, post);
+  await text('/notifyAll Hello', admin, -1001, 5, post);
+  await text('/event "Legacy" 10', admin, -1001, 5, post);
 
-  for (let attempt = 0; attempt < 2; attempt++) {
-    await text('/notifyAll 🦊 <Hello>', admin, -1001, 5, post);
-  }
+  const after = (
+    await pool.query('SELECT description,revision FROM events WHERE id=$1', [event.id])
+  ).rows[0];
 
-  const sent = calls.filter((call) => call.method === 'sendMessage');
-
-  expect(sent).toHaveLength(2);
-
-  for (const call of sent) {
-    expect(call.payload).toMatchObject({
-      chat_id: -1001,
-      message_thread_id: 5,
-      text: '🦊 <Hello>\n\nPlayer',
-      entities: [
-        { type: 'text_mention', offset: '🦊 <Hello>\n\n'.length, length: 6, user: participant },
-      ],
-    });
-  }
-
-  expect(calls.filter((call) => call.method === 'getChatMember')).toHaveLength(0);
-  expect(calls.filter((call) => call.method === 'deleteMessage')).toHaveLength(2);
-  expect(Number((await pool.query('SELECT count(*) FROM attendee_broadcasts')).rows[0].count)).toBe(
-    0,
-  );
+  expect(after).toEqual({ description: event.description, revision: event.revision });
+  expect(
+    calls.filter(
+      (call) => call.method === 'sendMessage' && String(call.payload.text).includes('Неизвестная'),
+    ),
+  ).toHaveLength(3);
   expect(Number((await pool.query('SELECT count(*) FROM attendees')).rows[0].count)).toBe(2);
 });
 
@@ -692,7 +582,7 @@ it('preserves the original relative scheduling clock across delayed clarificatio
   }
 });
 
-it('keeps reviewed buttons and legacy commands usable after provider failure without partial AI writes', async () => {
+it('keeps reviewed buttons usable after provider failure without partial AI writes', async () => {
   generate.mockRejectedValueOnce({ status: 429, message: 'Synthetic quota rejection' });
   await text('Create an event at Test Hall on 2099-10-04');
   expect(await eventCount()).toBe(0);
@@ -707,17 +597,14 @@ it('keeps reviewed buttons and legacy commands usable after provider failure wit
           'Лимит бесплатного ИИ исчерпан. Попробуйте позже или используйте /menu.',
     ),
   ).toBe(true);
+  await setDefaultHall();
   await text('/menu');
-  await menu('newvenue');
-  expect((await sessions.load(10, 10)).form?.kind).toBe('venue');
-  await text('/event "Backup event" 3', admin, -1001, 5);
+  await menu('new');
+  await menu('dp:2099-10-04');
+  await menu('preview');
+  await menu('confirm');
   expect(await eventCount()).toBe(1);
   expect(publicationsSent()).toHaveLength(2);
-  expect(publicationsSent()[0].payload.text).toContain('Backup event');
-  expect(publicationsSent()[1].payload.text).toContain('✅ Опубликовано');
-  expect((await pool.query('SELECT kind,state FROM event_publications')).rows).toEqual([
-    { kind: 'registration', state: 'sent' },
-  ]);
   expect(generate).toHaveBeenCalledTimes(1);
 });
 

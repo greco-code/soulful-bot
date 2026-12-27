@@ -1,5 +1,4 @@
 import { eventsCommand, discoveryCallback } from '../src/features/events/commands/eventDiscovery';
-import { eventIdCommand } from '../src/features/attendance/commands/history';
 import { eventDiscovery } from '../src/features/events/eventDiscovery';
 import { eventLabel } from '../src/features/events/eventDiscoveryValues';
 import { publicationReport } from '../src/features/delivery/publicationValues';
@@ -61,16 +60,7 @@ it('lists ten labelled choices and navigation, retaining search in the persisted
   );
 });
 
-it('event_id without a reply opens selection and date searches remain unambiguous choices', async () => {
-  const { ctx } = context({ update_id: 1, message: { ...message, text: '/event_id' } });
-
-  await eventIdCommand(ctx);
-  expect(eventDiscovery.list).toHaveBeenCalledWith(
-    expect.objectContaining({ actorId: 123 }),
-    false,
-    0,
-    '',
-  );
+it('date searches remain unambiguous choices', async () => {
   const date = context({ update_id: 2, message: { ...message, text: '/events 2099-10-04' } });
 
   await eventsCommand(date.ctx);

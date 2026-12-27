@@ -39,19 +39,24 @@ export async function handleProfileAi(
   profile: PlayerProfile,
   input: string,
   profileOnly = false,
+  mode: 'all' | 'review' | 'intent' = 'all',
 ): Promise<'show' | 'handled' | false> {
   if (
     !ctx.from ||
     ctx.chat?.type !== 'private' ||
     ctx.chat.id !== ctx.from.id ||
     input.startsWith('/') ||
-    input === 'Меню' ||
     ctx.adminSession?.form
   ) {
     return false;
   }
 
   const review = profile.ai_review;
+
+  if (mode === 'review' && !review) {
+    return false;
+  }
+
   const reply = ctx.message?.reply_to_message;
 
   const responding =
@@ -70,11 +75,19 @@ export async function handleProfileAi(
   const continuation =
     review && !review.ready && Date.parse(review.expiresAt) > Date.now() && (responding || !reply);
 
+  if (mode === 'review' && !continuation) {
+    return false;
+  }
+
   if (!profileOnly && !profileRequest.test(input) && !continuation) {
     return false;
   }
 
   if (!config) {
+    if (mode === 'intent') {
+      return false;
+    }
+
     await ctx.reply('ИИ недоступен. Используйте /profile.');
 
     return 'handled';

@@ -320,12 +320,6 @@ export async function personalEventCallback(ctx: BotContext): Promise<void> {
 }
 
 export async function personalText(ctx: BotContext, next: () => Promise<void>): Promise<void> {
-  if (ctx.chat?.type === 'private' && ctx.message?.text === 'Меню') {
-    await personalMenu(ctx);
-
-    return;
-  }
-
   if (!ctx.adminSession?.form?.field || !ctx.message?.text || ctx.message.text.startsWith('/')) {
     await next();
 
@@ -480,12 +474,10 @@ export async function personalText(ctx: BotContext, next: () => Promise<void>): 
 }
 
 export function setupPersonalAdministration(bot: Bot<Context>): void {
-  bot.command(['start', 'menu'], personalMenu);
   bot.callbackQuery(/^ui:/, personalCallback);
   bot.callbackQuery('profile:menu', personalMenu);
   bot.callbackQuery(
     /^ev:(edit|notifications|pins|addp|bcast|search)(?::|$)/,
     personalEventCallback,
   );
-  bot.on('message:text', personalText);
 }

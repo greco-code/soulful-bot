@@ -271,7 +271,7 @@ export async function aiAttendanceCallback(ctx: BotContext): Promise<void> {
   }
 }
 
-export function aiAttendance(config: AppConfig['ai']) {
+export function aiAttendance(config: AppConfig['ai'], mode: 'all' | 'review' | 'intent' = 'all') {
   return async (ctx: BotContext, next: () => Promise<void>): Promise<void> => {
     const input = ctx.message?.text?.trim();
     const reply = ctx.message?.reply_to_message;
@@ -279,7 +279,7 @@ export function aiAttendance(config: AppConfig['ai']) {
     if (
       !input ||
       input.startsWith('/') ||
-      input === 'Меню' ||
+      (mode === 'intent' && !config) ||
       (ctx.chat?.type !== 'private' && !mentionsBot(ctx) && reply?.from?.id !== ctx.me.id)
     ) {
       await next();
@@ -299,6 +299,12 @@ export function aiAttendance(config: AppConfig['ai']) {
 
     try {
       const review = await attendanceReviews.get(actor);
+
+      if (mode === 'review' && !review) {
+        await next();
+
+        return;
+      }
 
       if (actor.adminSource && ctx.adminSession?.form) {
         if (review) {

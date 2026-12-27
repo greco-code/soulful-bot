@@ -1,8 +1,8 @@
-import { logger } from '../src/utils/logger';
-import { organisationCommand } from '../src/features/organisations/commands/organisations';
 import { organisations } from '../src/features/organisations/organisations';
-import { context, message, user, botInfo } from './fixtures';
 import { resolveOrganisation } from '../src/features/organisations/organisation';
+import { bindCommand } from '../src/features/organisations/commands/bindWizard';
+import { adminSessions } from '../src/features/administration/adminSessions';
+import { context, message, user, botInfo } from './fixtures';
 
 const botMember = {
   status: 'administrator' as const,
@@ -24,7 +24,7 @@ const botMember = {
   can_edit_messages: true,
 };
 
-function binding(text = '/destination_bind 1 public registrations,announcements Players') {
+function bindContext(text = '/bind') {
   const { ctx, telegram } = context({ update_id: 1, message: { ...message, text } });
 
   const chat = jest.spyOn(ctx.api, 'getChat').mockResolvedValue({
@@ -43,7 +43,24 @@ function binding(text = '/destination_bind 1 public registrations,announcements 
   return { ctx, telegram, chat, members };
 }
 
-beforeEach(() => jest.mocked(organisations.canManage).mockResolvedValue(true));
+beforeEach(() => {
+  jest.mocked(organisations.canManage).mockResolvedValue(true);
+  jest.mocked(organisations.list).mockResolvedValue([{ id: 1, name: 'Soulful' }]);
+  jest.mocked(adminSessions.load).mockResolvedValue({
+    actor_id: '123',
+    chat_id: '123',
+    organisation_id: 1,
+    token: 'dm-tok',
+    revision: 1,
+    form: null,
+    form_expires_at: null,
+  });
+  jest.mocked(adminSessions.change).mockImplementation(async (session, patch) => ({
+    ...session,
+    organisation_id: patch.organisationId ?? session.organisation_id,
+    form: patch.form === undefined ? session.form : patch.form,
+  }));
+});
 
 it('does not retrieve database context for ordinary chat messages', async () => {
   const { ctx } = context({ update_id: 1, message });
@@ -54,122 +71,38 @@ it('does not retrieve database context for ordinary chat messages', async () => 
   expect(next).toHaveBeenCalled();
 });
 
-it('binds only the current chat/topic after checking actor and bot permissions', async () => {
-  const { ctx, chat, members } = binding();
+it('validates chat privacy and actor/bot permissions in /bind before opening private wizard', async () => {
+  const { ctx, chat, members, telegram } = bindContext();
 
-  await organisationCommand(ctx);
+  await bindCommand(ctx);
   expect(chat).toHaveBeenCalledWith(-100123);
   expect(members).toHaveBeenCalledWith(-100123, user.id);
   expect(members).toHaveBeenCalledWith(-100123, botInfo.id);
-  expect(organisations.bind).toHaveBeenCalledWith(
-    123,
-    1,
-    -100123,
-    5,
-    'Players',
-    ['registrations', 'announcements'],
-    false,
+  expect(telegram).toHaveBeenCalledWith(
+    expect.anything(),
+    'sendMessage',
+    expect.objectContaining({
+      chat_id: 123,
+      text: expect.stringContaining('Подключение чата'),
+    }),
+    undefined,
   );
 });
 
-it('rejects unauthorised setup before retrieving Telegram chat context', async () => {
-  jest.mocked(organisations.canManage).mockResolvedValue(false);
-  const { ctx, chat } = binding();
+it('rejects non-admin /bind before retrieving Telegram chat context', async () => {
+  jest.mocked(organisations.list).mockResolvedValue([]);
+  const { ctx, chat } = bindContext();
 
-  await organisationCommand(ctx);
+  await bindCommand(ctx);
   expect(chat).not.toHaveBeenCalled();
   expect(organisations.bind).not.toHaveBeenCalled();
 });
 
-it('rejects a public group presented as a private notification destination', async () => {
-  const { ctx, chat } = binding('/destination_bind 1 private notifications Alerts');
-
-  chat.mockResolvedValue({
-    ...message.chat,
-    username: 'public_club',
-    accent_color_id: 0,
-    max_reaction_count: 1,
-  });
-  await organisationCommand(ctx);
-  expect(organisations.bind).not.toHaveBeenCalled();
-});
-
-it('rejects missing bot privileges and non-admin chat members', async () => {
-  const { ctx, members } = binding();
+it('rejects missing bot privileges or non-admin chat members during /bind', async () => {
+  const { ctx, members, telegram } = bindContext();
 
   members.mockResolvedValue({ status: 'member', user });
-  await organisationCommand(ctx);
-  expect(organisations.bind).not.toHaveBeenCalled();
-});
-
-it('rejects missing topic permissions', async () => {
-  const { ctx, members } = binding();
-
-  members.mockResolvedValue({ ...botMember, can_manage_topics: false });
-  await organisationCommand(ctx);
-  expect(organisations.bind).not.toHaveBeenCalled();
-});
-
-it('does not list organisation admins in a group', async () => {
-  const { ctx } = binding('/org_admins 1');
-
-  await organisationCommand(ctx);
-  expect(organisations.admins).not.toHaveBeenCalled();
-});
-
-it('creates an organisation with an explicit initial admin through a private command', async () => {
-  const { ctx } = context({
-    update_id: 1,
-    message: {
-      ...message,
-      chat: { id: 123, type: 'private', first_name: 'Test' },
-      text: '/org_create 456 Soulful Club',
-    },
-  });
-
-  jest.mocked(organisations.create).mockResolvedValue(8);
-  await organisationCommand(ctx);
-  expect(organisations.create).toHaveBeenCalledWith(123, 'Soulful Club', 456);
-});
-
-it.each(['invalid', '123junk', '0', '9007199254740992'])(
-  'rejects an invalid organisation ID: %s',
-  async (id) => {
-    const { ctx } = binding(`/destination_bind ${id} public registrations Players`);
-
-    await organisationCommand(ctx);
-    expect(organisations.bind).not.toHaveBeenCalled();
-  },
-);
-
-it('explains missing topic permissions and logs the actionable reason', async () => {
-  const { ctx, members } = binding();
-
-  members.mockResolvedValue({ ...botMember, can_manage_topics: false });
-  const reply = jest.spyOn(ctx, 'reply');
-
-  await organisationCommand(ctx);
-  expect(reply).toHaveBeenCalledWith('Для темы боту нужны права управления темами', {
-    message_thread_id: 5,
-  });
-  expect(logger.warn).toHaveBeenCalledWith(
-    'Organisation setup rejected: Bot lacks manage-topic permission',
-    expect.objectContaining({ operation: 'organisation_setup' }),
-  );
-});
-
-it('does not expose database credentials or raw exception details in replies or logs', async () => {
-  const { ctx } = binding();
-
-  jest
-    .mocked(organisations.bind)
-    .mockRejectedValueOnce(new Error('postgresql://secret-password@example.test'));
-  const reply = jest.spyOn(ctx, 'reply');
-
-  await organisationCommand(ctx);
-  expect(JSON.stringify(reply.mock.calls)).not.toContain('secret-password');
-  expect(logger.error).toHaveBeenCalledWith(
-    'Organisation setup failed: Database or setup operation failed',
-    expect.objectContaining({ error: expect.any(Error) }),
-  );
+  await bindCommand(ctx);
+  expect(adminSessions.change).not.toHaveBeenCalled();
+  expect(JSON.stringify(telegram.mock.calls)).toContain('администратор');
 });
