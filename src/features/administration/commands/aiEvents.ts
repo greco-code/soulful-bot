@@ -2,23 +2,138 @@ import { InlineKeyboard } from 'grammy';
 import type { BotContext } from '../../../types/index';
 import type { AppConfig } from '../../../config/config';
 import { interpretEvent } from '../../../ai/gemini';
-import { AiError } from '../../../ai/eventIntent';
+import { AiError, type EventIntent } from '../../../ai/eventIntent';
 import { toAdminAction } from '../adminActions';
 import { organisations } from '../../organisations/organisations';
 import { adminSessions } from '../adminSessions';
 import { eventDiscovery } from '../../events/eventDiscovery';
+import { buildReplyMessageRef } from '../../events/replyEventResolver';
 import {
-  buildReplyMessageRef,
-  matchDirectCancelEventRequest,
-} from '../../events/replyEventResolver';
+  extractExplicitDates,
+  matchDirectCancelRequest,
+  matchDirectDeleteVenueRequest,
+  matchDirectRosterMutation,
+  matchDirectRosterQuery,
+  matchVenueFromText,
+} from '../../events/nlEventParser';
+import { torontoDate } from '../../events/eventDraftValues';
 import { DraftInputError } from '../../../utils/input';
 import { source, useSession, actor, button } from '../menu/context';
 import { mentionsBot } from '../../../utils/botMention';
 import { logger } from '../../../utils/logger';
 import { confirmConversation, continuationRequest } from './aiConversation';
-import { loadAiContext } from './aiContext';
+import { loadAiContext, type AiContext } from './aiContext';
 import { dispatchAiAction } from './aiAdminActions';
 import { formTitle, isFormDirty } from './quickSchedule';
+
+function emptyIntentFields(): Omit<EventIntent, 'action'> {
+  return {
+    venueRef: null,
+    eventRef: null,
+    date: null,
+    endDate: null,
+    startTime: null,
+    endTime: null,
+    missing: null,
+  };
+}
+
+function deterministicFallbackIntent(input: string, context: AiContext): EventIntent | null {
+  const deleteVenue = matchDirectDeleteVenueRequest(input);
+
+  if (deleteVenue.matched) {
+    const matched = deleteVenue.venueQuery
+      ? matchVenueFromText(deleteVenue.venueQuery, context.venues)
+      : [];
+
+    const venueRef =
+      matched.length === 1
+        ? `V${context.venues.findIndex((row) => row.id === matched[0].id) + 1}`
+        : null;
+
+    return {
+      ...emptyIntentFields(),
+      action: 'delete_venue',
+      venueRef,
+    };
+  }
+
+  const rosterQuery = matchDirectRosterQuery(input);
+
+  if (rosterQuery.matched) {
+    return {
+      ...emptyIntentFields(),
+      action: 'attendance_query',
+      attendanceQuery: { kind: 'roster', page: 0 },
+    };
+  }
+
+  const rosterMutation = matchDirectRosterMutation(input);
+
+  if (rosterMutation.matched && rosterMutation.kind && rosterMutation.name) {
+    return {
+      ...emptyIntentFields(),
+      action: 'attendance',
+      attendance: {
+        kind: rosterMutation.kind,
+        name: rosterMutation.name,
+        ...(rosterMutation.guests ? { guests: rosterMutation.guests } : {}),
+      },
+    };
+  }
+
+  return null;
+}
+
+function refineIntentWithDeterministicParsers(
+  raw: EventIntent,
+  input: string,
+  context: AiContext,
+  refiningDraft: boolean,
+): EventIntent {
+  if (refiningDraft) {
+    return raw;
+  }
+
+  // If Gemini returned unsupported/clarify for a clear Russian roster query, roster add/remove, or venue delete, recover cleanly.
+  if (
+    raw.action === 'unsupported' ||
+    (raw.action === 'clarify' &&
+      !raw.eventPatch &&
+      !raw.venuePatch &&
+      !raw.settingsPatch &&
+      !raw.broadcast &&
+      !raw.setup)
+  ) {
+    const fallback = deterministicFallbackIntent(input, context);
+
+    if (fallback) {
+      return fallback;
+    }
+  }
+
+  // Ensure "+N" guests on manual_add are never dropped by the LLM.
+  if (
+    raw.action === 'attendance' &&
+    raw.attendance?.kind === 'manual_add' &&
+    !raw.attendance.guests
+  ) {
+    const mutation = matchDirectRosterMutation(input);
+
+    if (mutation.matched && mutation.kind === 'manual_add' && mutation.guests) {
+      return {
+        ...raw,
+        attendance: {
+          ...raw.attendance,
+          name: mutation.name ?? raw.attendance.name,
+          guests: mutation.guests,
+        },
+      };
+    }
+  }
+
+  return raw;
+}
 
 export function aiEvents(config: AppConfig['ai'], mode: 'all' | 'review' | 'intent' = 'all') {
   return async (ctx: BotContext, next: () => Promise<void>): Promise<void> => {
@@ -152,11 +267,12 @@ export function aiEvents(config: AppConfig['ai'], mode: 'all' | 'review' | 'inte
         );
       }
 
-      const { request, referenceTime } = continuationRequest(
+      const { request, referenceTime, refiningDraft } = continuationRequest(
         session,
         input,
         responding,
-        ctx.chat?.type === 'private' && !replyingToBotEvent,
+        ctx.chat?.type === 'private',
+        replyingToBotEvent,
       );
 
       if (!scoped && session.organisation_id !== null && ctx.chat?.type === 'private') {
@@ -194,15 +310,35 @@ export function aiEvents(config: AppConfig['ai'], mode: 'all' | 'review' | 'inte
         topicId: user.topicId,
       });
 
-      const directCancel = matchDirectCancelEventRequest(
+      const directCancel = !refiningDraft
+        ? matchDirectCancelRequest(input, Boolean(context.choices.repliedEventRef))
+        : { matched: false, explicitEventId: null };
+
+      const directDeterministic =
+        !refiningDraft && !responding && owner && !directCancel.matched
+          ? deterministicFallbackIntent(input, context)
+          : null;
+
+      const hasExplicitDateInInput = extractExplicitDates(
         input,
-        Boolean(context.choices.repliedEventRef),
-      );
+        torontoDate(new Date(referenceTime)),
+        'lookup',
+      ).some((entry) => Boolean(entry.iso) && !entry.invalid);
+
+      // Fast-path unambiguous venue delete, dated roster queries, and dated/+N/remove roster mutations without burning LLM quota.
+      const useDirectDeterministic =
+        directDeterministic !== null &&
+        (directDeterministic.action === 'delete_venue' ||
+          (directDeterministic.action === 'attendance_query' && hasExplicitDateInInput) ||
+          (directDeterministic.action === 'attendance' &&
+            (directDeterministic.attendance?.kind === 'manual_remove' ||
+              Boolean(directDeterministic.attendance?.guests) ||
+              hasExplicitDateInInput)));
 
       let intent: ReturnType<typeof toAdminAction>;
 
       if (directCancel.matched && owner) {
-        let cancelEventRef = context.choices.repliedEventRef ?? context.choices.contextEventRef;
+        let cancelEventRef: string | null = null;
 
         if (directCancel.explicitEventId !== null) {
           let existingIndex = context.candidates.findIndex(
@@ -226,20 +362,40 @@ export function aiEvents(config: AppConfig['ai'], mode: 'all' | 'review' | 'inte
         }
 
         intent = toAdminAction({
+          ...emptyIntentFields(),
           action: 'cancel_event',
-          venueRef: null,
-          eventRef: cancelEventRef ?? null,
-          date: null,
-          endDate: null,
-          startTime: null,
-          endTime: null,
-          missing: null,
+          eventRef: cancelEventRef,
         });
+      } else if (useDirectDeterministic && directDeterministic) {
+        intent = toAdminAction(directDeterministic);
       } else {
-        intent = toAdminAction(await interpretEvent(config, request, context.choices));
+        let rawIntent: EventIntent;
+
+        try {
+          rawIntent = await interpretEvent(config, request, context.choices);
+        } catch (error) {
+          if (error instanceof AiError && error.code === 'ai_invalid_response' && !refiningDraft) {
+            const fallback = deterministicFallbackIntent(input, context);
+
+            if (fallback) {
+              rawIntent = fallback;
+            } else {
+              throw error;
+            }
+          } else {
+            throw error;
+          }
+        }
+
+        intent = toAdminAction(
+          refineIntentWithDeterministicParsers(rawIntent, input, context, refiningDraft),
+        );
       }
 
-      await dispatchAiAction(ctx, session, intent, context, request, referenceTime);
+      await dispatchAiAction(ctx, session, intent, context, request, referenceTime, {
+        latestInput: input,
+        refiningDraft,
+      });
     } catch (error) {
       logger.warn('AI administration request rejected or failed', {
         error,
@@ -253,13 +409,15 @@ export function aiEvents(config: AppConfig['ai'], mode: 'all' | 'review' | 'inte
               error.message,
             ))
           ? error.message
-          : error instanceof AiError && error.code === 'ai_quota'
-            ? 'Лимит бесплатного ИИ исчерпан. Попробуйте позже или используйте /menu.'
-            : error instanceof AiError && error.code === 'ai_configuration'
-              ? 'Gemini отклонил запрос. Администратору приложения нужно проверить API-ключ и доступ к модели. Пока используйте /menu.'
-              : error instanceof AiError && error.code === 'ai_invalid_response'
-                ? 'Не удалось разобрать запрос. Уточните нужное действие; данные не изменены.'
-                : 'ИИ сейчас недоступен. Попробуйте позже или используйте /menu.',
+          : error instanceof AiError && error.code === 'ai_rate_limited'
+            ? 'Слишком много запросов подряд — подождите пару секунд и повторите.'
+            : error instanceof AiError && error.code === 'ai_quota'
+              ? 'Лимит бесплатного ИИ исчерпан. Попробуйте позже или используйте /menu.'
+              : error instanceof AiError && error.code === 'ai_configuration'
+                ? 'Gemini отклонил запрос. Администратору приложения нужно проверить API-ключ и доступ к модели. Пока используйте /menu.'
+                : error instanceof AiError && error.code === 'ai_invalid_response'
+                  ? 'Не удалось разобрать запрос. Уточните нужное действие; данные не изменены.'
+                  : 'ИИ сейчас недоступен. Попробуйте позже или используйте /menu.',
         { message_thread_id: ctx.adminActor?.topicId || ctx.destination?.topic_id || undefined },
       );
     } finally {

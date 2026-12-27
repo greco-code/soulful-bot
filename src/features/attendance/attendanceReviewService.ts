@@ -193,19 +193,32 @@ export class AttendanceReviewService {
         }
 
         if (['unregister', 'add_guest', 'remove_guest', 'manual_remove'].includes(action.kind)) {
-          const targets = (
-            await client.query<{ id: number }>(
-              `SELECT id FROM attendees WHERE event_id=$1 AND
+          let targets = (
+            await client.query<{ id: number; name: string }>(
+              `SELECT id, name FROM attendees WHERE event_id=$1 AND
              (CASE WHEN $2='manual_remove' THEN name=$4 WHEN $2='remove_guest' THEN guest_of_user_id=$3 ELSE user_id=$3 END)
              ORDER BY id DESC`,
               [eventId, action.kind, actor.actorId, 'name' in action ? action.name : null],
             )
           ).rows;
 
+          if (!targets.length && action.kind === 'manual_remove') {
+            targets = (
+              await client.query<{ id: number; name: string }>(
+                `SELECT id, name FROM attendees WHERE event_id=$1 AND lower(name)=lower($2) ORDER BY id DESC`,
+                [eventId, action.name],
+              )
+            ).rows;
+          }
+
           if (!targets.length || (action.kind === 'manual_remove' && targets.length !== 1)) {
             throw new DraftInputError(
               'Участник/гость не найден или имя неоднозначно. Уточните имя и событие.',
             );
+          }
+
+          if (action.kind === 'manual_remove') {
+            action = { ...action, name: targets[0].name };
           }
 
           targetId = targets[0].id;

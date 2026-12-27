@@ -8,6 +8,7 @@ import { DraftInputError } from '../../../utils/input';
 import { actor, button, useSession } from '../menu/context';
 import { confirm, dispatch } from '../menu/actions';
 import { menuMessage } from '../../../utils/menuMessage';
+import { isDraftRefinement, isStandaloneCommand } from '../../events/nlEventParser';
 
 const yes = /^(да|yes|confirm|подтверждаю|опубликовать|сохранить)[.!]?$/i;
 const no = /^(нет|no|cancel|отмена)[.!]?$/i;
@@ -43,6 +44,7 @@ export async function review(
   values: Record<string, unknown>,
   preview: Preview,
   request: string,
+  referenceTime?: string,
 ): Promise<void> {
   const current = await adminSessions.change(session, {
     newForm: !session.form,
@@ -59,7 +61,7 @@ export async function review(
             : kind === 'defaults'
               ? 'settings'
               : 'home',
-      ai: { request },
+      ai: { request, ...(referenceTime ? { referenceTime } : {}) },
     },
   });
 
@@ -126,18 +128,27 @@ export function continuationRequest(
   input: string,
   responding: boolean,
   privateChat: boolean,
-): { request: string; referenceTime: string } {
-  const pending =
+  replyingToBotEvent = false,
+): { request: string; referenceTime: string; refiningDraft: boolean } {
+  const pending = Boolean(
     session.form?.ai &&
     !session.form.draftId &&
     !session.form.deliveryReview &&
     !session.form.setupReview &&
-    !session.form.reviewed;
+    !session.form.reviewed,
+  );
 
-  const explicitNew =
-    /^(?:создай|создать|открой|открыть|create|open|new event|новое событие)\b/i.test(input) ||
-    /^(?:создай|создать|открой|открыть)\s/i.test(input);
-  const continuing = !explicitNew && (responding || (privateChat && pending));
+  const refiningDraft = isDraftRefinement(
+    input,
+    session.form,
+    responding,
+    privateChat,
+    replyingToBotEvent,
+  );
+
+  const explicitNew = !responding && isStandaloneCommand(input);
+
+  const continuing = refiningDraft || (!explicitNew && (responding || (privateChat && pending)));
 
   const referenceTime =
     continuing && session.form?.ai?.referenceTime
@@ -149,5 +160,5 @@ export function continuationRequest(
     throw new DraftInputError('Запрос слишком длинный. Начните новый короткий запрос.');
   }
 
-  return { request, referenceTime };
+  return { request, referenceTime, refiningDraft };
 }

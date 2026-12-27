@@ -11,22 +11,22 @@ const choices = {
   repliedEventRef: null,
 };
 
+const validIntent = {
+  action: 'create_event',
+  venueRef: 'V1',
+  eventRef: null,
+  date: '2026-10-18',
+  endDate: null,
+  startTime: null,
+  endTime: null,
+  missing: null,
+};
+
 beforeEach(() => aiGenerate.mockReset());
 
-it('requests strict JSON without executable tools, retries or paid fallback', async () => {
-  const intent = {
-    action: 'create_event',
-    venueRef: 'V1',
-    eventRef: null,
-    date: '2026-10-18',
-    endDate: null,
-    startTime: null,
-    endTime: null,
-    missing: null,
-  };
-
-  aiGenerate.mockResolvedValue({ text: JSON.stringify(intent) });
-  expect(await interpretEvent(config, 'Open Sunday at Hall', choices)).toEqual(intent);
+it('requests strict JSON without executable tools or paid fallback', async () => {
+  aiGenerate.mockResolvedValue({ text: JSON.stringify(validIntent) });
+  expect(await interpretEvent(config, 'Open Sunday at Hall', choices)).toEqual(validIntent);
   expect(GoogleGenAI).toHaveBeenCalledWith(
     expect.objectContaining({
       vertexai: false,
@@ -45,16 +45,60 @@ it('requests strict JSON without executable tools, retries or paid fallback', as
   );
 });
 
-it.each([400, 401, 403, 404, 429, 500])(
-  'sanitises provider failures (%s) without retrying',
+it.each([400, 401, 403, 404])(
+  'sanitises non-retryable configuration failures (%s) without retrying',
   async (status) => {
     aiGenerate.mockRejectedValue({ status, message: 'Private key and provider response' });
-    await expect(interpretEvent(config, 'Request', choices)).rejects.toThrow(
-      status === 429 ? 'ai_quota' : status < 429 ? 'ai_configuration' : 'ai_unavailable',
-    );
+    await expect(interpretEvent(config, 'Request', choices)).rejects.toThrow('ai_configuration');
     expect(aiGenerate).toHaveBeenCalledTimes(1);
   },
 );
+
+it.each([
+  [429, 'RESOURCE_EXHAUSTED: rate limit', 'ai_rate_limited'],
+  [500, 'Private key and provider response', 'ai_unavailable'],
+  [503, 'UNAVAILABLE: overloaded', 'ai_unavailable'],
+] as const)(
+  'retries transient %s failures with exponential backoff and sanitises final error as %s',
+  async (status, message, expectedCode) => {
+    const delays: number[] = [];
+
+    aiGenerate.mockRejectedValue({ status, message });
+    await expect(
+      interpretEvent(config, 'Request', choices, {
+        retryDelaysMs: [1200, 2500, 4500],
+        sleep: async (ms) => {
+          delays.push(ms);
+        },
+        jitterFactor: () => 0.4,
+      }),
+    ).rejects.toThrow(expectedCode);
+
+    expect(aiGenerate).toHaveBeenCalledTimes(4);
+    expect(delays).toEqual([1320, 2750, 4950]);
+  },
+);
+
+it('recovers transparently when a burst 429/503 succeeds on retry', async () => {
+  const delays: number[] = [];
+
+  aiGenerate
+    .mockRejectedValueOnce({ status: 429, message: 'RESOURCE_EXHAUSTED' })
+    .mockRejectedValueOnce({ status: 503, message: 'UNAVAILABLE' })
+    .mockResolvedValueOnce({ text: JSON.stringify(validIntent) });
+
+  const result = await interpretEvent(config, 'Open Sunday at Hall', choices, {
+    retryDelaysMs: [1200, 2500, 4500],
+    sleep: async (ms) => {
+      delays.push(ms);
+    },
+    jitterFactor: () => 0,
+  });
+
+  expect(result).toEqual(validIntent);
+  expect(aiGenerate).toHaveBeenCalledTimes(3);
+  expect(delays).toEqual([1200, 2500]);
+});
 
 it('rejects malformed output and model-supplied credentials or actions', async () => {
   aiGenerate.mockResolvedValue({ text: '{"action":"shell","command":"delete database"}' });
@@ -73,12 +117,16 @@ it('bounds in-flight AI requests and releases capacity after failures', async ()
     throw new Error('Synthetic provider failure');
   });
 
+  const noRetry = { retryDelaysMs: [] as const };
+
   const requests = Array.from({ length: 4 }, () =>
-    interpretEvent(config, 'Request', choices).catch((error: unknown) => error),
+    interpretEvent(config, 'Request', choices, noRetry).catch((error: unknown) => error),
   );
 
   try {
-    const overflow = interpretEvent(config, 'Request', choices).catch((error: unknown) => error);
+    const overflow = interpretEvent(config, 'Request', choices, noRetry).catch(
+      (error: unknown) => error,
+    );
 
     await Promise.resolve();
     expect(aiGenerate).toHaveBeenCalledTimes(4);
@@ -88,6 +136,8 @@ it('bounds in-flight AI requests and releases capacity after failures', async ()
     await Promise.all(requests);
   }
 
-  await expect(interpretEvent(config, 'Request', choices)).rejects.toThrow('ai_unavailable');
+  await expect(interpretEvent(config, 'Request', choices, noRetry)).rejects.toThrow(
+    'ai_unavailable',
+  );
   expect(aiGenerate).toHaveBeenCalledTimes(5);
 });

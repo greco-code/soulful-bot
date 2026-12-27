@@ -290,6 +290,14 @@ export function torontoDate(now = new Date(Date.now())): string {
   return `${parts.year}-${parts.month}-${parts.day}`;
 }
 
+export function torontoTime(instant: Date): string {
+  const parts = Object.fromEntries(
+    formatter.formatToParts(instant).map((part) => [part.type, part.value]),
+  );
+
+  return `${parts.hour}:${parts.minute}`;
+}
+
 export function resolveEventDate(value: string, reference = torontoDate()): string {
   if (/^(20\d{2}|2100)-\d{2}-\d{2}$/.test(value)) {
     torontoInstant(value, '12:00');

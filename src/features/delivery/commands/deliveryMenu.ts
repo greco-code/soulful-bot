@@ -182,6 +182,9 @@ export async function confirmDeliveryReview(
     ctx.resultNotice = '✅ Сохранено';
   } else if (review.kind === 'cancel') {
     ctx.resultNotice = await cancelEventAndNotify(ctx, user, review.eventId);
+  } else if (review.kind === 'delete_venue') {
+    await eventDrafts.deleteVenue(user, review.venueId);
+    ctx.resultNotice = '✅ Площадка удалена';
   } else {
     ctx.resultNotice = publicationReport(
       await publications.publish(user, review.eventId, ctx.api, review),

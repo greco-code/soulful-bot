@@ -2,6 +2,7 @@ import { DraftInputError } from '../../utils/input';
 import type { EventIntent } from '../../ai/eventIntent';
 import { AiError } from '../../ai/eventIntent';
 import type { EventDraftService } from './eventDraftService';
+import { normalizeCurrencyPatch } from './nlEventParser';
 
 type Configuration = Awaited<ReturnType<EventDraftService['configuration']>>;
 
@@ -24,7 +25,7 @@ export function configurationChange(
       throw new AiError('ai_invalid_response');
     }
 
-    const values = intent.settingsPatch ?? {};
+    const values = normalizeCurrencyPatch(intent.settingsPatch ?? {}, request);
 
     exactText(values, request);
 

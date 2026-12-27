@@ -7,7 +7,8 @@ import { eventDrafts } from '../../events/eventDrafts';
 import { eventDiscovery } from '../../events/eventDiscovery';
 import { buildReplyMessageRef } from '../../events/replyEventResolver';
 import { adminSessions } from '../adminSessions';
-import { torontoDate } from '../../events/eventDraftValues';
+import { torontoDate, torontoTime } from '../../events/eventDraftValues';
+import { extractExplicitDates } from '../../events/nlEventParser';
 
 export async function loadAiContext(
   ctx: BotContext,
@@ -23,6 +24,7 @@ export async function loadAiContext(
 ) {
   const { session, owner, allowedOrganisations, appAdmin, request, referenceTime, topicId } = input;
   const reply = ctx.message?.reply_to_message;
+  const today = torontoDate(new Date(referenceTime));
 
   // Services authorise before loading context. Financial text/rosters are never provider context.
   const configuration = owner ? await eventDrafts.configuration(owner) : undefined;
@@ -35,14 +37,28 @@ export async function loadAiContext(
       ? await eventDiscovery.list(owner, position.past, position.page, position.search)
       : [];
 
-  const events = [
-    ...new Map(
-      [...searched.slice(0, 10), ...upcoming.slice(0, 10), ...past.slice(0, 10)].map((event) => [
-        event.id,
-        event,
-      ]),
-    ).values(),
-  ];
+  const combined = [...searched.slice(0, 10), ...upcoming.slice(0, 10), ...past.slice(0, 10)];
+
+  // Ensure events on an explicitly requested calendar date are present even when >10 upcoming events exist.
+  if (owner) {
+    const requestedDates = extractExplicitDates(request, today, 'lookup')
+      .filter((entry) => entry.iso && !entry.invalid && entry.kind === 'calendar')
+      .map((entry) => entry.iso!);
+
+    for (const isoDate of [...new Set(requestedDates)].slice(0, 2)) {
+      const alreadyLoaded = combined.some(
+        (event) => event.starts_at && torontoDate(event.starts_at) === isoDate,
+      );
+
+      if (!alreadyLoaded) {
+        const byDate = await eventDiscovery.list(owner, false, 0, isoDate);
+
+        combined.unshift(...byDate.slice(0, 5));
+      }
+    }
+  }
+
+  const events = [...new Map(combined.map((event) => [event.id, event])).values()];
 
   const repliedId =
     reply && owner
@@ -131,7 +147,7 @@ export async function loadAiContext(
       purposes: destination.purposes,
       isPrivate: destination.is_private,
     })),
-    today: torontoDate(new Date(referenceTime)),
+    today,
     now: referenceTime,
     ...(defaultVenueIndex >= 0 ? { defaultVenueRef: `V${defaultVenueIndex + 1}` } : {}),
     venues: venues.map((venue, i) => ({
@@ -142,8 +158,12 @@ export async function loadAiContext(
     events: candidates.map((event, i) => ({
       ref: `E${i + 1}`,
       venue: event.venue,
+      date: event.starts_at ? torontoDate(event.starts_at) : null,
+      startTime: event.starts_at ? torontoTime(event.starts_at) : null,
+      endTime: event.ends_at ? torontoTime(event.ends_at) : null,
       startsAt: event.starts_at?.toISOString() ?? null,
       endsAt: event.ends_at?.toISOString() ?? null,
+      ...(event.cancelled ? { cancelled: true } : {}),
     })),
     contextEventRef: contextId
       ? `E${candidates.findIndex((row) => row.id === contextId) + 1}`

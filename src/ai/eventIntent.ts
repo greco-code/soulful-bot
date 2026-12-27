@@ -77,6 +77,7 @@ export const eventIntent = z.strictObject({
         'manual_remove',
       ]),
       name: z.string().min(1).max(100).optional(),
+      guests: z.number().int().min(1).max(10).optional(),
     })
     .nullable()
     .optional(),
@@ -102,6 +103,7 @@ export const eventIntent = z.strictObject({
     'edit_event',
     'cancel_event',
     'save_venue',
+    'delete_venue',
     'update_defaults',
     'show_venues',
     'show_defaults',
@@ -207,7 +209,16 @@ export interface EventChoices {
   destinations?: { ref: string; name: string; purposes: string[]; isPrivate: boolean }[];
   today: string;
   venues: { ref: string; name: string; aliases: string[] }[];
-  events: { ref: string; venue: string | null; startsAt: string | null; endsAt: string | null }[];
+  events: {
+    ref: string;
+    venue: string | null;
+    date?: string | null;
+    startTime?: string | null;
+    endTime?: string | null;
+    startsAt: string | null;
+    endsAt: string | null;
+    cancelled?: boolean;
+  }[];
   repliedEventRef: string | null;
   contextEventRef?: string | null;
   defaultVenueRef?: string;
@@ -216,7 +227,11 @@ export interface EventChoices {
 export class AiError extends Error {
   constructor(
     public readonly code:
-      'ai_quota' | 'ai_unavailable' | 'ai_invalid_response' | 'ai_configuration',
+      | 'ai_quota'
+      | 'ai_rate_limited'
+      | 'ai_unavailable'
+      | 'ai_invalid_response'
+      | 'ai_configuration',
   ) {
     super(code);
   }

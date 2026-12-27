@@ -7,7 +7,7 @@ export type AdminAction = ActionData &
     | { family: 'event'; action: 'create_event' | 'edit_event' | 'cancel_event' }
     | {
         family: 'configuration';
-        action: 'save_venue' | 'update_defaults' | 'show_venues' | 'show_defaults';
+        action: 'save_venue' | 'delete_venue' | 'update_defaults' | 'show_venues' | 'show_defaults';
       }
     | { family: 'attendance'; action: 'attendance' }
     | { family: 'question'; action: 'attendance_query' }
@@ -50,6 +50,7 @@ export function toAdminAction(intent: EventIntent): AdminAction {
     case 'cancel_event':
       return { ...intent, action: intent.action, family: 'event' };
     case 'save_venue':
+    case 'delete_venue':
     case 'update_defaults':
     case 'show_venues':
     case 'show_defaults':

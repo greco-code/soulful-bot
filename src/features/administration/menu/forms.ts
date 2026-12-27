@@ -306,6 +306,7 @@ export async function showForm(ctx: BotContext, session: AdminSession, notice = 
   if (form.deliveryReview || form.setupReview) {
     const isBroadcast = form.deliveryReview?.kind === 'broadcast';
     const isCancel = form.deliveryReview?.kind === 'cancel';
+    const isDeleteVenue = form.deliveryReview?.kind === 'delete_venue';
     const keyboard = new InlineKeyboard();
 
     if (isBroadcast) {
@@ -318,13 +319,17 @@ export async function showForm(ctx: BotContext, session: AdminSession, notice = 
       keyboard
         .text('🗑 Отменить игру', button(session, 'confirm'))
         .text('✖ Отмена', button(session, 'cancel'));
+    } else if (isDeleteVenue) {
+      keyboard
+        .text('🗑 Удалить площадку', button(session, 'confirm'))
+        .text('✖ Отмена', button(session, 'cancel'));
     } else {
       keyboard
         .text('Сохранить', button(session, 'confirm'))
         .text('✖ Отмена', button(session, 'cancel'));
     }
 
-    const suffix = isBroadcast || isCancel ? '' : '\n\nСохранить изменения?';
+    const suffix = isBroadcast || isCancel || isDeleteVenue ? '' : '\n\nСохранить изменения?';
 
     await panel(
       ctx,

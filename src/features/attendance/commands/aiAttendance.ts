@@ -10,8 +10,9 @@ import { attendanceReviews } from '../attendanceReviews';
 import type { AttendanceActor, AttendanceEvent } from '../attendanceReviewService';
 import { attendance } from '../attendance';
 import { attendanceMessage } from './attendance';
-import { torontoDate } from '../../events/eventDraftValues';
+import { torontoDate, torontoTime } from '../../events/eventDraftValues';
 import { buildReplyMessageRef } from '../../events/replyEventResolver';
+import { hasOppositeAttendanceIntent, isStandaloneCommand } from '../../events/nlEventParser';
 import { mentionsBot } from '../../../utils/botMention';
 import { chatTopic } from '../../organisations/organisation';
 import { adminSessions } from '../../administration/adminSessions';
@@ -78,12 +79,7 @@ export async function handleAiAttendance(
       intent.deliveryScope ||
       intent.notificationPatch ||
       intent.pinPatch ||
-      intent.discovery ||
-      intent.venueRef ||
-      intent.date ||
-      intent.endDate ||
-      intent.startTime ||
-      intent.endTime)
+      intent.discovery)
   ) {
     throw new AiError('ai_invalid_response');
   }
@@ -131,8 +127,13 @@ export async function handleAiAttendance(
 
   const ready = Boolean(selected && action && !question);
 
+  const guestSuffix =
+    action?.kind === 'manual_add' && action.guests
+      ? ` (+${action.guests} ${action.guests === 1 ? 'гость' : action.guests <= 4 ? 'гостя' : 'гостей'})`
+      : '';
+
   const text = ready
-    ? `${eventLabel}\n\n${labels[action!.kind]}${action!.kind.startsWith('manual_') && 'name' in action! ? `: ${action!.name}` : ''}.`
+    ? `${eventLabel}\n\n${labels[action!.kind]}${action!.kind.startsWith('manual_') && 'name' in action! ? `: ${action!.name}${guestSuffix}` : ''}.`
     : `${question ?? 'Уточните событие или точное имя участника.'} ${available.length ? 'Укажите дату/площадку либо ответьте на пост регистрации.' : 'Открытых регистраций здесь нет.'}\n\nОтветьте на это сообщение или нажмите «Отмена».`;
 
   const keyboard = ready
@@ -299,7 +300,7 @@ export function aiAttendance(config: AppConfig['ai'], mode: 'all' | 'review' | '
     let progressId: number | undefined;
 
     try {
-      const review = await attendanceReviews.get(actor);
+      let review = await attendanceReviews.get(actor);
 
       if (mode === 'review' && !review) {
         await next();
@@ -317,10 +318,30 @@ export function aiAttendance(config: AppConfig['ai'], mode: 'all' | 'review' | '
         return;
       }
 
-      const responding =
-        review && reply?.from?.id === ctx.me.id && String(reply.message_id) === review.message_id;
+      const responding = Boolean(
+        review && reply?.from?.id === ctx.me.id && String(reply.message_id) === review.message_id,
+      );
 
-      if (responding && (yes.test(input) || no.test(input))) {
+      // Prevent pending-state cross-talk when replying to a different message or issuing a new/opposite explicit command.
+      if (
+        review &&
+        !yes.test(input) &&
+        !no.test(input) &&
+        ((reply && !responding) ||
+          (!review.action && hasOppositeAttendanceIntent(review.request, input)) ||
+          (actor.adminSource && !responding && isStandaloneCommand(input)))
+      ) {
+        await attendanceReviews.cancel(actor, review.id);
+        review = undefined;
+
+        if (mode === 'review' || actor.adminSource) {
+          await next();
+
+          return;
+        }
+      }
+
+      if (responding && review && reply && (yes.test(input) || no.test(input))) {
         if (no.test(input)) {
           await attendanceReviews.cancel(actor, review.id);
           await ctx.api
@@ -455,6 +476,9 @@ export function aiAttendance(config: AppConfig['ai'], mode: 'all' | 'review' | '
         events: events.map((event, i) => ({
           ref: `E${i + 1}`,
           venue: event.venue,
+          date: event.starts_at ? torontoDate(event.starts_at) : null,
+          startTime: event.starts_at ? torontoTime(event.starts_at) : null,
+          endTime: event.ends_at ? torontoTime(event.ends_at) : null,
           startsAt: event.starts_at?.toISOString() ?? null,
           endsAt: event.ends_at?.toISOString() ?? null,
         })),
@@ -477,9 +501,11 @@ export function aiAttendance(config: AppConfig['ai'], mode: 'all' | 'review' | '
       await ctx.reply(
         error instanceof DraftInputError
           ? error.message
-          : error instanceof AiError && error.code === 'ai_quota'
-            ? 'Лимит ИИ исчерпан. Используйте кнопки регистрации.'
-            : 'Не удалось обработать запрос. Используйте кнопки регистрации или попробуйте позже.',
+          : error instanceof AiError && error.code === 'ai_rate_limited'
+            ? 'Слишком много запросов подряд — подождите пару секунд и повторите.'
+            : error instanceof AiError && error.code === 'ai_quota'
+              ? 'Лимит ИИ исчерпан. Используйте кнопки регистрации.'
+              : 'Не удалось обработать запрос. Используйте кнопки регистрации или попробуйте позже.',
         { message_thread_id: actor.topicId || undefined },
       );
     } finally {

@@ -195,9 +195,11 @@ export async function handleProfileAi(
       updateId: ctx.update.update_id,
     });
     await ctx.reply(
-      error instanceof AiError && error.code === 'ai_quota'
-        ? 'Лимит ИИ исчерпан. Используйте /profile.'
-        : 'Не удалось разобрать запрос к профилю. Используйте /profile или уточните игровой ник.',
+      error instanceof AiError && error.code === 'ai_rate_limited'
+        ? 'Слишком много запросов подряд — подождите пару секунд и повторите или используйте /profile.'
+        : error instanceof AiError && error.code === 'ai_quota'
+          ? 'Лимит ИИ исчерпан. Используйте /profile.'
+          : 'Не удалось разобрать запрос к профилю. Используйте /profile или уточните игровой ник.',
     );
 
     return 'handled';

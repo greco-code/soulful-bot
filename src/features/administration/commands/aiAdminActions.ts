@@ -12,6 +12,17 @@ import { attendanceReviews } from '../../attendance/attendanceReviews';
 import { eventDrafts } from '../../events/eventDrafts';
 import { eventDiscovery } from '../../events/eventDiscovery';
 import { eventLabel, isEventEnded } from '../../events/eventDiscoveryValues';
+import { torontoDate } from '../../events/eventDraftValues';
+import {
+  extractCreateDate,
+  extractEditNewDate,
+  extractExplicitCapacity,
+  extractExplicitPrice,
+  extractExplicitTimeRange,
+  matchDirectDeleteVenueRequest,
+  matchVenueFromText,
+  resolveNlEventTarget,
+} from '../../events/nlEventParser';
 import { adminSessions } from '../adminSessions';
 import { useSession, button } from '../menu/context';
 import { showForm } from '../menu/forms';
@@ -22,6 +33,29 @@ import { handleAiQuestions } from './aiQuestions';
 import { handleAiDelivery } from '../../delivery/commands/aiDelivery';
 import { ask, review } from './aiConversation';
 
+const EVENT_TARGETED_ACTIONS = new Set([
+  'notify_attendees',
+  'cancel_event',
+  'edit_event',
+  'attendance',
+  'attendance_query',
+  'show_event',
+  'publication_status',
+  'publish_event',
+  'show_notifications',
+  'set_notifications',
+  'show_pins',
+  'set_pins',
+]);
+
+const PREFER_ACTIVE_ACTIONS = new Set([
+  'notify_attendees',
+  'cancel_event',
+  'edit_event',
+  'attendance',
+  'publish_event',
+]);
+
 export async function dispatchAiAction(
   ctx: BotContext,
   session: AdminSession,
@@ -29,6 +63,7 @@ export async function dispatchAiAction(
   context: AiContext,
   request: string,
   referenceTime: string,
+  options?: { latestInput?: string; refiningDraft?: boolean },
 ): Promise<void> {
   const {
     owner,
@@ -40,10 +75,149 @@ export async function dispatchAiAction(
     allowedOrganisations,
     appAdmin,
     topicId,
+    choices,
   } = context;
+
+  const latestInput = options?.latestInput ?? request;
+  const refiningDraft = Boolean(options?.refiningDraft);
 
   if (intent.profilePatch || intent.family === 'profile') {
     throw new DraftInputError('Игровой ник настраивается отдельно в личном чате: /profile.');
+  }
+
+  // Handle multi-turn refinement on an open AI event create/edit preview BEFORE standard event targeting.
+  if (
+    refiningDraft &&
+    owner &&
+    configuration &&
+    session.form &&
+    ['event', 'edit'].includes(session.form.kind) &&
+    session.form.draftId &&
+    ['create_event', 'edit_event', 'clarify'].includes(intent.action)
+  ) {
+    const draftKind = session.form.kind as 'event' | 'edit';
+
+    const matchedVenue = intent.venueRef
+      ? venues[Number(intent.venueRef.slice(1)) - 1]
+      : (() => {
+          const detected = matchVenueFromText(latestInput, venues);
+
+          return detected.length === 1 ? detected[0] : undefined;
+        })();
+
+    if (intent.venueRef && !matchedVenue) {
+      throw new DraftInputError('Площадка не найдена. Уточните сохранённое название площадки.');
+    }
+
+    const base: Record<string, unknown> = {
+      ...session.form.values,
+      ...(matchedVenue ? { venueId: matchedVenue.id, venue: matchedVenue.name } : {}),
+    };
+
+    if (matchedVenue) {
+      delete base.oneOffVenue;
+    }
+
+    const venueNames = venues.flatMap((row) => [row.name, ...row.aliases]);
+
+    try {
+      const refinementIntent =
+        intent.action === 'clarify'
+          ? {
+              ...intent,
+              action: draftKind === 'edit' ? ('edit_event' as const) : ('create_event' as const),
+            }
+          : intent;
+
+      const draftValues = eventRequestValues(
+        refinementIntent,
+        base,
+        referenceTime,
+        latestInput,
+        venueNames,
+        { isRefinement: true },
+      );
+      const preview = await eventDrafts.prepare(owner, draftKind, draftValues);
+
+      await review(ctx, session, draftKind, draftValues, preview, request, referenceTime);
+
+      return;
+    } catch (error) {
+      if (!(error instanceof DraftInputError)) {
+        throw error;
+      }
+
+      await ask(ctx, session, draftKind, request, error.message, referenceTime);
+
+      return;
+    }
+  }
+
+  // Deterministic event-target resolution & safety guard for ALL event-targeted actions.
+  const isEventScopedDeliverySettings =
+    ['show_notifications', 'set_notifications', 'show_pins', 'set_pins'].includes(intent.action) &&
+    intent.deliveryScope === 'event';
+
+  const shouldResolveTarget =
+    owner &&
+    configuration &&
+    ((EVENT_TARGETED_ACTIONS.has(intent.action) &&
+      !['show_notifications', 'set_notifications', 'show_pins', 'set_pins'].includes(
+        intent.action,
+      )) ||
+      isEventScopedDeliverySettings ||
+      (intent.action === 'clarify' &&
+        Boolean(intent.broadcast || intent.attendance || intent.attendanceQuery)));
+
+  if (shouldResolveTarget) {
+    // Reject explicitly out-of-range model references.
+    if (intent.eventRef && !candidates[Number(intent.eventRef.slice(1)) - 1]) {
+      throw new DraftInputError(
+        'Событие не найдено. Укажите его дату и площадку или ответьте на сообщение об игре.',
+      );
+    }
+
+    const effectiveAction =
+      intent.action === 'clarify' && intent.broadcast
+        ? 'notify_attendees'
+        : intent.action === 'clarify' && intent.attendance
+          ? 'attendance'
+          : intent.action === 'clarify' && intent.attendanceQuery
+            ? 'attendance_query'
+            : intent.action;
+
+    const target = resolveNlEventTarget({
+      action: effectiveAction,
+      request,
+      candidates,
+      venues,
+      repliedEventRef: choices.repliedEventRef,
+      contextEventRef: choices.contextEventRef ?? null,
+      modelEventRef: intent.eventRef,
+      referenceDate: torontoDate(new Date(referenceTime)),
+      preferActive: PREFER_ACTIVE_ACTIONS.has(effectiveAction),
+    });
+
+    if (target.status === 'resolved') {
+      intent = { ...intent, eventRef: target.eventRef };
+    } else if (target.status === 'not_found') {
+      throw new DraftInputError(target.message);
+    } else if (target.status === 'ambiguous') {
+      await ask(
+        ctx,
+        session,
+        effectiveAction === 'edit_event' || effectiveAction === 'cancel_event'
+          ? 'edit'
+          : 'defaults',
+        request,
+        target.message,
+        referenceTime,
+      );
+
+      return;
+    } else {
+      intent = { ...intent, eventRef: null };
+    }
   }
 
   if (intent.family === 'attendance' || (intent.action === 'clarify' && intent.attendance)) {
@@ -155,6 +329,111 @@ export async function dispatchAiAction(
     return;
   }
 
+  if (intent.action === 'delete_venue') {
+    if (
+      intent.settingsPatch ||
+      intent.venuePatch ||
+      intent.eventPatch ||
+      intent.eventRef ||
+      intent.date ||
+      intent.endDate ||
+      intent.startTime ||
+      intent.endTime
+    ) {
+      throw new AiError('ai_invalid_response');
+    }
+
+    let targetVenue = intent.venueRef ? venues[Number(intent.venueRef.slice(1)) - 1] : undefined;
+
+    if (intent.venueRef && !targetVenue) {
+      throw new DraftInputError('Площадка не найдена. Укажите точное сохранённое название.');
+    }
+
+    if (!targetVenue) {
+      const parsed = matchDirectDeleteVenueRequest(latestInput);
+      const matched = matchVenueFromText(parsed.venueQuery || latestInput, venues);
+
+      if (matched.length === 1) {
+        targetVenue = matched[0];
+      } else if (matched.length > 1) {
+        throw new DraftInputError(
+          `Найдено несколько площадок: ${matched.map((row) => row.name).join(', ')}. Укажите точное название.`,
+        );
+      } else if (parsed.venueQuery) {
+        const list = venues.map((row) => row.name).join(', ') || 'площадок пока нет';
+
+        throw new DraftInputError(
+          `Площадка «${parsed.venueQuery}» не найдена. Доступные площадки: ${list}.`,
+        );
+      } else {
+        const list = venues.map((row) => row.name).join(', ') || 'площадок пока нет';
+
+        await ask(
+          ctx,
+          session,
+          'venue',
+          request,
+          `Какую площадку удалить? Доступные площадки: ${list}.`,
+          referenceTime,
+        );
+
+        return;
+      }
+    }
+
+    if (configuration.defaultVenueId === targetVenue.id) {
+      throw new DraftInputError(
+        'Нельзя удалить площадку по умолчанию. Сначала выберите другую площадку по умолчанию.',
+      );
+    }
+
+    const activeOnVenue = candidates.some(
+      (event) =>
+        !event.cancelled &&
+        !event.registration_deleted &&
+        !isEventEnded(event) &&
+        event.venue === targetVenue!.name,
+    );
+
+    if (activeOnVenue) {
+      throw new DraftInputError(
+        'Нельзя удалить площадку: она используется в предстоящих играх. Сначала измените площадку в этих играх или отмените их.',
+      );
+    }
+
+    const confirmText = [
+      `🗑 Удалить площадку «${targetVenue.name}»?`,
+      `Адрес: ${targetVenue.address}`,
+      'Уже опубликованные игры не изменятся, но площадку больше нельзя будет выбрать для новых игр.',
+    ].join('\n\n');
+
+    const current = await adminSessions.change(session, {
+      newForm: !session.form,
+      form: {
+        kind: 'venue',
+        field: null,
+        values: { venueId: targetVenue.id },
+        reviewed: true,
+        returnTo: 'venues',
+        deliveryReview: {
+          kind: 'delete_venue',
+          eventId: null,
+          venueId: targetVenue.id,
+          venueName: targetVenue.name,
+          settingsRevision: configuration.revision,
+          eventRevision: null,
+          text: confirmText,
+        },
+        ai: { request, referenceTime },
+      },
+    });
+
+    useSession(ctx, current);
+    await showForm(ctx, current);
+
+    return;
+  }
+
   if (intent.action === 'save_venue' || intent.action === 'update_defaults') {
     const proposal = configurationChange(intent, configuration, request);
 
@@ -169,7 +448,7 @@ export async function dispatchAiAction(
         ? await eventDrafts.prepare(owner, proposal.kind, proposal.values, configuration.revision)
         : await eventDrafts.prepare(owner, proposal.kind, proposal.values);
 
-    await review(ctx, session, proposal.kind, proposal.values, preview, request);
+    await review(ctx, session, proposal.kind, proposal.values, preview, request, referenceTime);
 
     return;
   }
@@ -178,11 +457,21 @@ export async function dispatchAiAction(
     throw new AiError('ai_invalid_response');
   }
 
+  const matchedExplicitVenue =
+    !intent.venueRef && intent.action === 'create_event' && !intent.eventPatch?.location
+      ? (() => {
+          const matches = matchVenueFromText(request, venues);
+
+          return matches.length === 1 ? matches[0] : undefined;
+        })()
+      : undefined;
+
   const venue = intent.venueRef
     ? venues[Number(intent.venueRef.slice(1)) - 1]
-    : intent.action === 'create_event' && !intent.eventPatch?.location
-      ? configuration.venues.find((row) => row.id === configuration.defaultVenueId)
-      : undefined;
+    : (matchedExplicitVenue ??
+      (intent.action === 'create_event' && !intent.eventPatch?.location
+        ? configuration.venues.find((row) => row.id === configuration.defaultVenueId)
+        : undefined));
 
   const selected = intent.eventRef ? candidates[Number(intent.eventRef.slice(1)) - 1] : undefined;
 
@@ -255,13 +544,26 @@ export async function dispatchAiAction(
   }
 
   const kind = intent.action === 'edit_event' ? 'edit' : 'event';
+  const refDate = torontoDate(new Date(referenceTime));
+
+  const parsedCreateDate =
+    kind === 'event' ? extractCreateDate(request, refDate) : { date: null, invalid: false };
+
+  if (parsedCreateDate.invalid) {
+    throw new DraftInputError(
+      'Некорректная дата. Проверьте день, месяц и год (например, 31 декабря 2026).',
+    );
+  }
 
   const missing =
     intent.action === 'clarify'
       ? intent.missing
       : kind === 'event' && !venue && !intent.eventPatch?.location
         ? 'venue'
-        : kind === 'event' && !intent.date && intent.eventPatch?.startInMinutes === undefined
+        : kind === 'event' &&
+            !intent.date &&
+            !parsedCreateDate.date &&
+            intent.eventPatch?.startInMinutes === undefined
           ? 'date'
           : kind === 'edit' && !selected
             ? 'event'
@@ -322,6 +624,13 @@ export async function dispatchAiAction(
       : {}),
   };
 
+  const parsedEditTimes = kind === 'edit' ? extractExplicitTimeRange(request) : {};
+  const parsedEditPrice = kind === 'edit' ? extractExplicitPrice(request) : undefined;
+  const parsedEditCapacity = kind === 'edit' ? extractExplicitCapacity(request) : {};
+
+  const parsedEditDate =
+    kind === 'edit' ? extractEditNewDate(request, refDate) : { date: null, invalid: false };
+
   if (
     kind === 'edit' &&
     !intent.venueRef &&
@@ -329,16 +638,24 @@ export async function dispatchAiAction(
     !intent.endDate &&
     !intent.startTime &&
     !intent.endTime &&
-    !intent.eventPatch
+    !intent.eventPatch &&
+    !parsedEditTimes.startTime &&
+    !parsedEditTimes.endTime &&
+    parsedEditPrice === undefined &&
+    parsedEditCapacity.min === undefined &&
+    parsedEditCapacity.max === undefined &&
+    !parsedEditDate.date
   ) {
     throw new DraftInputError('Укажите, что изменить в событии.');
   }
 
+  const venueNames = venues.flatMap((row) => [row.name, ...row.aliases]);
+
   try {
-    const draftValues = eventRequestValues(intent, base, referenceTime, request);
+    const draftValues = eventRequestValues(intent, base, referenceTime, request, venueNames);
     const preview = await eventDrafts.prepare(owner, kind, draftValues);
 
-    await review(ctx, session, kind, draftValues, preview, request);
+    await review(ctx, session, kind, draftValues, preview, request, referenceTime);
   } catch (error) {
     if (!(error instanceof DraftInputError)) {
       throw error;

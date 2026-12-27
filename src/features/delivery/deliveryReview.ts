@@ -16,6 +16,7 @@ export type DeliveryReview = ReviewScope &
     | { kind: 'publish'; eventId: number }
     | { kind: 'broadcast'; eventId: number; id: string }
     | { kind: 'cancel'; eventId: number }
+    | { kind: 'delete_venue'; eventId: null; venueId: number; venueName: string }
   );
 
 export function requireReviewRevision(

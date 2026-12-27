@@ -9,7 +9,8 @@ import { requireAttendanceSource, type AttendanceActor } from './attendanceRevie
 import { isEventEnded } from '../events/eventDiscoveryValues';
 
 export type AttendanceAction =
-  | { kind: 'register' | 'add_guest' | 'manual_add'; name: string }
+  | { kind: 'register' | 'add_guest'; name: string }
+  | { kind: 'manual_add'; name: string; guests?: number }
   | { kind: 'manual_remove'; name: string; attendeeId?: number }
   | { kind: 'unregister' | 'remove_guest' };
 
@@ -204,6 +205,13 @@ export class AttendanceService {
       throw new Error('Invalid attendee name');
     }
 
+    const guests =
+      action.kind === 'manual_add' && action.guests !== undefined ? action.guests : undefined;
+
+    if (guests !== undefined && (!Number.isInteger(guests) || guests < 1 || guests > 10)) {
+      throw new Error('Invalid guest count');
+    }
+
     const attendeeId =
       action.kind === 'manual_remove' && action.attendeeId !== undefined
         ? action.attendeeId
@@ -218,6 +226,7 @@ export class AttendanceService {
           request.source.chatId,
           request.source.topicId,
           request.source.messageId,
+          ...(guests !== undefined ? [guests] : []),
           ...(attendeeId !== undefined ? [attendeeId] : []),
         ]),
       )
@@ -288,6 +297,7 @@ export class AttendanceService {
           saved.action.kind !== action.kind ||
           ('name' in saved.action ? saved.action.name : undefined) !==
             ('name' in action ? action.name : undefined) ||
+          (saved.action.kind === 'manual_add' ? saved.action.guests : undefined) !== guests ||
           saved.admin_source !== review.actor.adminSource
         ) {
           throw new DraftInputError('Предпросмотр устарел. Запросите действие ещё раз.');
@@ -303,10 +313,22 @@ export class AttendanceService {
       );
       const own = rows.find((row) => row.user_id === String(request.actorId));
 
+      const matchByName = (needle: string): Attendee[] => {
+        const exact = rows.filter((row) => row.name === needle);
+
+        if (exact.length > 0) {
+          return exact;
+        }
+
+        const lower = needle.toLocaleLowerCase('ru-RU');
+
+        return rows.filter((row) => row.name.toLocaleLowerCase('ru-RU') === lower);
+      };
+
       if (expectedTarget !== null) {
         const target =
           action.kind === 'manual_remove'
-            ? rows.filter((row) => row.name === name)
+            ? matchByName(name)
             : action.kind === 'remove_guest'
               ? rows.filter((row) => row.guest_of_user_id === String(request.actorId)).slice(-1)
               : own
@@ -322,6 +344,7 @@ export class AttendanceService {
       let removed: Attendee[] = [];
       let added: Attendee[] = [];
       const adding = ['register', 'add_guest', 'manual_add'].includes(action.kind);
+      const seatsNeeded = action.kind === 'manual_add' ? 1 + (guests ?? 0) : 1;
 
       if (action.kind === 'register' && own) {
         status = 'already_registered';
@@ -329,7 +352,7 @@ export class AttendanceService {
         status = 'not_registered';
       } else if (action.kind === 'manual_add' && rows.some((row) => row.name === name)) {
         status = 'already_present';
-      } else if (adding && rows.length >= event.max_attendees) {
+      } else if (adding && rows.length + seatsNeeded > event.max_attendees) {
         status = 'full';
       } else if (action.kind === 'unregister') {
         removed = rows.filter(
@@ -349,7 +372,7 @@ export class AttendanceService {
         const matches =
           action.attendeeId !== undefined
             ? rows.filter((row) => row.id === action.attendeeId)
-            : rows.filter((row) => row.name === name);
+            : matchByName(name);
 
         if (!matches.length) {
           status = 'not_present';
@@ -378,15 +401,38 @@ export class AttendanceService {
             : undefined;
         const userId = action.kind === 'register' ? request.actorId : null;
         const guestOf = action.kind === 'add_guest' ? request.actorId : null;
-        const displayName = action.kind === 'add_guest' ? `${own!.name} (+1)` : (nickname ?? name);
 
-        added = (
-          await client.query<Attendee>(
-            `INSERT INTO attendees (event_id, user_id, guest_of_user_id, name)
-          VALUES ($1, $2, $3, $4) RETURNING id, user_id, guest_of_user_id, name`,
-            [request.eventId, userId, guestOf, displayName],
-          )
-        ).rows;
+        if (action.kind === 'manual_add' && guests) {
+          const namesToInsert = [
+            name,
+            ...Array.from({ length: guests }, (_, index) =>
+              index === 0 ? `${name} (+1)` : `${name} (+1 #${index + 1})`,
+            ),
+          ];
+
+          for (const entryName of namesToInsert) {
+            const inserted = (
+              await client.query<Attendee>(
+                `INSERT INTO attendees (event_id, user_id, guest_of_user_id, name)
+              VALUES ($1, $2, $3, $4) RETURNING id, user_id, guest_of_user_id, name`,
+                [request.eventId, null, null, entryName],
+              )
+            ).rows;
+
+            added.push(...inserted);
+          }
+        } else {
+          const displayName =
+            action.kind === 'add_guest' ? `${own!.name} (+1)` : (nickname ?? name);
+
+          added = (
+            await client.query<Attendee>(
+              `INSERT INTO attendees (event_id, user_id, guest_of_user_id, name)
+            VALUES ($1, $2, $3, $4) RETURNING id, user_id, guest_of_user_id, name`,
+              [request.eventId, userId, guestOf, displayName],
+            )
+          ).rows;
+        }
       }
 
       if (removed.length) {

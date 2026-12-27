@@ -4,6 +4,7 @@ import { GrammyError, HttpError } from 'grammy';
 const reasons = new Map(
   Object.entries({
     ai_quota: 'AI free-tier quota exceeded; no action executed',
+    ai_rate_limited: 'AI provider rate limit exceeded after retries; no action executed',
     ai_configuration:
       'Gemini rejected the configured key, model or request (HTTP 400/401/403/404); check provider access',
     ai_unavailable: 'AI provider unavailable; no action executed',
