@@ -109,6 +109,40 @@ function lastRememberedEvent(
   return null;
 }
 
+function rosterWalkVisitedIds(
+  turns: readonly ConversationTurn[],
+  candidates: readonly EventCard[],
+): Set<number> {
+  const visited = new Set<number>();
+  let start = -1;
+
+  for (let index = turns.length - 1; index >= 0; index -= 1) {
+    if (previousEventIdFromHint(turns[index].eventRefHint, candidates) !== null) {
+      start = index;
+      break;
+    }
+  }
+
+  if (start < 0) {
+    return visited;
+  }
+
+  for (let index = start; index >= 0; index -= 1) {
+    const turn = turns[index];
+    const eventId = previousEventIdFromHint(turn.eventRefHint, candidates);
+
+    if (eventId !== null) {
+      visited.add(eventId);
+    }
+
+    if (!isNextEventFollowUp(turn.user)) {
+      break;
+    }
+  }
+
+  return visited;
+}
+
 function queryIntent(
   kind: 'summary' | 'roster' | 'history' | 'cancellations',
   eventRef: string | null,
@@ -334,7 +368,12 @@ export function aiEvents(config: AppConfig['ai'], mode: 'all' | 'review' | 'inte
       if (owner && !refiningDraft && isNextEventFollowUp(input)) {
         const recent = conversationMemory.getRecent(user.chatId, user.actorId);
         const remembered = lastRememberedEvent(recent, context.candidates);
-        const next = resolveNextUpcomingEvent(context.candidates, remembered?.eventId ?? null);
+
+        const next = resolveNextUpcomingEvent(
+          context.candidates,
+          remembered?.eventId ?? null,
+          rosterWalkVisitedIds(recent, context.candidates),
+        );
         const kind = remembered?.kind ?? 'roster';
 
         if (next.status === 'none') {

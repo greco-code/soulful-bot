@@ -1228,18 +1228,19 @@ export function isNextEventFollowUp(text: string): boolean {
   );
 }
 
+function eventStartMs(event: TargetableEvent): number {
+  return event.starts_at?.getTime() ?? Number.POSITIVE_INFINITY;
+}
+
 export function resolveNextUpcomingEvent<T extends TargetableEvent>(
   events: readonly T[],
   previousId: number | null,
+  visitedIds: ReadonlySet<number> = previousId === null ? new Set() : new Set([previousId]),
 ): { status: 'resolved'; event: T } | { status: 'none' } | { status: 'ambiguous' } {
   const upcoming = events
     .filter(isEventActive)
     .slice()
-    .sort(
-      (left, right) =>
-        (left.starts_at?.getTime() ?? Number.POSITIVE_INFINITY) -
-          (right.starts_at?.getTime() ?? Number.POSITIVE_INFINITY) || left.id - right.id,
-    );
+    .sort((left, right) => eventStartMs(left) - eventStartMs(right) || left.id - right.id);
 
   if (previousId === null) {
     if (upcoming.length === 1) {
@@ -1253,9 +1254,9 @@ export function resolveNextUpcomingEvent<T extends TargetableEvent>(
     return { status: 'none' };
   }
 
-  const index = upcoming.findIndex((event) => event.id === previousId);
+  const current = upcoming.find((event) => event.id === previousId);
 
-  if (index < 0) {
+  if (!current) {
     if (upcoming.length === 1) {
       return { status: 'resolved', event: upcoming[0] };
     }
@@ -1267,13 +1268,26 @@ export function resolveNextUpcomingEvent<T extends TargetableEvent>(
     return { status: 'none' };
   }
 
-  const next = upcoming[index + 1];
+  const seen = new Set(visitedIds);
 
-  if (!next) {
+  seen.add(previousId);
+
+  const remaining = upcoming.filter(
+    (event) => !seen.has(event.id) && eventStartMs(event) >= eventStartMs(current),
+  );
+
+  if (!remaining.length) {
     return { status: 'none' };
   }
 
-  return { status: 'resolved', event: next };
+  const nextStart = eventStartMs(remaining[0]);
+  const tied = remaining.filter((event) => eventStartMs(event) === nextStart);
+
+  if (tied.length > 1) {
+    return { status: 'ambiguous' };
+  }
+
+  return { status: 'resolved', event: tied[0] };
 }
 
 const CANCEL_EXCLUDED_WORDS =

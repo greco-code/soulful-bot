@@ -854,7 +854,7 @@ export async function discoveryCallback(ctx: BotContext): Promise<void> {
         conversationMemory.record(ctx.chat.id, ctx.from.id, {
           user: 'выбор игры',
           botAction: `attendance_query:${fullKind}`,
-          eventRefHint: null,
+          eventRefHint: `id:${eventId}`,
         });
       }
     } else if (/^ev:cancel:[1-9]\d*$/.test(data)) {
