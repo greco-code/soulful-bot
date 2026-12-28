@@ -20,13 +20,37 @@ export async function handleRegistrationEditError(
   }
 
   const db = client ?? (await getDbClient());
+  const ownTransaction = !client;
 
   try {
-    await db.query(
-      `UPDATE events SET registration_deleted=TRUE
-      WHERE id=$1 AND organisation_id=$2 AND chat_id=$3 AND message_id=$4`,
+    if (ownTransaction) {
+      await db.query('BEGIN');
+    }
+
+    const locked = await db.query(
+      `SELECT id FROM events
+       WHERE id=$1 AND organisation_id=$2 AND chat_id=$3 AND message_id=$4
+       FOR UPDATE`,
       [eventId, ctx.destination.organisation_id, chatId, messageId],
     );
+
+    if (locked.rowCount) {
+      await db.query(
+        `UPDATE events SET registration_deleted=TRUE
+        WHERE id=$1 AND organisation_id=$2 AND chat_id=$3 AND message_id=$4`,
+        [eventId, ctx.destination.organisation_id, chatId, messageId],
+      );
+    }
+
+    if (ownTransaction) {
+      await db.query('COMMIT');
+    }
+  } catch (error) {
+    if (ownTransaction) {
+      await db.query('ROLLBACK');
+    }
+
+    throw error;
   } finally {
     if (!client) {
       db.release();

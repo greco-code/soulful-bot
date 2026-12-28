@@ -299,7 +299,21 @@ it('syncs personal nicknames across upcoming games and guests, preserves replays
   ).rows;
 
   expect(rows.map((r) => r.name)).toEqual(['Vesper', 'Vesper (+1)']);
+
+  const revisionBefore = (
+    await pool.query<{ revision: number }>('SELECT revision FROM events WHERE id=$1', [
+      base.eventId,
+    ])
+  ).rows[0].revision;
+
   await profiles.save(100, 'New Vesper');
+  expect(
+    (
+      await pool.query<{ revision: number }>('SELECT revision FROM events WHERE id=$1', [
+        base.eventId,
+      ])
+    ).rows[0].revision,
+  ).toBe(revisionBefore + 1);
   expect(
     (await change(100, { kind: 'register', name: 'Telegram Name' }, 'nickname-signup')).replayed,
   ).toBe(true);
@@ -319,6 +333,47 @@ it('syncs personal nicknames across upcoming games and guests, preserves replays
   expect((await pool.query('SELECT name FROM attendees WHERE user_id=100')).rows[0].name).toBe(
     'Telegram Name',
   );
+});
+
+it('invalidates a pending attendance review after a nickname rename bumps the event revision', async () => {
+  const { PlayerProfileService } = await import('../../src/features/profiles/playerProfileService');
+
+  const { AttendanceReviewService } =
+    await import('../../src/features/attendance/attendanceReviewService');
+  const profiles = new PlayerProfileService(pool);
+  const reviews = new AttendanceReviewService(pool);
+
+  const actor = {
+    organisationId: org,
+    actorId: 100,
+    chatId: -1001,
+    topicId: 5,
+    adminSource: false,
+  };
+
+  await change(100, { kind: 'register', name: 'Telegram Name' });
+  await profiles.save(100, 'Vesper');
+
+  const action = { kind: 'add_guest' as const, name: 'Telegram Name' };
+  const review = await reviews.prepare(actor, 'Добавь гостя', base.eventId, action);
+
+  await reviews.message(actor, review.id, 90);
+  await profiles.save(100, 'Renamed');
+  await expect(
+    service.change({
+      ...base,
+      action,
+      requestKey: `ai-attendance:${review.id}`,
+      review: { id: review.id, actor, messageId: 90 },
+    }),
+  ).rejects.toThrow('устарел');
+  expect(
+    (
+      await pool.query('SELECT name FROM attendees WHERE event_id=$1 AND user_id=100', [
+        base.eventId,
+      ])
+    ).rows[0].name,
+  ).toBe('Renamed');
 });
 
 it('isolates persisted profile prompts by actor, expires old input and preserves Unicode', async () => {

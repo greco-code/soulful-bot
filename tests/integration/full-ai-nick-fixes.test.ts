@@ -173,16 +173,16 @@ describe('Full-AI, unified nickname sync, manual_add_guests & bulk unregister Po
 
     // Both upcoming events marked roster_dirty = TRUE and returned by affectedUpcomingPosts.
     const dirty = (
-      await pool.query<{ id: number; roster_dirty: boolean }>(
-        'SELECT id, roster_dirty FROM events WHERE id = ANY($1::INTEGER[]) ORDER BY id',
+      await pool.query<{ id: number; roster_dirty: boolean; revision: number }>(
+        'SELECT id, roster_dirty, revision FROM events WHERE id = ANY($1::INTEGER[]) ORDER BY id',
         [[upcomingEvent1, upcomingEvent2, pastEventId]],
       )
     ).rows;
 
     expect(dirty).toEqual([
-      { id: upcomingEvent1, roster_dirty: true },
-      { id: upcomingEvent2, roster_dirty: true },
-      { id: pastEventId, roster_dirty: false },
+      { id: upcomingEvent1, roster_dirty: true, revision: 1 },
+      { id: upcomingEvent2, roster_dirty: true, revision: 1 },
+      { id: pastEventId, roster_dirty: false, revision: 0 },
     ]);
 
     const affected = await profiles.affectedUpcomingPosts(adminId);

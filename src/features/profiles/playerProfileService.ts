@@ -73,7 +73,37 @@ export class PlayerProfileService {
       [userId],
     );
 
-    const eventIds = upcomingEvents.rows.map((row) => row.id);
+    const candidateIds = upcomingEvents.rows.map((row) => row.id);
+
+    if (!candidateIds.length) {
+      return 0;
+    }
+
+    const locked = await client.query<{ id: number }>(
+      'SELECT id FROM events WHERE id = ANY($1::INTEGER[]) ORDER BY id FOR UPDATE',
+      [candidateIds],
+    );
+
+    const lockedIds = locked.rows.map((row) => row.id);
+
+    if (!lockedIds.length) {
+      return 0;
+    }
+
+    const stillUpcoming = await client.query<{ id: number }>(
+      `SELECT DISTINCT e.id
+       FROM events e
+       JOIN attendees a ON a.event_id = e.id
+       WHERE e.id = ANY($2::INTEGER[])
+         AND (a.user_id = $1 OR a.guest_of_user_id = $1)
+         AND NOT e.registration_deleted
+         AND NOT COALESCE((e.snapshot->>'cancelled')::boolean, false)
+         AND (COALESCE(e.ends_at, e.starts_at) IS NULL OR COALESCE(e.ends_at, e.starts_at) > CURRENT_TIMESTAMP)
+       ORDER BY e.id`,
+      [userId, lockedIds],
+    );
+
+    const eventIds = stillUpcoming.rows.map((row) => row.id);
 
     if (!eventIds.length) {
       return 0;
@@ -87,9 +117,10 @@ export class PlayerProfileService {
       `UPDATE attendees SET name = $2 || ' (+1)' WHERE guest_of_user_id = $1 AND event_id = ANY($3::INTEGER[])`,
       [userId, effectiveName, eventIds],
     );
-    await client.query('UPDATE events SET roster_dirty = TRUE WHERE id = ANY($1::INTEGER[])', [
-      eventIds,
-    ]);
+    await client.query(
+      'UPDATE events SET roster_dirty = TRUE, revision = revision + 1 WHERE id = ANY($1::INTEGER[])',
+      [eventIds],
+    );
 
     return eventIds.length;
   }
