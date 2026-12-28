@@ -6,6 +6,7 @@ import { PublicationService } from './publicationService';
 import { refreshRoster } from './rosterDelivery';
 import { renderRoster } from './rosterPresentation';
 import { isMissingMessage, isUnchangedMessage } from './publicationValues';
+import { withTransaction } from '../../db/transaction';
 import { logger } from '../../utils/logger';
 
 const DEFAULT_SWEEP_INTERVAL_MS = 60_000;
@@ -185,49 +186,119 @@ export class DeliveryWorker {
         AND COALESCE((snapshot->>'buttons_closed')::boolean, false) = false
       LIMIT 20`);
 
-    for (const event of ended.rows) {
-      let updated = false;
+    for (const listed of ended.rows) {
+      await withTransaction(this.pool, async (client) => {
+        const event = (
+          await client.query<{
+            id: number;
+            organisation_id: number;
+            chat_id: string | null;
+            message_id: string | null;
+            description: string;
+            max_attendees: number | null;
+            registration_deleted: boolean;
+            ended: boolean;
+            snapshot: { cancelled?: boolean; buttons_closed?: boolean } | null;
+          }>(
+            `SELECT id, organisation_id, chat_id, message_id, description, max_attendees,
+                    registration_deleted, snapshot,
+                    COALESCE(ends_at, starts_at) IS NOT NULL
+                      AND COALESCE(ends_at, starts_at) <= CURRENT_TIMESTAMP AS ended
+             FROM events
+             WHERE id = $1
+             FOR UPDATE`,
+            [listed.id],
+          )
+        ).rows[0];
 
-      if (canEditText && typeof event.description === 'string') {
-        try {
-          const attendeeRows = (
-            await this.pool.query<{
-              name: string;
-              guest_of_user_id: string | null;
-              username: string | null;
-            }>(
-              `SELECT a.name, a.guest_of_user_id, u.username
-               FROM attendees a
-               LEFT JOIN known_users u ON u.user_id = a.user_id
-               WHERE a.event_id = $1
-               ORDER BY COALESCE(a.guest_of_user_id, a.user_id), CASE WHEN a.guest_of_user_id IS NULL THEN 0 ELSE 1 END, a.id`,
-              [event.id],
-            )
-          ).rows;
+        if (!event) {
+          return;
+        }
 
-          const attendees = attendeeRows.map((row) => ({
-            name: row.name,
-            username: row.guest_of_user_id ? '' : (row.username ?? ''),
-            guest: Boolean(row.guest_of_user_id),
-          }));
+        const snapshot = event.snapshot ?? {};
 
-          const body = renderRoster(
-            event.description,
-            attendees,
-            event.max_attendees ?? undefined,
-            true,
-          );
+        if (
+          event.registration_deleted ||
+          snapshot.cancelled ||
+          snapshot.buttons_closed ||
+          event.chat_id === null ||
+          event.message_id === null ||
+          !event.ended
+        ) {
+          return;
+        }
 
-          await this.api.editMessageText(Number(event.chat_id), Number(event.message_id), body, {
-            parse_mode: 'HTML',
-            reply_markup: { inline_keyboard: [] },
-          });
-          updated = true;
-        } catch (error) {
-          if (isUnchangedMessage(error) || isMissingMessage(error)) {
-            updated = true;
-          } else {
-            logger.warn('Could not update ended event post text; falling back to markup cleanup', {
+        let renderedLockedRoster = false;
+        let closedButtons = false;
+
+        if (canEditText && typeof event.description === 'string') {
+          try {
+            const attendeeRows = (
+              await client.query<{
+                name: string;
+                guest_of_user_id: string | null;
+                username: string | null;
+              }>(
+                `SELECT a.name, a.guest_of_user_id, u.username
+                 FROM attendees a
+                 LEFT JOIN known_users u ON u.user_id = a.user_id
+                 WHERE a.event_id = $1
+                 ORDER BY COALESCE(a.guest_of_user_id, a.user_id), CASE WHEN a.guest_of_user_id IS NULL THEN 0 ELSE 1 END, a.id`,
+                [event.id],
+              )
+            ).rows;
+
+            const attendees = attendeeRows.map((row) => ({
+              name: row.name,
+              username: row.guest_of_user_id ? '' : (row.username ?? ''),
+              guest: Boolean(row.guest_of_user_id),
+            }));
+
+            const body = renderRoster(
+              event.description,
+              attendees,
+              event.max_attendees ?? undefined,
+              true,
+            );
+
+            await this.api.editMessageText(Number(event.chat_id), Number(event.message_id), body, {
+              parse_mode: 'HTML',
+              reply_markup: { inline_keyboard: [] },
+            });
+            renderedLockedRoster = true;
+            closedButtons = true;
+          } catch (error) {
+            if (isUnchangedMessage(error)) {
+              renderedLockedRoster = true;
+              closedButtons = true;
+            } else if (isMissingMessage(error)) {
+              closedButtons = true;
+            } else {
+              logger.warn(
+                'Could not update ended event post text; falling back to markup cleanup',
+                {
+                  error,
+                  operation: 'close_ended_registration',
+                  eventId: event.id,
+                  organisationId: event.organisation_id,
+                },
+              );
+            }
+          }
+        }
+
+        if (!closedButtons && canEditMarkup) {
+          try {
+            await this.api.editMessageReplyMarkup!(
+              Number(event.chat_id),
+              Number(event.message_id),
+              {
+                reply_markup: { inline_keyboard: [] },
+              },
+            );
+            closedButtons = true;
+          } catch (error) {
+            logger.warn('Could not strip signup buttons from ended event post', {
               error,
               operation: 'close_ended_registration',
               eventId: event.id,
@@ -235,41 +306,34 @@ export class DeliveryWorker {
             });
           }
         }
-      }
 
-      if (!updated && canEditMarkup) {
-        try {
-          await this.api.editMessageReplyMarkup!(Number(event.chat_id), Number(event.message_id), {
-            reply_markup: { inline_keyboard: [] },
-          });
-        } catch (error) {
-          logger.warn('Could not strip signup buttons from ended event post', {
-            error,
-            operation: 'close_ended_registration',
-            eventId: event.id,
-            organisationId: event.organisation_id,
-          });
+        if (!closedButtons) {
+          return;
         }
-      }
 
-      await this.pool.query(
-        `UPDATE events
-         SET roster_dirty = FALSE,
-             roster_retry_at = NULL,
-             snapshot = COALESCE(snapshot, '{}'::jsonb) || '{"buttons_closed": true}'::jsonb
-         WHERE id = $1 AND organisation_id = $2`,
-        [event.id, event.organisation_id],
-      );
+        await client.query(
+          renderedLockedRoster
+            ? `UPDATE events
+               SET roster_dirty = FALSE,
+                   roster_retry_at = NULL,
+                   snapshot = COALESCE(snapshot, '{}'::jsonb) || '{"buttons_closed": true}'::jsonb
+               WHERE id = $1 AND organisation_id = $2`
+            : `UPDATE events
+               SET snapshot = COALESCE(snapshot, '{}'::jsonb) || '{"buttons_closed": true}'::jsonb
+               WHERE id = $1 AND organisation_id = $2`,
+          [event.id, event.organisation_id],
+        );
 
-      await this.pool.query(
-        `UPDATE event_publications
-         SET state = CASE WHEN state IN ('pending', 'failed') THEN 'cancelled' ELSE state END,
-             retry_at = NULL,
-             pin_state = CASE WHEN pin_state IN ('pending', 'failed') THEN 'cancelled' ELSE pin_state END,
-             updated_at = CURRENT_TIMESTAMP
-         WHERE event_id = $1 AND organisation_id = $2`,
-        [event.id, event.organisation_id],
-      );
+        await client.query(
+          `UPDATE event_publications
+           SET state = CASE WHEN state IN ('pending', 'failed') THEN 'cancelled' ELSE state END,
+               retry_at = NULL,
+               pin_state = CASE WHEN pin_state IN ('pending', 'failed') THEN 'cancelled' ELSE pin_state END,
+               updated_at = CURRENT_TIMESTAMP
+           WHERE event_id = $1 AND organisation_id = $2`,
+          [event.id, event.organisation_id],
+        );
+      });
     }
   }
 

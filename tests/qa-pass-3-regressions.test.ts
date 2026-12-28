@@ -506,7 +506,8 @@ describe('Change 3: Past events lifecycle parity with cancelled events', () => {
       const query = jest.fn().mockImplementation(async (sql: string) => {
         if (
           sql.includes("buttons_closed')::boolean, false) = false") &&
-          sql.includes('<= CURRENT_TIMESTAMP')
+          sql.includes('<= CURRENT_TIMESTAMP') &&
+          !sql.includes('FOR UPDATE')
         ) {
           pass++;
 
@@ -528,6 +529,24 @@ describe('Change 3: Past events lifecycle parity with cancelled events', () => {
           return { rows: [] };
         }
 
+        if (sql.includes('FOR UPDATE') && sql.includes('FROM events')) {
+          return {
+            rows: [
+              {
+                id: 55,
+                organisation_id: 1,
+                chat_id: '-1001234',
+                message_id: '777',
+                description: 'Воскресная мафия',
+                max_attendees: 14,
+                registration_deleted: false,
+                ended: true,
+                snapshot: {},
+              },
+            ],
+          };
+        }
+
         if (sql.includes('FROM attendees a') && sql.includes('WHERE a.event_id = $1')) {
           return { rows: [{ name: 'Георгий', username: 'george', guest_of_user_id: null }] };
         }
@@ -540,7 +559,10 @@ describe('Change 3: Past events lifecycle parity with cancelled events', () => {
       });
 
       const worker = new DeliveryWorker(
-        { query } as unknown as Pool,
+        {
+          query,
+          connect: async () => ({ query, release: jest.fn() }),
+        } as unknown as Pool,
         {
           sendMessage: jest.fn(),
           editMessageText,

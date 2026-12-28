@@ -6,7 +6,7 @@ import { withTransaction } from './transaction';
 
 const creationKey = 'soulful-mafclub-release-v1';
 const george = 462255780;
-const admins = [george, 241464217, 5017425358, 8535279915];
+const admins = [george, 8535279915];
 
 const defaults = parseSettings({
   startTime: '17:00',
@@ -15,23 +15,35 @@ const defaults = parseSettings({
   currency: 'CAD',
   min: 11,
   max: 25,
-  template: 'Записываемся!',
+  template: 'Следующий игровой вечер пройдёт уже в это воскресенье',
   payment:
-    'Ну и friendly reminder: игровой номерок за столом можно получить только после оплаты игрового вечера в размере ${{price}} {{currency}} (e-transfer)\n\nEmail для перевода:\n\nsoulfulmafiaclubtoronto@gmail.com',
+    'Ну и friendly reminder: игровой номерок за столом можно получить только после оплаты игрового вечера в размере 20 cad (e-transfer) \n\nEmail для перевода:\n\nsoulfulmafiaclubtoronto@gmail.com',
 });
 
 const venues = [
   {
-    name: '50 High Park Ave',
+    name: 'High Park',
+    address: '50 High Park Ave',
     startTime: '17:00',
     endTime: '22:00',
     parking: 'Паркинг в билдинге (пишите @alinka12110 )',
+    isDefault: true,
   },
   {
-    name: '90 Stadium Road',
-    startTime: '18:00',
+    name: 'Stadium Road',
+    address: '90 Stadium Rd',
+    startTime: '17:00',
     endTime: '23:00',
     parking: 'Паркинг в билдинге (пишите @George_vesper )',
+    isDefault: false,
+  },
+  {
+    name: 'Mabele',
+    address: '7 Mabelle Ave',
+    startTime: '17:00',
+    endTime: '23:00',
+    parking: 'Паркинг в билдинге (пишите Diana Forbes)',
+    isDefault: false,
   },
 ];
 
@@ -66,7 +78,7 @@ export async function setupClub(pool: Pool): Promise<number> {
 
     const { rows } = await client.query<{ id: number }>(
       'INSERT INTO organisations(name,creation_key,creation_fingerprint,event_defaults) VALUES ($1,$2,$3,$4) RETURNING id',
-      ['Soulful Mafclub', creationKey, fingerprint, defaults],
+      ['Soulful Mafclub Toronto', creationKey, fingerprint, defaults],
     );
     const id = rows[0].id;
 
@@ -81,11 +93,18 @@ export async function setupClub(pool: Pool): Promise<number> {
 
     for (const venue of venues) {
       const saved = await client.query<{ id: number }>(
-        'INSERT INTO venues(organisation_id,name,address,parking,contact,defaults) VALUES ($1,$2,$2,$3,$4,$5) RETURNING id',
-        [id, venue.name, venue.parking, '', { startTime: venue.startTime, endTime: venue.endTime }],
+        'INSERT INTO venues(organisation_id,name,address,parking,contact,defaults) VALUES ($1,$2,$3,$4,$5,$6) RETURNING id',
+        [
+          id,
+          venue.name,
+          venue.address,
+          venue.parking,
+          '',
+          { startTime: venue.startTime, endTime: venue.endTime },
+        ],
       );
 
-      if (venue.name === '50 High Park Ave') {
+      if (venue.isDefault) {
         await client.query('UPDATE organisations SET default_venue_id=$1 WHERE id=$2', [
           saved.rows[0].id,
           id,
