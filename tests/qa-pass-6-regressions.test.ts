@@ -373,17 +373,24 @@ describe('P6-BUG-07 & P6-BUG-06: Universal Toronto-date targeting & zero silent 
   });
 
   it('P6-BUG-07: resolver refuses silent fallback when multiple upcoming events exist and no date/reply is given', () => {
-    const result = resolveNlEventTarget({
-      action: 'notify_attendees',
-      request: 'Напиши участникам: привет',
-      candidates: [dec27Event, dec28Event],
-      repliedEventRef: null,
-      contextEventRef: null,
-      modelEventRef: 'E1',
-      referenceDate: refDate,
-    });
+    jest.useFakeTimers();
+    jest.setSystemTime(new Date('2026-12-27T16:00:00.000Z'));
 
-    expect(result.status).toBe('ambiguous');
+    try {
+      const result = resolveNlEventTarget({
+        action: 'notify_attendees',
+        request: 'Напиши участникам: привет',
+        candidates: [dec27Event, dec28Event],
+        repliedEventRef: null,
+        contextEventRef: null,
+        modelEventRef: 'E1',
+        referenceDate: refDate,
+      });
+
+      expect(result.status).toBe('ambiguous');
+    } finally {
+      jest.useRealTimers();
+    }
   });
 
   it('P6-BUG-06: direct "отмени игру 28 декабря" routes through AI and resolves Event #12 deterministically', async () => {

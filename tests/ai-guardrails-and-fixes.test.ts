@@ -525,7 +525,7 @@ describe('Security Layer 4: Free-tier sliding-window rate limiter & isolated con
           expect.objectContaining({
             user: 'кто записан на игру 28 декабря?',
             botAction: 'attendance_query:roster',
-            eventRefHint: 'E1',
+            eventRefHint: 'id:16',
           }),
         ],
       }),

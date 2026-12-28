@@ -88,6 +88,30 @@ export function normalizeLegacyScheduleHeader(description: string): string {
     .join('\n');
 }
 
+export function eventScheduleHeader(snapshot: EventSnapshot): string {
+  return snapshot.endDate === snapshot.date
+    ? `🕐 ${friendlyDate(snapshot.date, true, true)}, ${formatTimeRange12h(snapshot.settings.startTime, snapshot.settings.endTime)}`
+    : `🕐 ${friendlyDate(snapshot.date, true, true)}, ${formatTime12h(snapshot.settings.startTime)} — ${friendlyDate(snapshot.endDate, true, true)}, ${formatTime12h(snapshot.settings.endTime)}`;
+}
+
+export function refreshScheduleHeader(description: string, snapshot: EventSnapshot): string {
+  const next = eventScheduleHeader(snapshot);
+  let replaced = false;
+
+  return description
+    .split('\n')
+    .map((line) => {
+      if (!replaced && line.startsWith('🕐 ')) {
+        replaced = true;
+
+        return next;
+      }
+
+      return line;
+    })
+    .join('\n');
+}
+
 export function formatDateTime12h(value: Date): string {
   const parts = Object.fromEntries(
     new Intl.DateTimeFormat('en-US', {
@@ -215,10 +239,7 @@ export function formattedClubEvent(snapshot: EventSnapshot): string {
     field === 'venue' ? venue.name : friendlyDate(snapshot.date, false),
   );
 
-  const scheduleLine =
-    snapshot.endDate === snapshot.date
-      ? `🕐 ${friendlyDate(snapshot.date, true, true)}, ${formatTimeRange12h(settings.startTime, settings.endTime)}`
-      : `🕐 ${friendlyDate(snapshot.date, true, true)}, ${formatTime12h(settings.startTime)} — ${friendlyDate(snapshot.endDate, true, true)}, ${formatTime12h(settings.endTime)}`;
+  const scheduleLine = eventScheduleHeader(snapshot);
 
   const payment = settings.payment.replace(/\{\{(price|currency)\}\}/g, (_, field: string) =>
     field === 'price' ? price : settings.currency,

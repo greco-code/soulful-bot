@@ -3,7 +3,12 @@ import type { DraftActor } from '../../types/scope';
 import { DraftInputError, object, keys, text, integer } from '../../utils/input';
 import type { EventPayload, PreparedDraft } from './eventDraftTypes';
 import type { Destination } from '../organisations/organisationService';
-import { settingsSummary, venueSummary } from './eventPresentation';
+import {
+  normalizeLegacyScheduleHeader,
+  refreshScheduleHeader,
+  settingsSummary,
+  venueSummary,
+} from './eventPresentation';
 import { renderEventDraftPreview } from './eventDraftPreview';
 import { parsePins, pinKinds, pinConfiguration, type PinSettings } from '../delivery/pinService';
 import {
@@ -41,13 +46,35 @@ interface EditableEvent {
   max_attendees: number;
 }
 
+function withoutScheduleLines(text: string): string {
+  return text
+    .split('\n')
+    .filter((line) => !line.startsWith('🕐 '))
+    .join('\n')
+    .trim();
+}
+
+function matchesGeneratedRegistration(description: string, saved: EventPayload): boolean {
+  const rendered = renderEvent(saved.snapshot);
+  const stored = normalizeLegacyScheduleHeader(description);
+  const expected = normalizeLegacyScheduleHeader(rendered);
+
+  if (description === rendered || stored === expected) {
+    return true;
+  }
+
+  return withoutScheduleLines(stored) === withoutScheduleLines(expected);
+}
+
 export function currentRegistrationText(
   description: string,
   saved: EventPayload,
 ): string | undefined {
-  const previous = saved.registrationText ?? renderEvent(saved.snapshot);
+  if (matchesGeneratedRegistration(description, saved)) {
+    return undefined;
+  }
 
-  return description === previous ? saved.registrationText : description;
+  return description;
 }
 
 const RESETTABLE_DEFAULTS = new Set(['template', 'announcementTemplate', 'announcementLink']);
@@ -383,12 +410,20 @@ export async function prepareEventDraft(
   const { destinations, registration, pins, notificationOverrides, announcements, notifications } =
     await resolveDestinations(client, { actor, kind, data, savedEvent });
 
-  const registrationText =
+  let registrationText =
     data.registrationText === undefined
       ? savedEvent && existing
         ? currentRegistrationText(savedEvent.description, existing)
         : undefined
       : text(data.registrationText, 'полный текст регистрации', 2500, true) || undefined;
+
+  if (kind === 'edit' && existing && registrationText) {
+    if (matchesGeneratedRegistration(registrationText, existing)) {
+      registrationText = undefined;
+    } else {
+      registrationText = refreshScheduleHeader(registrationText, snapshot);
+    }
+  }
 
   const payload = {
     kind,

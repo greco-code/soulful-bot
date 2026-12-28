@@ -799,6 +799,47 @@ it('retains an existing event venue when an edit omits it despite a different or
   expect(edited.text).not.toContain('50 High Park Ave');
 });
 
+it('P15-BUG-01: time-edit preview re-renders a legacy 24h auto post with the new 12-hour schedule', async () => {
+  await seed();
+
+  const created = await service.prepare(actor, 'event', {
+    ...eventInput,
+    date: '2099-01-03',
+    settings: { startTime: '18:00', endTime: '23:00' },
+  });
+  const { eventId } = await service.confirm(actor, created.id);
+
+  const saved = (
+    await pool.query('SELECT snapshot, description FROM events WHERE id=$1', [eventId])
+  ).rows[0] as { snapshot: EventPayload; description: string };
+
+  const legacy = saved.description
+    .replace('6:00 PM–11:00 PM', '18:00–23:00')
+    .replace(/🕐 ([^\n]+)/u, '🕐 $1 (по Торонто)');
+
+  expect(legacy).toContain('18:00–23:00 (по Торонто)');
+
+  await pool.query('UPDATE events SET description=$1 WHERE id=$2', [legacy, eventId]);
+
+  const editable = await service.editable(actor, eventId!);
+
+  expect(editable.registrationText).toBeUndefined();
+
+  const preview = await service.prepare(actor, 'edit', {
+    ...editable,
+    settings: { ...(editable.settings as object), startTime: '20:00', endTime: '23:00' },
+  });
+
+  expect(preview.text).toContain('8:00 PM–11:00 PM');
+  expect(preview.text).not.toContain('18:00–23:00');
+  expect(preview.text).not.toContain('(по Торонто)');
+
+  const payload = (await pool.query('SELECT payload FROM admin_drafts WHERE id=$1', [preview.id]))
+    .rows[0].payload as { event: EventPayload };
+
+  expect(payload.event.registrationText).toBeUndefined();
+});
+
 it('does not assign a default venue when editing a legacy event without a snapshot', async () => {
   await seed();
 

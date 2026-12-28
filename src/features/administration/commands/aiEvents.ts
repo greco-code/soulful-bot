@@ -25,7 +25,11 @@ import { isDirectProfileNicknameRequest } from '../../profiles/commands/aiProfil
 import { confirmConversation, continuationRequest } from './aiConversation';
 import { loadAiContext } from './aiContext';
 import { dispatchAiAction } from './aiAdminActions';
+import { handleAiQuestions } from './aiQuestions';
 import { formTitle, isFormDirty } from './quickSchedule';
+import { isNextEventFollowUp, resolveNextUpcomingEvent } from '../../events/nlEventParser';
+import type { EventCard } from '../../events/eventDiscoveryService';
+import type { ConversationTurn } from '../../../ai/conversationMemory';
 
 function describeBotAction(intent: EventIntent): string {
   if (intent.action === 'attendance' && intent.attendance) {
@@ -46,6 +50,80 @@ function describeBotAction(intent: EventIntent): string {
   }
 
   return intent.action;
+}
+
+function storedEventHint(hint: string | null, candidates: readonly EventCard[]): string | null {
+  const eventId = previousEventIdFromHint(hint, candidates);
+
+  return eventId === null ? hint : `id:${eventId}`;
+}
+
+function previousEventIdFromHint(
+  hint: string | null | undefined,
+  candidates: readonly EventCard[],
+): number | null {
+  if (!hint) {
+    return null;
+  }
+
+  const stored = /^id:(\d+)$/u.exec(hint);
+
+  if (stored) {
+    return Number(stored[1]);
+  }
+
+  const ref = /^E([1-9]\d*)$/u.exec(hint);
+
+  if (ref) {
+    return candidates[Number(ref[1]) - 1]?.id ?? null;
+  }
+
+  return null;
+}
+
+function lastRememberedEvent(
+  turns: readonly ConversationTurn[],
+  candidates: readonly EventCard[],
+): { eventId: number; kind: 'summary' | 'roster' | 'history' | 'cancellations' } | null {
+  for (let index = turns.length - 1; index >= 0; index -= 1) {
+    const turn = turns[index];
+    const eventId = previousEventIdFromHint(turn.eventRefHint, candidates);
+
+    if (eventId === null) {
+      continue;
+    }
+
+    const query = /^attendance_query:(summary|roster|history|cancellations)$/u.exec(turn.botAction);
+
+    const kind =
+      query?.[1] === 'summary' ||
+      query?.[1] === 'roster' ||
+      query?.[1] === 'history' ||
+      query?.[1] === 'cancellations'
+        ? query[1]
+        : 'roster';
+
+    return { eventId, kind };
+  }
+
+  return null;
+}
+
+function queryIntent(
+  kind: 'summary' | 'roster' | 'history' | 'cancellations',
+  eventRef: string | null,
+): EventIntent {
+  return {
+    action: 'attendance_query',
+    venueRef: null,
+    eventRef,
+    date: null,
+    endDate: null,
+    startTime: null,
+    endTime: null,
+    missing: null,
+    attendanceQuery: { kind, page: 0 },
+  };
 }
 
 export function aiEvents(config: AppConfig['ai'], mode: 'all' | 'review' | 'intent' = 'all') {
@@ -253,6 +331,51 @@ export function aiEvents(config: AppConfig['ai'], mode: 'all' | 'review' | 'inte
         topicId: user.topicId,
       });
 
+      if (owner && !refiningDraft && isNextEventFollowUp(input)) {
+        const recent = conversationMemory.getRecent(user.chatId, user.actorId);
+        const remembered = lastRememberedEvent(recent, context.candidates);
+        const next = resolveNextUpcomingEvent(context.candidates, remembered?.eventId ?? null);
+        const kind = remembered?.kind ?? 'roster';
+
+        if (next.status === 'none') {
+          await ctx.reply('Следующей предстоящей игры нет.', {
+            message_thread_id: user.topicId || undefined,
+          });
+
+          return;
+        }
+
+        if (next.status === 'ambiguous') {
+          await handleAiQuestions(
+            ctx,
+            session,
+            queryIntent(kind, null),
+            context.candidates,
+            request,
+          );
+
+          return;
+        }
+
+        const eventIndex = context.candidates.findIndex((event) => event.id === next.event.id);
+        const eventRef = eventIndex >= 0 ? `E${eventIndex + 1}` : null;
+
+        await handleAiQuestions(
+          ctx,
+          session,
+          queryIntent(kind, eventRef),
+          context.candidates,
+          request,
+        );
+        conversationMemory.record(user.chatId, user.actorId, {
+          user: input,
+          botAction: `attendance_query:${kind}`,
+          eventRefHint: `id:${next.event.id}`,
+        });
+
+        return;
+      }
+
       const rawIntent = await interpretEvent(config, request, context.choices);
       const safeIntent = enforceIntentRbac(rawIntent, 'admin');
       const intent = toAdminAction(safeIntent);
@@ -266,7 +389,10 @@ export function aiEvents(config: AppConfig['ai'], mode: 'all' | 'review' | 'inte
         conversationMemory.record(user.chatId, user.actorId, {
           user: input,
           botAction: describeBotAction(safeIntent),
-          eventRefHint: safeIntent.eventRef ?? context.choices.contextEventRef ?? null,
+          eventRefHint: storedEventHint(
+            safeIntent.eventRef ?? context.choices.contextEventRef ?? null,
+            context.candidates,
+          ),
         });
       }
     } catch (error) {

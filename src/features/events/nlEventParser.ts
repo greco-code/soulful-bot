@@ -1215,6 +1215,67 @@ export function resolveNlEventTarget<T extends TargetableEvent>(input: {
   return { status: 'unspecified' };
 }
 
+export function isNextEventFollowUp(text: string): boolean {
+  const cleaned = text
+    .toLocaleLowerCase('ru-RU')
+    .replace(/[?!.…]+$/u, '')
+    .replace(/\s+/g, ' ')
+    .trim();
+
+  return (
+    /^(?:а\s+)?(?:на\s+)?следующ(?:ую|ей|ая)(?:\s+игр[уые]?)?$/u.test(cleaned) ||
+    /^(?:а\s+)?(?:the\s+)?next(?:\s+(?:one|game))?$/u.test(cleaned)
+  );
+}
+
+export function resolveNextUpcomingEvent<T extends TargetableEvent>(
+  events: readonly T[],
+  previousId: number | null,
+): { status: 'resolved'; event: T } | { status: 'none' } | { status: 'ambiguous' } {
+  const upcoming = events
+    .filter(isEventActive)
+    .slice()
+    .sort(
+      (left, right) =>
+        (left.starts_at?.getTime() ?? Number.POSITIVE_INFINITY) -
+          (right.starts_at?.getTime() ?? Number.POSITIVE_INFINITY) || left.id - right.id,
+    );
+
+  if (previousId === null) {
+    if (upcoming.length === 1) {
+      return { status: 'resolved', event: upcoming[0] };
+    }
+
+    if (upcoming.length > 1) {
+      return { status: 'ambiguous' };
+    }
+
+    return { status: 'none' };
+  }
+
+  const index = upcoming.findIndex((event) => event.id === previousId);
+
+  if (index < 0) {
+    if (upcoming.length === 1) {
+      return { status: 'resolved', event: upcoming[0] };
+    }
+
+    if (upcoming.length > 1) {
+      return { status: 'ambiguous' };
+    }
+
+    return { status: 'none' };
+  }
+
+  const next = upcoming[index + 1];
+
+  if (!next) {
+    return { status: 'none' };
+  }
+
+  return { status: 'resolved', event: next };
+}
+
 const CANCEL_EXCLUDED_WORDS =
   /(?:^|[^\p{L}])(?:запис[ьи]|брон[ьи]|гост[ьяей]|участник|игрок|ник(?=$|[^\p{L}])|никнейм|черновик|уведомлен|анонс|закреп|админ|чат|площадк)/iu;
 
