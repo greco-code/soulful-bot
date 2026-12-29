@@ -34,7 +34,7 @@
 
 ## Production boundaries
 
-- Develop v2 on `codex/v2`. `main` currently triggers the existing DigitalOcean deployment; never push or merge v2 into that path as part of routine development.
+- Develop v2 on `staging`. `main` currently triggers the existing DigitalOcean deployment; never push or merge v2 into that path as part of routine development.
 - Use a dedicated development Telegram token and approved test chats. Do not run development against the production token, chats, or database.
 - Keep secrets out of tracked files, logs, fixtures, and responses. Provide placeholders in configuration examples.
 - Do not modify live infrastructure, run production migrations, publish to real chats, or delete live data unless explicitly authorised for that operation.
@@ -47,5 +47,5 @@
 - Do not contact real Telegram chats or AI providers during automated tests. Live checks use explicit development configuration.
 - Run checks appropriate to the change. Documentation-only changes need link/content and diff checks, not an application test suite.
 - Record what passed, what could not be verified, and any external prerequisites. Never mark a step complete on command success alone.
-- Commit each completed step after its checks pass, using a focused commit on `codex/v2`.
+- Commit each completed step after its checks pass, using a focused commit on `staging`.
 - Keep the final report short: current step, result, verification, commit, and next step. Do not automatically push, deploy, or proceed to the next numbered step.

@@ -163,7 +163,7 @@ replay protection and release boundaries.
 
 ### 1. Protect production and establish tests
 
-- Develop on codex/v2 using a separate development Telegram token and test chats. Keep v2 outside the current main-triggered production deployment path.
+- Develop on staging using a separate development Telegram token and test chats. Keep v2 outside the current main-triggered production deployment path.
 - Verify the live DigitalOcean deployment/database location and document backup/restore procedures before migration. Inventory legacy events and verified chat/topic mappings; the current schema lacks chat IDs.
 - Write acceptance scenarios and regression tests for intended behaviour before refactoring. Fix permission and concurrency defects rather than preserving them.
 
@@ -376,7 +376,7 @@ queue system or blanket repository layer. Record progress in v2-implementation.m
 
 For each code step, run focused tests, lint:fix, lint, unit tests, type checks and build.
 Run PostgreSQL 17/18 integration tests whenever database operations or callers change.
-Inspect the diff for unnecessary complexity before committing on codex/v2.
+Inspect the diff for unnecessary complexity before committing on staging.
 
 ## Testing and acceptance
 
@@ -408,7 +408,7 @@ records remain intact as development evidence.
 
 George authorised planning, implementation and local deployment testing together.
 Keep DigitalOcean Docker Compose hosting and a dedicated fresh Neon database. Prepare
-release tooling on codex/v2; do not activate a real bot, send/delete Telegram messages,
+release tooling on staging; do not activate a real bot, send/delete Telegram messages,
 remove legacy resources, or import legacy data during this work.
 
 - Build a multi-stage Node 24 image with a non-root production runtime and a separate

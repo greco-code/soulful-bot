@@ -5,7 +5,7 @@ venues, event defaults, reviewed event publication and edits. Players register, 
 guests and cancel through buttons or reviewed AI requests. PostgreSQL owns attendance,
 capacity, history, sessions and delivery recovery.
 
-Development is on `codex/v2`; the existing production bot remains live. Do not merge
+Development is on `staging`; the existing production bot remains live. Do not merge
 v2 into `main` before a separately authorised cutover. The v2 deployment workflow is
 manual. The requirements are in [the v2 plan](docs/v2-plan.md); remaining live
 acceptance checks are in [the implementation checklist](docs/v2-implementation.md).
@@ -138,7 +138,7 @@ failures do not trigger automatic model switching or quota retries.
    constraints, locks, transactions and isolation; use synthetic Telegram/AI responses.
 3. Make one bounded change. Keep authorisation, lock ordering and state ownership visible.
 4. Run the relevant suites, then the checks below. Inspect the diff and record what passed.
-5. Commit on `codex/v2`. Do not push, deploy or start the next numbered step without its
+5. Commit on `staging`. Do not push, deploy or start the next numbered step without its
    authorisation; an explicit multi-step request can authorise continuing sequentially.
 
 ```bash
