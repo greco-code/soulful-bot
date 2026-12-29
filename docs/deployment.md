@@ -89,7 +89,7 @@ George does not need to change tokens manually.
 ## Agent commands and checks
 
 A pull request runs checks and does not deploy. After those checks pass, a push to
-`codex/v2` builds the image in GitHub Actions, loads it on the host, and deploys
+`staging` builds the image in GitHub Actions, loads it on the host, and deploys
 only the staging target: container `soulful-bot-v2-staging`, env file `.env.staging`,
 test bot, and staging database. That path migrates the staging database and does
 not run club setup. It refuses to continue if the staging token or database matches

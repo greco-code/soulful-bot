@@ -133,7 +133,7 @@ PY
 
 cd "$root"
 test -z "$(git status --porcelain --untracked-files=no)"
-git fetch --no-tags https://github.com/greco-code/soulful-bot.git refs/heads/codex/v2
+git fetch --no-tags https://github.com/greco-code/soulful-bot.git refs/heads/staging
 test "$(git rev-parse FETCH_HEAD)" = "$expected_sha"
 git checkout --detach "$expected_sha"
 test "$(git rev-parse HEAD)" = "$expected_sha"

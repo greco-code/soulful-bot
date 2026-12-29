@@ -107,7 +107,7 @@ Plan (requirements in v2-plan.md):
 - [x] P3: Verify real image contents/non-root runtime, migration refusal/replay/readiness
   against disposable PostgreSQL, full tests, lint, types, build and diff.
 - [x] P4: Finish the operator guide with exact setup/cutover/recovery commands and
-  external prerequisites, review the change, record evidence and commit on codex/v2.
+  external prerequisites, review the change, record evidence and commit on staging.
 
 Use the existing checklist as the execution record; no additional planning system.
 The app remains a single polling consumer. No provider migration or new dependencies.
@@ -445,7 +445,7 @@ retain their existing separate acceptance gates; this review does not close them
 
 ## Current state
 
-- Development branch: `codex/v2`.
+- Development branch: `staging`.
 - Setup complete: project instructions and implementation checklist created; Karpathy Guidelines installed globally in Codex.
 - Step 1 complete: 40 regression tests in five suites; application code and production deployment unchanged.
 - Step 2 complete: Node 24 runtime, explicit development settings, startup validation, and verified TLS configuration; 79 tests in seven suites.
