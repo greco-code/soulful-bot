@@ -59,7 +59,9 @@ jobs:
           PGHOST: ${{ secrets.PGHOST }}
           PGPORT: ${{ secrets.PGPORT }}
         run: |
+          set -euo pipefail
           ssh root@${{ secrets.DO_SERVER_IP }} << 'EOF'
+            set -euo pipefail
             cd ~/soulful-bot
             export BOT_TOKEN=${{ secrets.BOT_TOKEN }}
             export ADMIN_ID=${{ secrets.ADMIN_ID }}
@@ -72,5 +74,4 @@ jobs:
             docker-compose down
             docker-compose build --no-cache
             docker-compose up -d
-            exit
           EOF
