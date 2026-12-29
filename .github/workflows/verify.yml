@@ -26,3 +26,44 @@ jobs:
       - run: docker build --target production -t soulful-bot:ci .
       - run: node scripts/test-deployment.cjs soulful-bot:ci
       - run: TEST_PG_VERSION=18 node scripts/test-deployment.cjs soulful-bot:ci
+
+  deploy-staging:
+    needs: verify
+    if: github.event_name == 'push' && github.ref == 'refs/heads/codex/v2'
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    concurrency:
+      group: staging-deployment
+      cancel-in-progress: false
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Build staging image
+        run: docker build --target production -t "soulful-bot:${GITHUB_SHA}" .
+
+      - name: Set up SSH
+        uses: webfactory/ssh-agent@v0.5.3
+        with:
+          ssh-private-key: ${{ secrets.DO_SSH_KEY }}
+
+      - name: Add DigitalOcean droplet to known_hosts
+        env:
+          DO_SERVER_IP: ${{ secrets.DO_SERVER_IP }}
+        run: |
+          mkdir -p ~/.ssh
+          chmod 700 ~/.ssh
+          ssh-keyscan -H "$DO_SERVER_IP" >> ~/.ssh/known_hosts
+
+      - name: Load staging image on the droplet
+        env:
+          DO_SERVER_IP: ${{ secrets.DO_SERVER_IP }}
+        run: |
+          set -euo pipefail
+          docker save "soulful-bot:${GITHUB_SHA}" | gzip -1 | ssh "root@${DO_SERVER_IP}" 'gunzip | docker load'
+
+      - name: Deploy staging test bot only
+        env:
+          DO_SERVER_IP: ${{ secrets.DO_SERVER_IP }}
+        run: |
+          set -euo pipefail
+          ssh "root@${DO_SERVER_IP}" "bash -s -- '${GITHUB_SHA}'" < scripts/deploy-staging.sh

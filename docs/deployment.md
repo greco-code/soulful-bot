@@ -88,9 +88,16 @@ George does not need to change tokens manually.
 
 ## Agent commands and checks
 
-Run from the reviewed checkout. Transfer the two private env files securely to
-`~/soulful-bot-v2` on the host when deploying; keep mode 600. Never print their contents.
-No push to main or GitHub workflow dispatch is needed for this staged preparation.
+A pull request runs checks and does not deploy. After those checks pass, a push to
+`codex/v2` builds the image in GitHub Actions, loads it on the host, and deploys
+only the staging target: container `soulful-bot-v2-staging`, env file `.env.staging`,
+test bot, and staging database. That path migrates the staging database and does
+not run club setup. It refuses to continue if the staging token or database matches
+live v1 or v2 production, and it fails if the live v1 containers change.
+
+Manual staging commands remain available from the reviewed checkout. Transfer the
+two private env files securely to `~/soulful-bot-v2` on the host when deploying;
+keep mode 600. Never print their contents. Do not push `main` to deploy staging.
 
 ```bash
 IMAGE="soulful-bot:$(git rev-parse HEAD)"
